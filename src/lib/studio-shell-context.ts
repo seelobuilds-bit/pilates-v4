@@ -1,4 +1,5 @@
 import { isAccountancyOn } from "@/lib/accountancy/access"
+import { isAdsOn } from "@/lib/ads/access"
 import { db } from "@/lib/db"
 import { getDemoStudioContext } from "@/lib/demo-studio"
 import { isStudioFeatureOn } from "@/lib/studio-features/store"
@@ -37,6 +38,10 @@ export type StudioShellContext = {
   accountingEnabled: boolean
   /** The owner's new grouped menu and simpler home page (the "New menu and home page" switch). */
   simpleMenuEnabled: boolean
+  /** Shows Marketing > Ads in the owner's menu (the "Ads" switch). */
+  adsEnabled: boolean
+  /** Shows "Events & pop-ups" in the owner's new menu (the Classes page has that tab). */
+  eventsTabEnabled: boolean
   isTeacherEmployee: boolean
   canAccessTeacherInvoices: boolean
   studioName: string | null
@@ -69,6 +74,8 @@ const DEFAULT_CONTEXT: StudioShellContext = {
   taskTrackerEnabled: true,
   accountingEnabled: false,
   simpleMenuEnabled: false,
+  adsEnabled: false,
+  eventsTabEnabled: false,
   isTeacherEmployee: false,
   canAccessTeacherInvoices: true,
   studioName: null,
@@ -92,7 +99,8 @@ async function getStudioShellSnapshot(
   teacherId: string | null,
   isDemoSession: boolean
 ): Promise<StudioShellSnapshot> {
-  const [modules, demoStudioContext, accountancyOn, simpleMenuEnabled] = await Promise.all([
+  const ownerOnly = role === "OWNER" && !isDemoSession
+  const [modules, demoStudioContext, accountancyOn, simpleMenuEnabled, adsOn, eventsTabEnabled] = await Promise.all([
     getStudioModuleAccess(studioId),
     isDemoSession ? getDemoStudioContext() : Promise.resolve(null),
     // Accounting is the owner's own money page: never for teachers or the demo.
@@ -101,7 +109,12 @@ async function getStudioShellSnapshot(
     role === "OWNER" && !isDemoSession
       ? isStudioFeatureOn(studioId, "dashboard.simpleMenu").catch(() => false)
       : Promise.resolve(false),
+    // Ads is the owner's page too, and only where CURRENT has switched it on.
+    ownerOnly ? isAdsOn(studioId).catch(() => false) : Promise.resolve(false),
+    ownerOnly ? isStudioFeatureOn(studioId, "timetable.eventsAndPopupsTab").catch(() => false) : Promise.resolve(false),
   ])
+  // The Ads page sits behind Marketing, so with Marketing off its link hides too.
+  const adsEnabled = adsOn && modules.marketingEnabled
   // Its screens read through the Reports gate, so with Reports off it stays hidden (as it was
   // when it lived on the Reports page).
   const accountingEnabled = accountancyOn && modules.reportsEnabled
@@ -153,6 +166,8 @@ async function getStudioShellSnapshot(
     taskTrackerEnabled: modules.taskTrackerEnabled,
     accountingEnabled,
     simpleMenuEnabled,
+    adsEnabled,
+    eventsTabEnabled,
     isTeacherEmployee,
     canAccessTeacherInvoices: modules.invoicesEnabled && !isTeacherEmployee,
     studioName: isDemoSession

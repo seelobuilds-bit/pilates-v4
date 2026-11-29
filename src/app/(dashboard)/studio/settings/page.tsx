@@ -1,6 +1,15 @@
 "use client"
 
-import { useState, useEffect, useRef } from "react"
+import { useState, useEffect, useRef, useContext } from "react"
+import { useDashboardLook } from "@/components/layout/dashboard-look-flag"
+import { SettingsFinder } from "@/components/settings/settings-finder"
+import {
+  SECTIONS_WITH_SHARED_SAVE,
+  SETTINGS_HOME_VIEW,
+  SettingsSectionContext,
+  type SettingsSection,
+} from "@/components/settings/settings-sections"
+import { PageHeader } from "@/components/ui/page-header"
 import { buildEventsEmbedCode } from "@/lib/events-embed-code"
 import { useSession } from "next-auth/react"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
@@ -220,6 +229,13 @@ type StudioSettings = {
 }
 
 export default function SettingsPage() {
+  // Today's look shows every card, exactly as before. The new look shows the Settings home, or the
+  // one section a page asked for (see components/settings/settings-sections.ts).
+  const look = useDashboardLook()
+  const sectionView = useContext(SettingsSectionContext)
+  const view = sectionView ?? (look === "simple" ? SETTINGS_HOME_VIEW : null)
+  const legacy = !view
+  const show = (section: SettingsSection) => !view || view.sections.includes(section)
   const { data: session, update: updateSession } = useSession()
   const isDemoSession = session?.user?.isDemoSession === true
   
@@ -858,10 +874,24 @@ export default function SettingsPage() {
   return (
     <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen">
       {/* Header */}
+      {view ? (
+        <PageHeader title={view.title} description={view.description} back={view.back} className="mb-8" />
+      ) : (
       <div className="mb-8">
         <h1 className="text-2xl font-bold text-gray-900">Settings</h1>
         <p className="text-gray-500 mt-1">Manage your studio settings</p>
       </div>
+      )}
+      {view?.finder ? <SettingsFinder /> : null}
+      {view?.related?.length ? (
+        <div className="-mt-4 mb-6 flex flex-wrap gap-2">
+          {view.related.map((link) => (
+            <Button key={link.href} asChild variant="outline" size="sm" className="border-[#cfc8be] bg-white hover:bg-gray-50">
+              <Link href={link.href}>{link.label}</Link>
+            </Button>
+          ))}
+        </div>
+      ) : null}
 
       <div className="max-w-3xl space-y-6">
         {isDemoSession && (
@@ -870,6 +900,7 @@ export default function SettingsPage() {
             this browser and resets whenever someone enters the demo again.
           </div>
         )}
+        {legacy && (
         <Card className="border-violet-200 bg-violet-50/50 shadow-sm">
           <CardHeader className="pb-3">
             <CardTitle className="flex items-center gap-2 text-lg">
@@ -889,16 +920,27 @@ export default function SettingsPage() {
             </Link>
           </CardContent>
         </Card>
+        )}
         {/* Modules */}
+        {(legacy || show("team") || show("booking-rules") || show("studio-details")) && (
         <Card className="border-0 shadow-sm">
           <CardHeader className="pb-4">
             <CardTitle className="text-lg flex items-center gap-2">
               <Settings className="h-5 w-5 text-gray-400" />
-              Modules
+              {legacy ? "Modules" : show("team") ? "What teachers can see and do" : show("booking-rules") ? "Cancelling a booking" : "Country and time zone"}
             </CardTitle>
-            <CardDescription>Configure workforce modules and country policy defaults.</CardDescription>
+            <CardDescription>
+              {legacy
+                ? "Configure workforce modules and country policy defaults."
+                : show("team")
+                  ? "Switch team tools on or off and choose what teachers see when they log in."
+                  : show("booking-rules")
+                    ? "How late a client can cancel and still get their class credit back."
+                    : "Used for your policies, your reports and the times on your schedule."}
+            </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
+        {show("team") && (<>
             <div className="rounded-lg border border-gray-200 bg-white p-3">
               <div className="flex items-start justify-between gap-3">
                 <div>
@@ -1036,7 +1078,9 @@ export default function SettingsPage() {
                 />
               </div>
             </div>
+        </>)}
 
+        {show("booking-rules") && (<>
             <div className="space-y-2">
               <Label htmlFor="non-refundable-cancellation-hours">Late-cancellation window (hours)</Label>
               <Input
@@ -1093,7 +1137,9 @@ export default function SettingsPage() {
                 168 is a week. Leave it at 0 to use the same window as classes.
               </p>
             </div>
+        </>)}
 
+        {show("studio-details") && (<>
             <div className="space-y-2">
               <Label htmlFor="country">Country</Label>
               <Select
@@ -1137,8 +1183,9 @@ export default function SettingsPage() {
                 Used as the default business timezone for campaigns, reports, and any classes without a location-specific timezone.
               </p>
             </div>
+        </>)}
 
-            {studio?.employeesEnabled && studio?.timeOffEnabled && (
+            {show("team") && studio?.employeesEnabled && studio?.timeOffEnabled && (
               <div className="space-y-4 rounded-lg border border-gray-200 bg-gray-50 p-4">
                 <p className="text-sm font-medium text-gray-900">Time Off Policy</p>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -1216,14 +1263,18 @@ export default function SettingsPage() {
               </div>
             )}
 
+        {legacy && (
             <Button onClick={handleSaveStudioSettings} disabled={savingStudio || isDemoSession} className="bg-violet-600 hover:bg-violet-700">
               {savingStudio && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
               Save Changes
             </Button>
+        )}
           </CardContent>
         </Card>
+        )}
 
         {/* Schedule */}
+        {show("schedule") && (
         <Card id="schedule-settings" className="scroll-mt-6 border-0 shadow-sm">
           <CardHeader className="pb-4">
             <CardTitle className="text-lg flex items-center gap-2">
@@ -1255,10 +1306,33 @@ export default function SettingsPage() {
                 />
               </div>
             </div>
+            {!legacy && (
+            <div className="rounded-lg border border-gray-200 bg-white p-3">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <Label htmlFor="swap-approval">Require swap approval</Label>
+                  <p className="mt-1 text-xs text-gray-500">
+                    When enabled, teachers must request owner approval before swapping a class with another teacher.
+                  </p>
+                </div>
+                <Switch
+                  id="swap-approval"
+                  checked={studio?.requiresClassSwapApproval ?? true}
+                  onCheckedChange={(checked) =>
+                    setStudio((prev) =>
+                      prev ? { ...prev, requiresClassSwapApproval: checked } : prev
+                    )
+                  }
+                />
+              </div>
+            </div>
+            )}
           </CardContent>
         </Card>
+        )}
 
         {/* Owner Account */}
+        {show("account") && (
         <Card className="border-0 shadow-sm">
           <CardHeader className="pb-4">
             <CardTitle className="text-lg flex items-center gap-2">
@@ -1322,8 +1396,10 @@ export default function SettingsPage() {
             </Button>
           </CardContent>
         </Card>
+        )}
 
         {/* Studio Info */}
+        {show("studio-details") && (
         <Card className="border-0 shadow-sm">
           <CardHeader className="pb-4">
             <CardTitle className="text-lg flex items-center gap-2">
@@ -1371,6 +1447,7 @@ export default function SettingsPage() {
                 </SelectContent>
               </Select>
             </div>
+        {legacy && (
             <div className="rounded-lg border border-gray-200 bg-white p-3">
               <div className="flex items-start justify-between gap-3">
                 <div>
@@ -1390,6 +1467,8 @@ export default function SettingsPage() {
                 />
               </div>
             </div>
+        )}
+        {legacy && (<>
             {saveMessage && (
               <p className={`text-sm ${saveMessage.type === "success" ? "text-emerald-600" : "text-red-600"}`}>
                 {saveMessage.text}
@@ -1399,17 +1478,22 @@ export default function SettingsPage() {
               {savingStudio && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
               Save Changes
             </Button>
+        </>)}
           </CardContent>
         </Card>
+        )}
 
+        {legacy && (
         <div id="booking-settings" className="scroll-mt-6 pt-2">
           <h2 className="text-xl font-semibold text-gray-900">Booking Settings</h2>
           <p className="mt-1 text-sm text-gray-500">
             Manage your public booking page, gift credits and checkout flow.
           </p>
         </div>
+        )}
 
         {/* Booking Page */}
+        {show("website-links") && (
         <Card className="border-0 shadow-sm">
           <CardHeader className="pb-4">
             <CardTitle className="text-lg flex items-center gap-2">
@@ -1517,8 +1601,10 @@ export default function SettingsPage() {
             </div>
           </CardContent>
         </Card>
+        )}
 
         {/* Gift vouchers moved to Marketing > Offers (29 Nov 2026). Old links to #gift-credits land here. */}
+        {legacy && (
         <Card id="gift-credits" className="scroll-mt-6 border-0 shadow-sm">
           <CardHeader className="pb-4">
             <CardTitle className="text-lg flex items-center gap-2">
@@ -1535,7 +1621,9 @@ export default function SettingsPage() {
             </Button>
           </CardContent>
         </Card>
+        )}
 
+        {legacy && (
         <Card className="border-0 shadow-sm">
           <CardHeader className="pb-4">
             <CardTitle className="text-lg flex items-center gap-2">
@@ -1567,8 +1655,11 @@ export default function SettingsPage() {
             </div>
           </CardContent>
         </Card>
+        )}
 
+        {(show("brand-app") || show("booking-rules") || show("team")) && (
         <Card className="border-0 shadow-sm">
+        {show("brand-app") && (
           <CardHeader className="pb-4">
             <CardTitle className="text-lg flex items-center gap-2">
               <Settings className="h-5 w-5 text-gray-400" />
@@ -1578,7 +1669,9 @@ export default function SettingsPage() {
               Shared identity for web booking, Android, and the upcoming iOS app.
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
+        )}
+          <CardContent className={show("brand-app") ? "space-y-4" : "space-y-4 pt-6"}>
+        {show("brand-app") && (<>
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="display-font">Display Font</Label>
@@ -1807,7 +1900,9 @@ export default function SettingsPage() {
                 <p className="text-xs text-gray-500">Managed from the shared onboarding foundation.</p>
               </div>
             </div>
+        </>)}
 
+        {show("booking-rules") && (
             <div className="space-y-4 rounded-xl border border-gray-200 bg-gray-50 p-4">
               <div>
                 <h3 className="text-sm font-semibold text-gray-900">Waitlist Notifications</h3>
@@ -1873,7 +1968,9 @@ export default function SettingsPage() {
                 </div>
               </div>
             </div>
+        )}
 
+        {show("team") && (
             <div className="space-y-4 rounded-xl border border-gray-200 bg-gray-50 p-4">
               <div>
                 <h3 className="text-sm font-semibold text-gray-900">Teacher Review Moderation</h3>
@@ -1922,10 +2019,13 @@ export default function SettingsPage() {
                 </div>
               </div>
             </div>
+        )}
           </CardContent>
         </Card>
+        )}
 
         {/* Email Templates */}
+        {legacy && (
         <Card className="border-0 shadow-sm">
           <CardHeader className="pb-4">
             <CardTitle className="text-lg flex items-center gap-2">
@@ -1956,8 +2056,10 @@ export default function SettingsPage() {
             </div>
         </CardContent>
       </Card>
+        )}
 
         {/* Client Account Access */}
+        {show("client-access") && (
         <Card className="border-0 shadow-sm">
           <CardHeader className="pb-4">
             <CardTitle className="text-lg flex items-center gap-2">
@@ -2119,8 +2221,10 @@ export default function SettingsPage() {
             </div>
           </CardContent>
         </Card>
+        )}
 
         {/* Forms & Waivers */}
+        {legacy && (
         <Card className="border-0 shadow-sm">
           <CardHeader className="pb-4">
             <CardTitle className="text-lg flex items-center gap-2">
@@ -2145,8 +2249,10 @@ export default function SettingsPage() {
             </Link>
           </CardContent>
         </Card>
+        )}
 
         {/* Branding */}
+        {show("brand-app") && (
         <Card className="border-0 shadow-sm">
           <CardHeader className="pb-4">
             <CardTitle className="text-lg flex items-center gap-2">
@@ -2258,14 +2364,32 @@ export default function SettingsPage() {
               ) : null}
             </div>
             <BookingLookSettings primaryColor={studio?.primaryColor || "#e3120b"} readOnly={isDemoSession} />
+        {legacy && (<>
             {saveMessage && (
               <p className={`text-sm ${saveMessage.type === "success" ? "text-emerald-600" : "text-red-600"}`}>
                 {saveMessage.text}
               </p>
             )}
             <Button onClick={handleSaveStudioSettings} disabled={savingStudio || isDemoSession} className="bg-violet-600 hover:bg-violet-700">Save Changes</Button>
+        </>)}
           </CardContent>
         </Card>
+        )}
+
+        {view && view.sections.some((section) => SECTIONS_WITH_SHARED_SAVE.has(section)) && (
+          <div className="sticky bottom-4 z-10 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-gray-200 bg-white p-3 shadow-md">
+            <p
+              aria-live="polite"
+              className={`min-w-0 flex-1 text-sm ${saveMessage ? (saveMessage.type === "success" ? "text-emerald-600" : "text-red-600") : "text-gray-500"}`}
+            >
+              {saveMessage ? saveMessage.text : "Changes on this page are kept when you save."}
+            </p>
+            <Button onClick={handleSaveStudioSettings} disabled={savingStudio || isDemoSession}>
+              {savingStudio && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+              Save changes
+            </Button>
+          </div>
+        )}
       </div>
     </div>
   )

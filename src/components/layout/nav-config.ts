@@ -13,6 +13,9 @@ import {
   Inbox,
   LayoutDashboard,
   ClipboardList,
+  Clapperboard,
+  Globe,
+  PartyPopper,
   Lock,
   MapPin,
   Megaphone,
@@ -85,6 +88,8 @@ export const studioLinkGroups: NavGroup[] = [
     title: "Growth",
     links: [
       { href: "/studio/marketing", label: "Marketing", icon: Megaphone },
+      // Only shown to studios with the Ads switch on (see the sidebar's module filter).
+      { href: "/studio/marketing/ads", label: "Ads", icon: Clapperboard },
       { href: "/studio/leaderboards", label: "Leaderboards", icon: Trophy },
     ],
   },
@@ -98,9 +103,9 @@ export const studioLinkGroups: NavGroup[] = [
   },
 ]
 
-// The new menu ("New menu and home page" switch), grouped around a studio's day. Links only:
-// every page stays at the address it has today. Two pages that had no menu entry are now one
-// click away: Memberships & packs (the booking-flow page) and Offers & codes (a tab of Marketing).
+// The new menu ("New menu and home page" switch), grouped around a studio's day. Every page stays
+// at the address it has today. Pages that had no menu entry are now one click away: Events &
+// pop-ups, the Booking page, Memberships & packs (the products page) and Offers & codes.
 export const studioMenuGroups: NavGroup[] = [
   {
     title: "Today",
@@ -114,7 +119,10 @@ export const studioMenuGroups: NavGroup[] = [
     title: "Classes & events",
     hint: "What clients book",
     links: [
-      { href: "/studio/classes", label: "Classes & events", icon: BookOpen },
+      { href: "/studio/classes", label: "Classes", icon: BookOpen },
+      // Only shown to studios whose Classes page has the Events & pop-ups tab (module filter).
+      { href: "/studio/classes?view=events", label: "Events & pop-ups", icon: PartyPopper },
+      { href: "/studio/booking-flow", label: "Booking page", icon: Globe },
       { href: "/studio/locations", label: "Locations", icon: MapPin },
     ],
   },
@@ -122,7 +130,7 @@ export const studioMenuGroups: NavGroup[] = [
     title: "Memberships & offers",
     hint: "How they pay for it",
     links: [
-      { href: "/studio/booking-flow", label: "Memberships & packs", icon: Ticket },
+      { href: "/studio/products", label: "Memberships & packs", icon: Ticket },
       { href: "/studio/marketing?tab=offers", label: "Offers & codes", icon: Tag },
     ],
   },
@@ -137,6 +145,8 @@ export const studioMenuGroups: NavGroup[] = [
     title: "Marketing",
     links: [
       { href: "/studio/marketing", label: "Marketing", icon: Megaphone },
+      // Only shown to studios with the Ads switch on (see the sidebar's module filter).
+      { href: "/studio/marketing/ads", label: "Ads", icon: Clapperboard },
       { href: "/studio/vault", label: "The Vault", icon: Lock },
       { href: "/studio/leaderboards", label: "Leaderboards", icon: Trophy },
     ],
@@ -169,6 +179,23 @@ export const studioMenuFooterLinks: NavLink[] = [
   { href: "/studio/task-tracker", label: "Task tracker", icon: ClipboardList },
   { href: "/studio/settings", label: "Settings", icon: Settings },
 ]
+
+// New menu only: pages that sit under Settings by address but belong to another part of the menu.
+// While one is open, the menu highlights the link it belongs to (and opens that group).
+export const studioMenuAliases: ReadonlyArray<{ prefix: string; href: string }> = [
+  { prefix: "/studio/settings/emails", href: "/studio/marketing" },
+  { prefix: "/studio/settings/email", href: "/studio/marketing" },
+  { prefix: "/studio/settings/forms", href: "/studio/clients" },
+  { prefix: "/studio/settings/payment-providers", href: "/studio/payments" },
+  { prefix: "/studio/employees/payroll", href: "/studio/employees" },
+  { prefix: "/studio/activity", href: "/studio" },
+]
+
+/** The address the new menu treats a page as, so pages listed above highlight the right link. */
+export function resolveMenuAlias(pathname: string) {
+  const alias = studioMenuAliases.find((entry) => pathname === entry.prefix || pathname.startsWith(`${entry.prefix}/`))
+  return alias ? alias.href : pathname
+}
 
 /** The page part of a menu link, without any "?tab=..." query. */
 export function navLinkPath(href: string) {

@@ -2,6 +2,7 @@
 
 import { useCallback, useDeferredValue, useEffect, useMemo, useState, useTransition } from "react"
 import Link from "next/link"
+import { SettingsShortcuts } from "@/components/settings/settings-shortcut"
 import { useSearchParams } from "next/navigation"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -488,6 +489,13 @@ export default function ClientsPage() {
               {isFilteringPending && " · updating..."}
             </p>
         </div>
+        <SettingsShortcuts
+          links={[
+            { href: "/studio/settings/forms", label: "Forms & waivers" },
+            { href: "/studio/clients/account-access", label: "Client logins" },
+          ]}
+          className="lg:ml-auto [&_a]:h-10"
+        />
         <Link href="/studio/clients/new" className="w-full sm:w-auto">
           <Button className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto">
             <Plus className="h-4 w-4 mr-2" />
