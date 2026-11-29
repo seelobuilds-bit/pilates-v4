@@ -67,7 +67,7 @@ export default async function DashboardLayout({
       <StudioDateLocale country={studioShellContext?.studioCountry} />
       <Sidebar initialModuleAccess={studioShellContext ?? undefined} />
       {/* className stays the first attribute: scripts/tests/support-widget-layout-logic.ts reads it. */}
-      <main className="app-scrollbar min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain bg-gray-50 pb-[calc(env(safe-area-inset-bottom)+5.5rem)] focus:outline-none lg:pb-8" id="main-content" tabIndex={-1}>
+      <main className="app-scrollbar min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain bg-gray-50 pb-[calc(env(safe-area-inset-bottom)+5.5rem)] [--dash-pad-b:calc(env(safe-area-inset-bottom)+5.5rem)] focus:outline-none lg:pb-8 lg:[--dash-pad-b:2rem]" id="main-content" tabIndex={-1}>
         <DemoEntryScrollReset />
         {session.user.supportAccess ? (
           <StudioSupportAccessBanner

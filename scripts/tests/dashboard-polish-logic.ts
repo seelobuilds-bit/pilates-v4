@@ -73,7 +73,14 @@ const toolbar = readFileSync("src/components/ui/page-toolbar.tsx", "utf8")
 assert.match(toolbar, /w-\[11\.5rem\]/, "the date label has a fixed width")
 assert.match(toolbar, /<p className="h-4 truncate/, "the second line keeps its height when empty")
 const formShell = readFileSync("src/components/ui/form-shell.tsx", "utf8")
-assert.match(formShell, /sticky bottom-0/, "the main button stays in view")
+assert.match(formShell, /sticky bottom-\[calc\(-1\*var\(--dash-pad-b,0px\)\)\]/, "the main button stays in view, on the real bottom edge")
+assert.match(formShell, /mb-\[calc\(-1\*var\(--dash-pad-b,0px\)\)\]/, "the form reaches through the content area's bottom space")
+assert.match(formShell, /min-h-\[calc\(100%\+var\(--dash-pad-b,0px\)\)\]/, "and a short form still reaches the bottom edge")
+assert.match(formShell, /pr-\[4\.75rem\]/, "and the footer keeps clear of the help button")
+// The dashboard frame says how much bottom space it adds; the demo's frame adds none (value 0).
+assert.match(layout, /pb-\[calc\(env\(safe-area-inset-bottom\)\+5\.5rem\)\] \[--dash-pad-b:calc\(env\(safe-area-inset-bottom\)\+5\.5rem\)\]/)
+assert.match(layout, /lg:pb-8 lg:\[--dash-pad-b:2rem\]/)
+assert.doesNotMatch(readFileSync("src/app/demo/layout-client.tsx", "utf8"), /--dash-pad-b/)
 assert.match(formShell, /grid-cols-1 items-start gap-6 lg:grid-cols-2/, "two columns on a computer, one on a phone")
 
 // --- New look: nothing pinned at the foot of the menu but your name ---------------------------------
