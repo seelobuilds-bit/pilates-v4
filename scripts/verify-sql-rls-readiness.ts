@@ -902,6 +902,17 @@ const readinessChecks: SqlReadinessCheck[] = [
     ],
   },
   {
+    sqlFile: "prisma/sql/add_ads_content_library.sql",
+    probes: [
+      { kind: "table", table: "AdClip" },
+      { kind: "table", table: "AdPlanRun" },
+      { kind: "table", table: "AdEditPlan" },
+      { kind: "index", name: "AdClip_storageBucket_storagePath_key" },
+      { kind: "index", name: "AdEditPlan_runId_idx" },
+      { kind: "constraint", name: "AdEditPlan_runId_fkey" },
+    ],
+  },
+  {
     sqlFile: "prisma/sql/add_vault_video_mux.sql",
     probes: [
       { kind: "column", table: "VaultLesson", column: "muxAssetId" },
