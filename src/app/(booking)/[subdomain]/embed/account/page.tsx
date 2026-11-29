@@ -29,6 +29,7 @@ import {
   readStoredClientToken,
   storeClientToken,
 } from "@/lib/client-browser-session"
+import { LinkifiedText } from "@/components/ui/linkified-text"
 import { CheckoutReturnNotice } from "@/components/booking/checkout-return-notice"
 import {
   Calendar,
@@ -134,6 +135,7 @@ export default function EmbedAccountPage() {
   const [signupWaiverAgreement, setSignupWaiverAgreement] = useState<BookingWaiverAgreement>({ accepted: false, signatureName: "" })
   const [waitlistEntries, setWaitlistEntries] = useState<WaitlistEntry[]>([])
   const [inboxMessages, setInboxMessages] = useState<ClientInboxMessage[]>([])
+  const [inboxShortLinks, setInboxShortLinks] = useState(false)
   const [newInboxMessage, setNewInboxMessage] = useState("")
   const [inboxLoading, setInboxLoading] = useState(false)
   const [sendingInbox, setSendingInbox] = useState(false)
@@ -286,6 +288,7 @@ export default function EmbedAccountPage() {
       }
       const data = await res.json()
       setInboxMessages(data.messages || [])
+      setInboxShortLinks(data.display?.shortLinks === true)
       setInboxError(null)
     } catch (error) {
       console.error("Failed to fetch embed inbox:", error)
@@ -806,7 +809,13 @@ export default function EmbedAccountPage() {
                         <span>{message.channel === "CHAT" ? "Chat" : message.channel}</span>
                       </div>
                       {message.subject ? <p className="font-medium mb-1">{message.subject}</p> : null}
-                      <p className="whitespace-pre-wrap">{message.body}</p>
+                      <p className="whitespace-pre-wrap">
+                        <LinkifiedText
+                          text={message.body}
+                          enabled={inboxShortLinks}
+                          linkClassName={message.direction === "INBOUND" ? "text-white" : "text-gray-900"}
+                        />
+                      </p>
                     </div>
                   </div>
                 ))

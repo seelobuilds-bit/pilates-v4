@@ -52,6 +52,7 @@ import {
 import { CheckoutReturnNotice } from "@/components/booking/checkout-return-notice"
 import { ClientPasswordSettings } from "@/components/booking/client-password-settings"
 import { ClientReceiptsPanel } from "@/components/booking/client-receipts-panel"
+import { LinkifiedText } from "@/components/ui/linkified-text"
 import { VaultWatchAtHomeCard, useVaultVideoFolders } from "@/components/vault/vault-watch-at-home-card"
 import { MembershipPauseRestart } from "@/components/booking/membership-pause-restart"
 import { 
@@ -1377,6 +1378,7 @@ interface ClientInboxMessage {
 function ClientInbox({ subdomain, primaryColor }: { subdomain: string; primaryColor: string }) {
   const [loading, setLoading] = useState(true)
   const [messages, setMessages] = useState<ClientInboxMessage[]>([])
+  const [shortLinks, setShortLinks] = useState(false)
   const [newMessage, setNewMessage] = useState("")
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -1392,6 +1394,7 @@ function ClientInbox({ subdomain, primaryColor }: { subdomain: string; primaryCo
       }
       const data = await res.json()
       setMessages(data.messages || [])
+      setShortLinks(data.display?.shortLinks === true)
       setError(null)
     } catch (err) {
       console.error("Failed to fetch client inbox:", err)
@@ -1492,7 +1495,11 @@ function ClientInbox({ subdomain, primaryColor }: { subdomain: string; primaryCo
                     </p>
                   ) : null}
                   <p className={`text-sm whitespace-pre-wrap ${msg.direction === "INBOUND" ? "text-white" : "text-gray-700"}`}>
-                    {msg.body}
+                    <LinkifiedText
+                      text={msg.body}
+                      enabled={shortLinks}
+                      linkClassName={msg.direction === "INBOUND" ? "text-white" : "text-gray-900"}
+                    />
                   </p>
                   <p className={`text-xs mt-2 ${msg.direction === "INBOUND" ? "text-white/65" : "text-gray-400"}`}>
                     {new Date(msg.createdAt).toLocaleString()}
