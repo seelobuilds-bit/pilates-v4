@@ -103,6 +103,9 @@ export default function NewPopUpEventPage() {
   const [existingId, setExistingId] = useState("")
   const [name, setName] = useState("")
   const [description, setDescription] = useState("")
+  // Same tick as the class type form ("Show the description on the booking page"): stored only
+  // when off, as event.hideDescription (classes-events session, 29 Nov).
+  const [showDescription, setShowDescription] = useState(true)
   const [price, setPrice] = useState("")
   const [capacity, setCapacity] = useState("10")
   const [duration, setDuration] = useState("60")
@@ -262,7 +265,12 @@ export default function NewPopUpEventPage() {
             capacity: Number(capacity),
             price: Number(price),
             bookingFlowConfig: {
-              event: { isEvent: true, showOnBookingPage: ticks.showOnBookingPage, creditsCanPay: ticks.creditsCanPay },
+              event: {
+                isEvent: true,
+                showOnBookingPage: ticks.showOnBookingPage,
+                creditsCanPay: ticks.creditsCanPay,
+                ...(showDescription ? {} : { hideDescription: true }),
+              },
             },
           }),
         })
@@ -516,6 +524,16 @@ export default function NewPopUpEventPage() {
                       placeholder="What's included, who it's for, what to bring…"
                       rows={4}
                     />
+                    <label htmlFor="event-show-description" className="flex cursor-pointer items-start gap-2 pt-1">
+                      <input
+                        id="event-show-description"
+                        type="checkbox"
+                        className="mt-0.5 h-4 w-4 shrink-0"
+                        checked={showDescription}
+                        onChange={(e) => setShowDescription(e.target.checked)}
+                      />
+                      <span className="text-sm text-gray-700">Show the description on the booking page</span>
+                    </label>
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="event-price">Price per place ({currencySymbol})</Label>
