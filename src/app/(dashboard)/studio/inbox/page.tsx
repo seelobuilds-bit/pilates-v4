@@ -36,19 +36,16 @@ import {
   type InboxOutsideReplyNote,
 } from "@/components/inbox/inbox-follow-up"
 import {
-  INBOX_FOLLOW_UP_FILTERS,
   countInboxFollowUpFilters,
   matchesInboxFollowUpFilter,
   type InboxFollowUpFilter,
 } from "@/lib/inbox-follow-up-logic"
-import { getBrowserLocalStorage, readStorageValue, writeStorageValue } from "@/lib/browser-storage"
 import { LinkifiedText, shortLinksText } from "@/components/ui/linkified-text"
 import { InboxWaitingBoardPanel } from "@/components/inbox/inbox-waiting-board"
 import { SegmentedControl, type SegmentedOption } from "@/components/ui/segmented-control"
 import type { InboxWaitingBoardItem } from "@/lib/inbox-waiting-board"
 import { formatLocalDate, formatLocalDateTime } from "@/lib/date-locale"
 
-const FOLLOW_UP_FILTER_STORAGE_KEY = "current:studio-inbox:follow-up-filter"
 // Message times without seconds, written the studio's way round: "25 Nov 2026, 4:09 pm".
 const CONVERSATION_PAGE_SIZE = 50
 const MESSAGE_TIME: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }
@@ -121,7 +118,6 @@ export default function InboxPage() {
   const [waitingBoardRefreshKey, setWaitingBoardRefreshKey] = useState(0)
   // Set when this device has a saved filter or the user picks one; otherwise the inbox opens on
   // "Waiting for a reply" when the board is on.
-  const followUpFilterChosenRef = useRef(false)
   // Bumped to put the cursor in the reply box after opening someone from the waiting list.
   const [composerFocusKey, setComposerFocusKey] = useState(0)
   const refreshWaitingBoard = useCallback(() => setWaitingBoardRefreshKey((key) => key + 1), [])
@@ -191,10 +187,6 @@ export default function InboxPage() {
         setShortLinks(data.display?.shortLinks === true)
         const boardOn = data.followUp?.enabled === true && data.display?.waitingBoard === true
         setWaitingBoardEnabled(boardOn)
-        if (boardOn && !followUpFilterChosenRef.current) {
-          followUpFilterChosenRef.current = true
-          setFollowUpFilter("needs_reply")
-        }
         return next
       }
     } catch (err) {
@@ -464,19 +456,9 @@ export default function InboxPage() {
     [conversations, followUpSettings]
   )
 
-  // Remember the chosen follow-up filter on this device.
-  useEffect(() => {
-    const saved = readStorageValue(getBrowserLocalStorage(), FOLLOW_UP_FILTER_STORAGE_KEY)
-    if (saved && (INBOX_FOLLOW_UP_FILTERS as readonly string[]).includes(saved)) {
-      followUpFilterChosenRef.current = true
-      setFollowUpFilter(saved as InboxFollowUpFilter)
-    }
-  }, [])
-
+  // The inbox always opens on All, so you are straight into your messages.
   const handleFollowUpFilterChange = (filter: InboxFollowUpFilter) => {
-    followUpFilterChosenRef.current = true
     setFollowUpFilter(filter)
-    writeStorageValue(getBrowserLocalStorage(), FOLLOW_UP_FILTER_STORAGE_KEY, filter)
   }
 
   const selectedFollowUp =
@@ -662,12 +644,12 @@ export default function InboxPage() {
     filterType === "all"
 
   const followUpFilterOptions: SegmentedOption<InboxFollowUpFilter>[] = [
+    { value: "all", label: "All" },
     { value: "needs_reply", label: "Waiting for a reply", count: followUpCounts.needs_reply },
     { value: "mine", label: "Mine", count: followUpCounts.mine },
     { value: "open", label: "Open", count: followUpCounts.open },
     { value: "waiting", label: "Waiting on customer", count: followUpCounts.waiting },
     { value: "done", label: "Done", count: followUpCounts.done },
-    { value: "all", label: "All" },
   ]
 
   if (loading) {
