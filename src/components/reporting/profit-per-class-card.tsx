@@ -57,12 +57,14 @@ const PAY_TYPES = [
 const SHORT_LIST = 10
 
 function money(amount: number, currency: string) {
+  // Whole pounds/euro from 100 up (and for nothing at all), cents below: "€652", "€9.81", "€0".
+  const digits = Math.abs(amount) >= 100 || amount === 0 ? 0 : 2
   try {
     return new Intl.NumberFormat("en-IE", {
       style: "currency",
       currency: (currency || "eur").toUpperCase(),
-      maximumFractionDigits: Math.abs(amount) >= 1000 ? 0 : 2,
-      minimumFractionDigits: 0,
+      maximumFractionDigits: digits,
+      minimumFractionDigits: digits,
     }).format(amount)
   } catch {
     return `${currency.toUpperCase()} ${amount.toFixed(2)}`
@@ -75,7 +77,7 @@ function margin(row: Row) {
 
 function ProfitText({ row, currency, className = "" }: { row: Row; currency: string; className?: string }) {
   return (
-    <span className={`font-semibold tabular-nums ${row.isLoss ? "text-red-600" : "text-emerald-700"} ${className}`}>
+    <span className={`whitespace-nowrap font-semibold tabular-nums ${row.isLoss ? "text-red-600" : "text-emerald-700"} ${className}`}>
       {money(row.profit, currency)}
     </span>
   )
@@ -426,9 +428,9 @@ export function ProfitPerClassCard({
                       </p>
                       {row.detail ? <p className="text-xs text-gray-500">{row.detail}</p> : null}
                     </div>
-                    <div className="text-right">
+                    <div className="shrink-0 text-right">
                       <ProfitText row={row} currency={cur} />
-                      <p className="text-xs text-gray-500">{margin(row)} margin</p>
+                      {row.marginPercent !== null ? <p className="whitespace-nowrap text-xs text-gray-500">{row.marginPercent}% margin</p> : null}
                     </div>
                   </div>
                   <p className="mt-1 text-xs text-gray-600">
