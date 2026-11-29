@@ -10,9 +10,10 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Badge } from "@/components/ui/badge"
 import { Switch } from "@/components/ui/switch"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { SegmentedControl } from "@/components/ui/segmented-control"
+import { DASH_CARD_CLASS } from "@/components/ui/dash-card"
+import { cn, formatCurrency } from "@/lib/utils"
 import { 
-  ArrowLeft, 
   Mail, 
   Calendar, 
   Save, 
@@ -22,6 +23,7 @@ import {
   Star,
   TrendingUp,
   BarChart3,
+  ChevronLeft,
   DollarSign,
   BookOpen,
   Award,
@@ -51,6 +53,8 @@ interface Teacher {
   }
   upcomingClasses: ClassSession[]
   scheduleClasses?: ClassSession[]
+  /** The studio's currency, for the revenue figure. */
+  currency?: string
   stats: {
     totalClasses: number
     totalStudents: number
@@ -154,6 +158,7 @@ export default function TeacherDetailPage({
   const [savingPayRate, setSavingPayRate] = useState(false)
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null)
   const [moderatingReviewId, setModeratingReviewId] = useState<string | null>(null)
+  const [tab, setTab] = useState<"reports" | "schedule" | "profile" | "invoices">("reports")
 
   useEffect(() => {
     async function fetchTeacher() {
@@ -367,35 +372,51 @@ export default function TeacherDetailPage({
 
   return (
     <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen">
-      {/* Header */}
-      <div className="mb-8">
-        <Link href="/studio/teachers" className="inline-flex items-center gap-2 text-sm text-gray-500 hover:text-gray-900 mb-4">
-          <ArrowLeft className="h-4 w-4" />
-          Back to Teachers
-        </Link>
-        <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
-          <div className="flex items-center gap-4 min-w-0">
-            <div className="w-16 h-16 bg-violet-100 rounded-full flex items-center justify-center text-xl font-semibold text-violet-700">
+      {/* Header: who they are, their numbers, and the two account actions */}
+      <Link href="/studio/teachers" className="mb-4 inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-900">
+        <ChevronLeft className="h-4 w-4" />
+        Teachers
+      </Link>
+      <div className={cn(DASH_CARD_CLASS, "mb-6 p-5 sm:p-6")}>
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex min-w-0 items-center gap-4">
+            <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-studio-tint text-xl font-semibold text-studio-deep" aria-hidden>
               {teacher.user.firstName[0]}{teacher.user.lastName[0]}
-            </div>
+            </span>
             <div className="min-w-0">
-              <h1 className="text-2xl font-bold text-gray-900">
-                {teacher.user.firstName} {teacher.user.lastName}
-              </h1>
-              <p className="text-gray-500 flex items-center gap-1 truncate">
-                <Mail className="h-4 w-4" />
-                {teacher.user.email}
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-2xl font-bold text-gray-900">
+                  {teacher.user.firstName} {teacher.user.lastName}
+                </h1>
+                <span
+                  className={cn(
+                    "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium",
+                    teacher.isActive ? "bg-emerald-100 text-emerald-700" : "bg-gray-100 text-gray-600"
+                  )}
+                >
+                  {teacher.isActive ? "Active" : "Inactive"}
+                </span>
+              </div>
+              <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-sm text-gray-500">
+                <Mail className="h-4 w-4 shrink-0" />
+                <span className="truncate">{teacher.user.email}</span>
               </p>
+              {teacher.specialties.length > 0 ? (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {teacher.specialties.map((specialty) => (
+                    <span key={specialty} className="inline-flex items-center rounded-full bg-studio-tint px-2 py-0.5 text-[11px] font-medium text-studio-deep">
+                      {specialty}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
             </div>
           </div>
-          <div className="flex w-full flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center xl:w-auto">
-            <Badge variant={teacher.isActive ? "success" : "secondary"} className="text-sm">
-              {teacher.isActive ? "Active" : "Inactive"}
-            </Badge>
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
             <Button
               variant="outline"
               size="sm"
-              className={`w-full sm:w-auto ${teacher.isActive ? "text-amber-600 border-amber-200 hover:bg-amber-50" : "text-emerald-600 border-emerald-200 hover:bg-emerald-50"}`}
+              className="w-full bg-white sm:w-auto"
               onClick={async () => {
                 if (!confirm(teacher.isActive 
                   ? "Remove access? This teacher won't be able to log in or see their schedule." 
@@ -414,13 +435,13 @@ export default function TeacherDetailPage({
                 }
               }}
             >
-              <Ban className="h-4 w-4 mr-1" />
-              {teacher.isActive ? "Remove Access" : "Restore Access"}
+              <Ban className="mr-1.5 h-4 w-4" />
+              {teacher.isActive ? "Remove access" : "Restore access"}
             </Button>
             <Button
-              variant="outline"
+              variant="ghost"
               size="sm"
-              className="w-full sm:w-auto text-red-600 border-red-200 hover:bg-red-50"
+              className="w-full text-red-600 hover:bg-red-50 hover:text-red-700 sm:w-auto"
               onClick={async () => {
                 if (!confirm("Are you sure you want to delete this teacher? This action cannot be undone.")) return
                 try {
@@ -439,100 +460,60 @@ export default function TeacherDetailPage({
                 }
               }}
             >
-              <Trash2 className="h-4 w-4 mr-1" />
+              <Trash2 className="mr-1.5 h-4 w-4" />
               Delete
             </Button>
           </div>
         </div>
+
+        {/* Their numbers */}
+        {hasTeacherReportData && (
+          <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-4 border-t border-gray-100 pt-5 lg:grid-cols-4">
+            {[
+              { label: "Classes taught", value: String(teacher.stats.totalClasses), icon: Calendar },
+              { label: "Clients taught", value: String(teacher.stats.totalStudents), icon: Users },
+              {
+                label: "Average rating",
+                value: typeof teacher.stats.averageRating === "number" && teacher.stats.averageRating > 0 ? teacher.stats.averageRating.toFixed(1) : "None yet",
+                icon: Star,
+              },
+              { label: "Revenue from their classes", value: formatCurrency(safeExtendedStats.revenue, teacher.currency), icon: TrendingUp },
+            ].map((stat) => (
+              <div key={stat.label} className="flex items-center gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-studio-tint text-studio-deep" aria-hidden>
+                  <stat.icon className="h-5 w-5" />
+                </span>
+                <div className="min-w-0">
+                  <dd className="text-xl font-bold text-gray-900 tabular-nums">{stat.value}</dd>
+                  <dt className="text-xs text-gray-500">{stat.label}</dt>
+                </div>
+              </div>
+            ))}
+          </dl>
+        )}
       </div>
-
-      {/* Stats Row */}
-      {hasTeacherReportData && (
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-        <Card className="border-0 shadow-sm">
-          <CardContent className="p-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-violet-100 flex items-center justify-center">
-                <Calendar className="h-5 w-5 text-violet-600" />
-              </div>
-              <div>
-                <p className="text-2xl font-bold text-gray-900">{teacher.stats.totalClasses}</p>
-                <p className="text-sm text-gray-500">Total Classes</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border-0 shadow-sm">
-          <CardContent className="p-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-blue-100 flex items-center justify-center">
-                <Users className="h-5 w-5 text-blue-600" />
-              </div>
-              <div>
-                <p className="text-2xl font-bold text-gray-900">{teacher.stats.totalStudents}</p>
-                <p className="text-sm text-gray-500">Students Taught</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border-0 shadow-sm">
-          <CardContent className="p-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-amber-100 flex items-center justify-center">
-                <Star className="h-5 w-5 text-amber-600" />
-              </div>
-              <div>
-                <p className="text-2xl font-bold text-gray-900">
-                  {typeof teacher.stats.averageRating === "number" && teacher.stats.averageRating > 0 ? teacher.stats.averageRating.toFixed(1) : "N/A"}
-                </p>
-                <p className="text-sm text-gray-500">Avg. Rating</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border-0 shadow-sm">
-          <CardContent className="p-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-emerald-100 flex items-center justify-center">
-                <DollarSign className="h-5 w-5 text-emerald-600" />
-              </div>
-              <div>
-                <p className="text-2xl font-bold text-gray-900">${safeExtendedStats.revenue.toLocaleString()}</p>
-                <p className="text-sm text-gray-500">Revenue Generated</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-      )}
 
       {/* Tabs */}
-      <Tabs defaultValue="reports" className="space-y-6">
-        <TabsList className="app-scrollbar w-fit max-w-full justify-start overflow-x-auto bg-white shadow-sm border-0">
-          <TabsTrigger value="reports" className="shrink-0 data-[state=active]:bg-violet-50 data-[state=active]:text-violet-700">
-            <BarChart3 className="h-4 w-4 mr-2" />
-            Reports
-          </TabsTrigger>
-          <TabsTrigger value="schedule" className="shrink-0 data-[state=active]:bg-violet-50 data-[state=active]:text-violet-700">
-            <Calendar className="h-4 w-4 mr-2" />
-            Schedule
-          </TabsTrigger>
-          <TabsTrigger value="profile" className="shrink-0 data-[state=active]:bg-violet-50 data-[state=active]:text-violet-700">
-            <Users className="h-4 w-4 mr-2" />
-            Profile
-          </TabsTrigger>
-          <TabsTrigger value="invoices" className="shrink-0 data-[state=active]:bg-violet-50 data-[state=active]:text-violet-700">
-            <FileText className="h-4 w-4 mr-2" />
-            Invoices
-          </TabsTrigger>
-        </TabsList>
+      <div className="space-y-6">
+        {/* Phones: the four sections share the width, without icons, so none is cut off */}
+        <SegmentedControl
+          label="Teacher page sections"
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: "reports", label: "Reports", icon: <BarChart3 className="hidden sm:block" /> },
+            { value: "schedule", label: "Schedule", icon: <Calendar className="hidden sm:block" /> },
+            { value: "profile", label: "Profile", icon: <Users className="hidden sm:block" /> },
+            { value: "invoices", label: "Invoices", icon: <FileText className="hidden sm:block" /> },
+          ]}
+          fullWidth
+          className="sm:inline-flex sm:w-auto [&_button]:px-2 sm:[&_button]:px-3.5"
+        />
 
         {/* Reports Tab */}
-        <TabsContent value="reports" className="space-y-6">
-          <Card className="border-0 shadow-sm">
+        {tab === "reports" ? (
+        <div className="space-y-6">
+          <Card className="dash-card">
             <CardContent className="p-4 space-y-4">
               <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                 <div className="space-y-2 md:col-span-1">
@@ -570,40 +551,40 @@ export default function TeacherDetailPage({
           </Card>
           {extendedStats && hasTeacherReportData && (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {/* Performance Metrics */}
-              <Card className="border-0 shadow-sm">
+              {/* Performance */}
+              <Card className="dash-card">
                 <CardContent className="p-6">
                   <div className="flex items-center gap-2 mb-4">
                     <Award className="h-5 w-5 text-gray-400" />
-                    <h3 className="font-semibold text-gray-900">Performance Metrics</h3>
+                    <h3 className="font-semibold text-gray-900">Performance</h3>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div className="p-4 bg-emerald-50 rounded-xl text-center">
-                      <p className="text-2xl font-bold text-emerald-600">{safeExtendedStats.retentionRate}%</p>
-                      <p className="text-sm text-emerald-700">Client Retention</p>
+                    <div className="p-4 bg-gray-50 rounded-xl text-center">
+                      <p className="text-2xl font-bold text-gray-900">{safeExtendedStats.retentionRate}%</p>
+                      <p className="text-sm text-gray-500">Clients who came back</p>
                     </div>
-                    <div className="p-4 bg-blue-50 rounded-xl text-center">
-                      <p className="text-2xl font-bold text-blue-600">{safeExtendedStats.avgClassSize}</p>
-                      <p className="text-sm text-blue-700">Avg. Class Size</p>
+                    <div className="p-4 bg-gray-50 rounded-xl text-center">
+                      <p className="text-2xl font-bold text-gray-900">{safeExtendedStats.avgClassSize}</p>
+                      <p className="text-sm text-gray-500">Average class size</p>
                     </div>
-                    <div className="p-4 bg-violet-50 rounded-xl text-center">
-                      <p className="text-2xl font-bold text-violet-600">{safeExtendedStats.completionRate}%</p>
-                      <p className="text-sm text-violet-700">Completion Rate</p>
+                    <div className="p-4 bg-gray-50 rounded-xl text-center">
+                      <p className="text-2xl font-bold text-gray-900">{safeExtendedStats.completionRate}%</p>
+                      <p className="text-sm text-gray-500">Completion rate</p>
                     </div>
-                    <div className="p-4 bg-amber-50 rounded-xl text-center">
-                      <p className="text-2xl font-bold text-amber-600">{teacher.stats.thisMonth}</p>
-                      <p className="text-sm text-amber-700">Classes This Month</p>
+                    <div className="p-4 bg-gray-50 rounded-xl text-center">
+                      <p className="text-2xl font-bold text-gray-900">{teacher.stats.thisMonth}</p>
+                      <p className="text-sm text-gray-500">Classes this month</p>
                     </div>
                   </div>
                 </CardContent>
               </Card>
 
               {/* Class Breakdown */}
-              <Card className="border-0 shadow-sm">
+              <Card className="dash-card">
                 <CardContent className="p-6">
                   <div className="flex items-center gap-2 mb-4">
                     <BookOpen className="h-5 w-5 text-gray-400" />
-                    <h3 className="font-semibold text-gray-900">Classes Taught</h3>
+                    <h3 className="font-semibold text-gray-900">Classes taught</h3>
                   </div>
                   <div className="space-y-3">
                     {safeExtendedStats.classBreakdown.map((cls, i) => {
@@ -629,11 +610,11 @@ export default function TeacherDetailPage({
               </Card>
 
               {/* Location Breakdown */}
-              <Card className="border-0 shadow-sm">
+              <Card className="dash-card">
                 <CardContent className="p-6">
                   <div className="flex items-center gap-2 mb-4">
                     <MapPin className="h-5 w-5 text-gray-400" />
-                    <h3 className="font-semibold text-gray-900">Location Split</h3>
+                    <h3 className="font-semibold text-gray-900">Where they teach</h3>
                   </div>
                   <div className="space-y-3">
                     {safeExtendedStats.locationBreakdown.map((loc, i) => {
@@ -642,8 +623,8 @@ export default function TeacherDetailPage({
                       return (
                         <div key={i} className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between p-3 bg-gray-50 rounded-lg">
                           <div className="flex items-center gap-3 min-w-0">
-                            <div className="w-8 h-8 rounded-lg bg-blue-100 flex items-center justify-center">
-                              <MapPin className="h-4 w-4 text-blue-600" />
+                            <div className="w-8 h-8 rounded-lg bg-studio-tint flex items-center justify-center">
+                              <MapPin className="h-4 w-4 text-studio-deep" />
                             </div>
                             <span className="font-medium text-gray-900 truncate">{loc.name}</span>
                           </div>
@@ -658,12 +639,12 @@ export default function TeacherDetailPage({
                 </CardContent>
               </Card>
 
-              {/* Top Clients */}
-              <Card className="border-0 shadow-sm">
+              {/* Top clients */}
+              <Card className="dash-card">
                 <CardContent className="p-6">
                   <div className="flex items-center gap-2 mb-4">
                     <Users className="h-5 w-5 text-gray-400" />
-                    <h3 className="font-semibold text-gray-900">Top Clients</h3>
+                    <h3 className="font-semibold text-gray-900">Top clients</h3>
                   </div>
                   <div className="space-y-3">
                     {safeExtendedStats.topClients.map((client, i) => (
@@ -681,12 +662,12 @@ export default function TeacherDetailPage({
                 </CardContent>
               </Card>
 
-              {/* Recent Reviews */}
+              {/* Recent reviews */}
               <Card className="border-0 shadow-sm lg:col-span-2">
                 <CardContent className="p-6">
                   <div className="flex items-center gap-2 mb-4">
                     <Star className="h-5 w-5 text-gray-400" />
-                    <h3 className="font-semibold text-gray-900">Recent Reviews</h3>
+                    <h3 className="font-semibold text-gray-900">Recent reviews</h3>
                   </div>
                   <div className="space-y-4">
                     {safeExtendedStats.recentReviews.length > 0 ? (
@@ -723,7 +704,7 @@ export default function TeacherDetailPage({
                 <CardContent className="p-6">
                   <div className="flex items-center gap-2 mb-4">
                     <TrendingUp className="h-5 w-5 text-gray-400" />
-                    <h3 className="font-semibold text-gray-900">Classes Over Time</h3>
+                    <h3 className="font-semibold text-gray-900">Classes over time</h3>
                   </div>
                   <div className="h-44">
                     {hasMonthlyClassData ? (
@@ -759,7 +740,7 @@ export default function TeacherDetailPage({
             </div>
           )}
           {(!extendedStats || !hasTeacherReportData) && (
-            <Card className="border-0 shadow-sm">
+            <Card className="dash-card">
               <CardContent className="p-10 text-center">
                 <BarChart3 className="h-10 w-10 text-gray-300 mx-auto mb-3" />
                 <h3 className="text-lg font-semibold text-gray-900 mb-1">No data in selected period</h3>
@@ -770,12 +751,12 @@ export default function TeacherDetailPage({
             </Card>
           )}
           {/* Reviews waiting for approval always show, whatever period is picked above. */}
-          <Card className="border-0 shadow-sm" data-testid="review-moderation">
+          <Card className="dash-card" data-testid="review-moderation">
             <CardContent className="p-6">
               <div className="mb-4 flex items-center gap-2">
                 <AlertCircle className="h-5 w-5 text-gray-400" />
                 <div>
-                  <h3 className="font-semibold text-gray-900">Review Moderation</h3>
+                  <h3 className="font-semibold text-gray-900">Reviews waiting for you</h3>
                   <p className="text-sm text-gray-500">
                     Lower-rated reviews stay here until you approve or reject them.
                   </p>
@@ -835,19 +816,21 @@ export default function TeacherDetailPage({
               )}
             </CardContent>
           </Card>
-        </TabsContent>
+        </div>
+        ) : null}
 
-        {/* Schedule Tab: the same week, cards and toolbar as the Schedule page */}
-        <TabsContent value="schedule">
+        {/* Schedule: the schedule session's component (same week, cards and toolbar as the Schedule page) */}
+        {tab === "schedule" ? (
           <TeacherWeekSchedule teacherId={resolvedParams.teacherId} teacherFirstName={teacher.user.firstName} />
-        </TabsContent>
+        ) : null}
 
         {/* Profile Tab */}
-        <TabsContent value="profile">
-          <Card className="border-0 shadow-sm">
+        {tab === "profile" ? (
+        <div>
+          <Card className="dash-card">
             <CardContent className="p-6">
               <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <h2 className="text-lg font-semibold text-gray-900">Profile Details</h2>
+                <h2 className="text-lg font-semibold text-gray-900">Profile</h2>
                 <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
                   <Link href="/studio/teachers">
                     <Button variant="outline" size="sm" className="w-full sm:w-auto">Cancel</Button>
@@ -868,14 +851,15 @@ export default function TeacherDetailPage({
                 </div>
               </div>
 
-              <div className="space-y-4">
+              <div className="grid gap-6 lg:grid-cols-2">
+                <div className="space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="space-y-2">
-                    <Label>First Name</Label>
+                    <Label>First name</Label>
                     <Input value={teacher.user.firstName} disabled className="bg-gray-50" />
                   </div>
                   <div className="space-y-2">
-                    <Label>Last Name</Label>
+                    <Label>Last name</Label>
                     <Input value={teacher.user.lastName} disabled className="bg-gray-50" />
                   </div>
                 </div>
@@ -885,13 +869,26 @@ export default function TeacherDetailPage({
                   <Input value={teacher.user.email} disabled className="bg-gray-50" />
                 </div>
 
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between p-4 bg-gray-50 rounded-lg">
+                  <div>
+                    <p className="font-medium text-gray-900">Active</p>
+                    <p className="text-sm text-gray-500">Active teachers can sign in and be given classes.</p>
+                  </div>
+                  <Switch
+                    checked={teacher.isActive}
+                    onCheckedChange={(checked) => setTeacher({ ...teacher, isActive: checked })}
+                  />
+                </div>
+                </div>
+
+                <div className="space-y-4">
                 <div className="space-y-2">
                   <Label>Bio</Label>
                   <Textarea
                     value={teacher.bio || ""}
                     onChange={(e) => setTeacher({ ...teacher, bio: e.target.value })}
                     placeholder="Tell clients about this teacher's background and teaching style..."
-                    rows={4}
+                    rows={6}
                   />
                 </div>
 
@@ -905,30 +902,23 @@ export default function TeacherDetailPage({
                   <p className="text-xs text-gray-500">Separate multiple specialties with commas</p>
                 </div>
 
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between p-4 bg-gray-50 rounded-lg">
-                  <div>
-                    <p className="font-medium text-gray-900">Active Status</p>
-                    <p className="text-sm text-gray-500">Allow this teacher to be assigned to classes</p>
-                  </div>
-                  <Switch
-                    checked={teacher.isActive}
-                    onCheckedChange={(checked) => setTeacher({ ...teacher, isActive: checked })}
-                  />
                 </div>
               </div>
             </CardContent>
           </Card>
-        </TabsContent>
+        </div>
+        ) : null}
 
         {/* Invoices Tab */}
-        <TabsContent value="invoices" className="space-y-6">
+        {tab === "invoices" ? (
+        <div className="space-y-6">
           {/* Pay Rate Configuration */}
-          <Card className="border-0 shadow-sm">
+          <Card className="dash-card">
             <CardContent className="p-6">
               <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-center gap-2">
                   <DollarSign className="h-5 w-5 text-gray-400" />
-                  <h3 className="font-semibold text-gray-900">Payment Rate</h3>
+                  <h3 className="font-semibold text-gray-900">Pay rate</h3>
                 </div>
                 <Button
                   size="sm"
@@ -999,13 +989,13 @@ export default function TeacherDetailPage({
             </CardContent>
           </Card>
 
-          {/* Teacher Submitted Invoices */}
-          <Card className="border-0 shadow-sm">
+          {/* Invoices the teacher has sent */}
+          <Card className="dash-card">
             <CardContent className="p-6">
               <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-center gap-2">
                   <FileText className="h-5 w-5 text-gray-400" />
-                  <h3 className="font-semibold text-gray-900">Submitted Invoices</h3>
+                  <h3 className="font-semibold text-gray-900">Invoices they&apos;ve sent</h3>
                 </div>
                 <p className="text-sm text-gray-500">
                   Teachers create and submit invoices from their portal
@@ -1108,8 +1098,9 @@ export default function TeacherDetailPage({
               )}
             </CardContent>
           </Card>
-        </TabsContent>
-      </Tabs>
+        </div>
+        ) : null}
+      </div>
 
       {selectedInvoice && (
         <div className="fixed inset-0 z-50 bg-black/50 p-4" onClick={() => setSelectedInvoice(null)}>

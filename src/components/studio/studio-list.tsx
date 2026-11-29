@@ -9,21 +9,7 @@ import { cn } from "@/lib/utils"
  * header, the search box, small chips and the "Inactive (2)" fold under the list.
  */
 
-/** Every word typed must appear somewhere in the row's text. */
-export function matchesWords(haystack: readonly (string | null | undefined)[], query: string) {
-  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
-  if (words.length === 0) return true
-  const text = haystack.filter(Boolean).join(" ").toLowerCase()
-  return words.every((word) => text.includes(word))
-}
-
-/** "Ranelagh", "Ranelagh, Sandyford" or "Ranelagh, Sandyford +2", so a column is never cut off. */
-export function shortNamesLabel(names: readonly string[], empty: string, { firstNames = false } = {}) {
-  if (names.length === 0) return empty
-  if (names.length === 1) return names[0]
-  const shown = names.slice(0, 2).map((name) => (firstNames ? name.split(/\s+/)[0] || name : name))
-  return `${shown.join(", ")}${names.length > 2 ? ` +${names.length - 2}` : ""}`
-}
+export { matchesWords, shortNamesLabel } from "@/lib/studio-list-labels"
 
 export function ListPageHeader({
   title,
