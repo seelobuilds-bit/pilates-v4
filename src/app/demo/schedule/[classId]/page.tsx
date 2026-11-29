@@ -43,6 +43,7 @@ import {
   Gift,
   Repeat,
   Info,
+  MoreHorizontal,
   Copy,
   Mail,
   MessageSquare,
@@ -52,8 +53,7 @@ import {
   RotateCcw,
   UserX,
   Link2,
-  Code2,
-  MoreHorizontal
+  Code2
 } from "lucide-react"
 import { buildEventsEmbedCode } from "@/lib/events-embed-code"
 import {
