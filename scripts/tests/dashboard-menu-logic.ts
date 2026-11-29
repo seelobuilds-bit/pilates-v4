@@ -167,3 +167,17 @@ const css = readFileSync("src/app/globals.css", "utf8")
 assert.match(css, /html\[data-dash-look="simple"\] :is\(\[role="dialog"\], \[role="alertdialog"\]\) :is\(h1, h2, h3, h4, h5, h6\) \{\s*font-family: var\(--font-body\), sans-serif;/)
 assert.equal((css.match(/data-dash-look/g) ?? []).length, 1, "nothing else in the styles keys off the new look")
 console.log("PASS: pop-up titles use the dashboard font on the new look only")
+
+// --- Before go-live (29 Nov): groups start folded, and a dock-style hover -------------------------
+// Folded unless the group holds the page on screen; a person's own choice is remembered; nothing is
+// read from the browser's memory during the first draw, so server and browser match.
+assert.match(sidebar, /if \(holdsCurrentPage\(group\)\) return foldedCurrentGroup !== group\.title\n\s+return groupsOpen\[group\.title\] \?\? false/, "only the current page's group starts open")
+assert.match(sidebar, /const SIDEBAR_GROUPS_OPEN_KEY = "sidebar-menu-groups-open-v2"/)
+assert.match(sidebar, /useState<Record<string, boolean>>\(\{\}\)/, "starts empty on server and browser alike")
+assert.match(sidebar, /open \|\| isCompact \? "visible grid-rows-\[1fr\]" : "invisible grid-rows-\[0fr\]"/, "opens smoothly; folded links are hidden from the keyboard")
+assert.match(sidebar, /useNewMenu && "dash-dock-item"/, "the hover effect is on the new menu only")
+const dock = css.slice(css.indexOf("@media (hover: hover) and (prefers-reduced-motion: no-preference)"))
+assert.ok(dock.includes(".dash-dock-item:hover > *"), "only what is inside the item grows: the click area stays the same")
+assert.match(dock, /transform: scale\(1\.07\)/, "the hovered item grows about 7%")
+assert.match(dock, /transform: scale\(1\.03\)/, "its neighbours a touch")
+assert.ok(!/\.dash-dock-item[^{]*\{[^}]*will-change/.test(css), "no will-change: text stays sharp")
