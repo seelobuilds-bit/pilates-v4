@@ -92,7 +92,7 @@ import {
   PROVIDER_CUSTOMER_SAVED_METHOD_CONSENT_VERSION,
   providerCustomerSavedMethodTermsHash,
 } from "@/lib/payments/provider-customer-saved-method-consent"
-import { dateLocaleFor } from "@/lib/date-locale"
+import { formatLocalDateTime } from "@/lib/date-locale"
 
 function bookingConfirmationRollbackOperationKey(paymentId: string) {
   return `booking-confirm:${paymentId}:rollback:v1`
@@ -147,13 +147,13 @@ function getStripePaymentIntentIdFromError(error: unknown) {
 }
 
 function formatStartTime(value: Date) {
-  return new Intl.DateTimeFormat(dateLocaleFor(), {
+  return formatLocalDateTime(value, {
     month: "short",
     day: "numeric",
     hour: "numeric",
     minute: "2-digit",
     hour12: true,
-  }).format(value)
+  })
 }
 
 type MobilePaidBookingStudio = {

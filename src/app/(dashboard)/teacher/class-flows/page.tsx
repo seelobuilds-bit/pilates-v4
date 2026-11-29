@@ -39,7 +39,7 @@ import {
   Video,
   X,
 } from "lucide-react"
-import { dateLocaleFor, formatLocalDate } from "@/lib/date-locale"
+import { formatLocalDate } from "@/lib/date-locale"
 
 interface Category {
   id: string
@@ -550,12 +550,12 @@ export default function TeacherClassFlowsPage() {
   }))
   const formatRequestDate = (value: string | null | undefined) => {
     if (!value) return null
-    return new Intl.DateTimeFormat(dateLocaleFor(), {
+    return formatLocalDate(new Date(value), {
       year: "numeric",
       month: "short",
       day: "numeric",
       timeZone: "UTC",
-    }).format(new Date(value))
+    })
   }
 
   function closeContentEditor() {
