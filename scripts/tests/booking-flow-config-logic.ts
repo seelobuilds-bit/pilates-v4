@@ -643,7 +643,7 @@ const futureDateOptions = buildAdvanceBookingDateOptions({
 assert.equal(futureDateOptions.length, 14)
 assert.deepEqual(futureDateOptions[0], {
   date: "2026-07-20",
-  label: "Mon, Jul 20",
+  label: "Mon, 20 Jul",
   isToday: false,
   isTomorrow: false,
 })

@@ -1,3 +1,5 @@
+import { formatLocalDate } from "../date-locale"
+
 const DAY_IN_MS = 1000 * 60 * 60 * 24
 
 export function buildTrendBuckets(start: Date, end: Date, maxBuckets = 8) {
@@ -12,7 +14,7 @@ export function buildTrendBuckets(start: Date, end: Date, maxBuckets = 8) {
   for (let index = 0; index < bucketCount; index += 1) {
     const bucketStart = new Date(cursor)
     const bucketEnd = new Date(index === bucketCount - 1 ? end.getTime() : Math.min(end.getTime(), cursor + bucketMs))
-    const label = bucketStart.toLocaleDateString(undefined, { month: "short", day: "numeric" })
+    const label = formatLocalDate(bucketStart, { month: "short", day: "numeric" })
     buckets.push({ start: bucketStart, end: bucketEnd, label })
     cursor = bucketEnd.getTime()
   }

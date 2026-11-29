@@ -30,6 +30,7 @@ import {
   RefreshCw,
   Headphones
 } from "lucide-react"
+import { formatLocalDate, formatLocalDateTime } from "@/lib/date-locale"
 
 interface Message {
   id: string
@@ -214,11 +215,11 @@ export default function HQSupportPage() {
     if (diff < 60000) return "Just now"
     if (diff < 3600000) return `${Math.floor(diff / 60000)}m ago`
     if (diff < 86400000) return `${Math.floor(diff / 3600000)}h ago`
-    return d.toLocaleDateString()
+    return formatLocalDate(d)
   }
 
   const formatFullDate = (date: string) => {
-    return new Date(date).toLocaleString()
+    return formatLocalDateTime(new Date(date))
   }
 
   // Filter conversations

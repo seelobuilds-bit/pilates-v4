@@ -27,6 +27,7 @@ import {
   Minus,
   Sparkles
 } from "lucide-react"
+import { formatLocalDate } from "@/lib/date-locale"
 
 interface Prize {
   id: string
@@ -301,7 +302,7 @@ export default function TeacherLeaderboardsPage() {
                       <h3 className="font-semibold text-gray-900">{lb.name}</h3>
                       <p className="text-sm text-gray-500">
                         {lb.currentPeriod
-                          ? `${lb.currentPeriod.name} (${new Date(lb.currentPeriod.startDate).toLocaleDateString()} - ${new Date(lb.currentPeriod.endDate).toLocaleDateString()})`
+                          ? `${lb.currentPeriod.name} (${formatLocalDate(new Date(lb.currentPeriod.startDate))} - ${formatLocalDate(new Date(lb.currentPeriod.endDate))})`
                           : lb.timeframe}
                       </p>
                     </div>
@@ -397,7 +398,7 @@ export default function TeacherLeaderboardsPage() {
                           <p className="text-xs text-gray-500">
                             {lb.currentPeriod?.totalEntries || 0} participants •{" "}
                             {lb.currentPeriod
-                              ? `active period ${new Date(lb.currentPeriod.startDate).toLocaleDateString()} - ${new Date(lb.currentPeriod.endDate).toLocaleDateString()}`
+                              ? `active period ${formatLocalDate(new Date(lb.currentPeriod.startDate))} - ${formatLocalDate(new Date(lb.currentPeriod.endDate))}`
                               : "no active period"}
                           </p>
                         </div>

@@ -27,6 +27,7 @@ import {
 import Link from "next/link"
 import { formatCurrency } from "@/lib/utils"
 import { humanizeCode } from "@/lib/plain-words"
+import { formatLocalDate } from "@/lib/date-locale"
 
 interface Invoice {
   id: string
@@ -548,7 +549,7 @@ export default function StudioInvoicesPage() {
                   <div>
                     <h4 className="text-2xl font-bold">{detailInvoice.invoiceNumber}</h4>
                     <p className="text-violet-200 mt-1">
-                      {new Date(detailInvoice.periodStart).toLocaleDateString()} - {new Date(detailInvoice.periodEnd).toLocaleDateString()}
+                      {formatLocalDate(new Date(detailInvoice.periodStart))} - {formatLocalDate(new Date(detailInvoice.periodEnd))}
                     </p>
                   </div>
                   <div className="text-right">
@@ -629,7 +630,7 @@ export default function StudioInvoicesPage() {
                     <span className="font-medium">Payment Received</span>
                   </div>
                   <div className="text-sm text-green-600 space-y-1">
-                    <p>Paid on: {detailInvoice.paidAt ? new Date(detailInvoice.paidAt).toLocaleDateString() : "N/A"}</p>
+                    <p>Paid on: {detailInvoice.paidAt ? formatLocalDate(new Date(detailInvoice.paidAt)) : "N/A"}</p>
                     {detailInvoice.paymentMethod && <p>Method: {detailInvoice.paymentMethod.replace("_", " ")}</p>}
                   </div>
                 </div>
@@ -728,7 +729,7 @@ function InvoiceList({
                     </p>
                     <p className="text-sm text-gray-500 flex items-center gap-1">
                       <Calendar className="h-3 w-3" />
-                      {new Date(invoice.periodStart).toLocaleDateString()} - {new Date(invoice.periodEnd).toLocaleDateString()}
+                      {formatLocalDate(new Date(invoice.periodStart))} - {formatLocalDate(new Date(invoice.periodEnd))}
                     </p>
                   </div>
                 </div>
@@ -758,7 +759,7 @@ function InvoiceList({
 
                 {invoice.status === "PAID" && invoice.paidAt && (
                   <p className="text-xs text-green-600">
-                    Paid {new Date(invoice.paidAt).toLocaleDateString()}
+                    Paid {formatLocalDate(new Date(invoice.paidAt))}
                   </p>
                 )}
               </div>

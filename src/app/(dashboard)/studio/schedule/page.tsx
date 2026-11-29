@@ -52,6 +52,7 @@ import {
   getBookedPeople,
   type ScheduleCardBooking,
 } from "@/components/schedule/schedule-class-card"
+import { formatLocalDate } from "@/lib/date-locale"
 
 interface Location {
   id: string
@@ -197,7 +198,7 @@ function getSessionTimeZone(cls: { startTime: string; timezone?: string | null; 
 }
 
 function getSessionWeekdayIndex(cls: ClassSession) {
-  const weekday = new Date(cls.startTime).toLocaleDateString("en-US", {
+  const weekday = formatLocalDate(new Date(cls.startTime), {
     timeZone: getSessionTimeZone(cls),
     weekday: "short",
   })
@@ -754,7 +755,7 @@ export default function SchedulePage() {
 
   const formatDateRange = () => {
     const options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: 'numeric' }
-    return `${weekDates[0].toLocaleDateString('en-US', options)} - ${weekDates[6].toLocaleDateString('en-US', options)}`
+    return `${formatLocalDate(weekDates[0], options)} - ${formatLocalDate(weekDates[6], options)}`
   }
 
   const activeLocations = locations.filter((location) => location.isActive !== false || classes.some((cls) => cls.locationId === location.id))
@@ -1558,7 +1559,7 @@ export default function SchedulePage() {
                             <div className="flex items-baseline gap-2">
                               <p className={`text-xs font-semibold ${isToday ? "text-violet-700" : "text-gray-500"}`}>{dayNames[index]}</p>
                               <p className={`text-lg font-bold ${isToday ? "text-violet-700" : "text-gray-900"}`}>
-                                {date.toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+                                {formatLocalDate(date, { month: "short", day: "numeric" })}
                               </p>
                               <p className="text-xs text-gray-400">
                                 {dayList.length} class{dayList.length !== 1 ? "es" : ""}

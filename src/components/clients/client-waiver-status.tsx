@@ -2,6 +2,7 @@
 
 import { Card, CardContent } from "@/components/ui/card"
 import { CheckCircle, FileSignature } from "lucide-react"
+import { formatLocalDate } from "@/lib/date-locale"
 
 export type ClientWaiverStatus = {
   mode: "off" | "signup" | "firstBooking"
@@ -22,7 +23,7 @@ export function ClientWaiverStatusCard({
 }) {
   if (!status) return null
   const acceptedOn = status.acceptedAt
-    ? new Date(status.acceptedAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })
+    ? formatLocalDate(new Date(status.acceptedAt), { day: "numeric", month: "short", year: "numeric" })
     : null
   return (
     <Card className={`border-0 shadow-sm ${className || ""}`}>

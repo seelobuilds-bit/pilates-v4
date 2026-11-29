@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { CalendarDays, CheckCircle2, Clock3, Loader2, RefreshCcw, XCircle } from "lucide-react"
 import { describeStatus, friendlyErrorMessage, humanizeCode } from "@/lib/plain-words"
+import { formatLocalDate, formatLocalDateTime } from "@/lib/date-locale"
 
 type RequestStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED"
 type RequestType = "HOLIDAY" | "SICK" | "UNPAID" | "OTHER"
@@ -83,13 +84,13 @@ function getMonthRange(month: string) {
 function formatDate(value: string) {
   const parsed = new Date(value)
   if (Number.isNaN(parsed.getTime())) return "—"
-  return parsed.toLocaleDateString()
+  return formatLocalDate(parsed)
 }
 
 function formatDateTime(value: string) {
   const parsed = new Date(value)
   if (Number.isNaN(parsed.getTime())) return "—"
-  return parsed.toLocaleString(undefined, {
+  return formatLocalDateTime(parsed, {
     month: "short",
     day: "numeric",
     hour: "numeric",

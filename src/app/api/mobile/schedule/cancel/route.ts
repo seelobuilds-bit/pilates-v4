@@ -45,13 +45,15 @@ import {
   isPaymentSafelySettledForCancellation,
 } from "@/lib/customer-booking-cancellation-safety"
 import { resolveKnownStripeCurrencyFromStudio } from "@/lib/studio-stripe-accounts"
+import { dateLocaleFor } from "@/lib/date-locale"
 
 function formatStartTime(value: Date) {
-  return new Intl.DateTimeFormat("en-US", {
+  return new Intl.DateTimeFormat(dateLocaleFor(), {
     month: "short",
     day: "numeric",
     hour: "numeric",
     minute: "2-digit",
+    hour12: true,
   }).format(value)
 }
 

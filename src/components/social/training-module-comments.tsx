@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 import { Loader2, MessageSquare, Send } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
+import { formatLocalDateTime } from "@/lib/date-locale"
 
 type TrainingComment = {
   id: string
@@ -79,7 +80,7 @@ export function TrainingModuleComments({ moduleId }: { moduleId: string }) {
                 <span className="font-medium text-gray-900">{comment.authorName}</span>
                 <span>{comment.authorRole}</span>
                 <span>•</span>
-                <span>{new Date(comment.createdAt).toLocaleString()}</span>
+                <span>{formatLocalDateTime(new Date(comment.createdAt))}</span>
               </div>
               <p className="text-sm text-gray-700">{comment.content}</p>
             </div>
