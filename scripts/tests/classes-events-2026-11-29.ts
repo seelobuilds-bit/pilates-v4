@@ -254,6 +254,7 @@ assert.match(ticksSource, /<Switch id=\{id\}/, "event options are switches, not 
 
 // 7. Polish round 2 (Charlie, 29 Nov): Locations and Teachers like the Classes page, a cleaner teacher profile.
 {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { matchesWords, shortNamesLabel, locationAddressLine } = require("../../src/lib/studio-list-labels") as typeof import("../../src/lib/studio-list-labels")
   assert.equal(matchesWords(["Clane", "Unit 4a, Kildare"], "kil clane"), true, "every word typed must match somewhere")
   assert.equal(matchesWords(["Clane"], "bray"), false)
