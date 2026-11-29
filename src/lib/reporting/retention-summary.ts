@@ -1,4 +1,5 @@
 import { ratioPercentage } from "./metrics"
+import { cancellationReasonGroup } from "../plain-words"
 import { buildChurnMeta } from "./retention-churn"
 
 type ActiveClientLike = {
@@ -122,7 +123,8 @@ export function buildRetentionSummary({
 
   const cancellationReasonCounts = new Map<string, number>()
   for (const booking of cancelledBookingsInPeriod) {
-    const reason = booking.cancellationReason?.trim() || "No reason provided"
+    // Grouped in plain words: the stored text is unique per booking (hours, amounts).
+    const reason = cancellationReasonGroup(booking.cancellationReason)
     cancellationReasonCounts.set(reason, (cancellationReasonCounts.get(reason) || 0) + 1)
   }
   const churnReasons = Array.from(cancellationReasonCounts.entries())

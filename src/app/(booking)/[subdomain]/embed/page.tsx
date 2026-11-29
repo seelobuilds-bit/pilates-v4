@@ -15,6 +15,7 @@ import { BookingCheckoutPanel } from "@/components/booking/booking-checkout-pane
 import { BookingAddOnsPanel } from "@/components/booking/booking-add-ons-panel"
 import { BookingFlowChrome } from "@/components/booking/booking-flow-chrome"
 import { BookingSelectionSteps } from "@/components/booking/booking-selection-steps"
+import { resolveBrandPalette } from "@/components/booking/brand-contrast"
 import { GiftCreditRecipientPanel, type GiftRecipientDetails } from "@/components/booking/gift-credit-recipient-panel"
 import { BookingLocationFirstBar, BookingLocationFirstPicker } from "@/components/booking/booking-location-first"
 import { BookingCreditChooser, type BookingCreditOption } from "@/components/booking/booking-credit-chooser"
@@ -28,7 +29,11 @@ import {
 } from "@/components/booking/booking-waiver-panel"
 import { glideElementIntoView } from "@/lib/booking-glide"
 import { BookingEventsList } from "@/components/booking/booking-events-list"
-import { classEventSettingsFromConfig, creditsMayPayFor } from "@/lib/class-event-settings"
+import { NEW_CUSTOMERS_ONLY_NOTICE, classAccessRulesFromConfig } from "@/lib/class-access-rules"
+import { classEventSettingsFromConfig, creditsMayPayFor, publicClassTypeDescription } from "@/lib/class-event-settings"
+import { EventCheckoutSummary, eventAddressLine, eventPlacesLabel } from "@/components/booking/event-checkout-summary"
+import { buildClassLinkReturnTo, withClientAuthReturnTo } from "@/lib/gift-claim-return"
+import { classTypeOfferedAtLocation } from "@/lib/class-type-locations"
 import {
   readRememberedBookingLocation,
   rememberBookingLocation,
@@ -550,6 +555,8 @@ interface Location {
   city: string
   state: string
   timezone?: string | null
+  /** Shown only with the studio's full look switched on. */
+  imageUrl?: string | null
 }
 
 interface ClassType {
@@ -559,6 +566,8 @@ interface ClassType {
   duration: number
   price: number
   bookingFlowConfig?: unknown
+  /** Shown only with the studio's full look switched on. */
+  imageUrl?: string | null
 }
 
 interface Teacher {
@@ -631,6 +640,7 @@ interface StudioData {
     chooseCredits: boolean
     addPersonLater: boolean
     waiver: "off" | "signup" | "firstBooking"
+    studioBranding?: boolean
   }
   waiver?: PublicBookingWaiver | null
   creditPurchaseClassTypeIds?: Record<string, string>
@@ -1573,7 +1583,7 @@ export default function BookingPage() {
     async function preselectClassSession() {
       try {
         const res = await fetch(
-          `/api/booking/${subdomain}/slots?classSessionId=${encodeURIComponent(classSessionId)}`
+          `/api/booking/${subdomain}/slots?classSessionId=${encodeURIComponent(classSessionId)}${bookingLinkCodeFromUrl ? `&link=${encodeURIComponent(bookingLinkCodeFromUrl)}` : ""}`
         )
         if (!res.ok) return
 
@@ -1601,7 +1611,7 @@ export default function BookingPage() {
     return () => {
       cancelled = true
     }
-  }, [classSessionIdFromUrl, selectedSlot?.id, studioData, subdomain])
+  }, [bookingLinkCodeFromUrl, classSessionIdFromUrl, selectedSlot?.id, studioData, subdomain])
 
   useEffect(() => {
     if (!waitlistClaimIdFromUrl || !studioData || !client) return
@@ -1966,6 +1976,18 @@ export default function BookingPage() {
     setStep(STEPS[Math.max(0, STEPS.indexOf(step) - 1)])
   }
 
+  // A member with no password yet (every imported member) who signs in on a class or event checkout
+  // sets one and comes straight back to that checkout, not to their account page.
+  const classLinkReturnTo =
+    step === "checkout" && checkoutIntent === "booking" && selectedSlot && selectedScheduleSlots.length === 0
+      ? buildClassLinkReturnTo(subdomain, {
+          classSessionId: selectedSlot.id,
+          linkCode: classSessionIdFromUrl === selectedSlot.id ? bookingLinkCodeFromUrl : null,
+          embed: true,
+          fromEvents: cameFromEventsBox,
+        })
+      : null
+
   async function handleAuth(e: React.FormEvent) {
     e.preventDefault()
     authRequestVersionRef.current += 1
@@ -2011,7 +2033,7 @@ export default function BookingPage() {
       const data = await res.json()
       if (authMode === "login" && data?.requiresPasswordReset && data?.redirectTo) {
         setAuthLoading(false)
-        router.push(data.redirectTo)
+        router.push(withClientAuthReturnTo(data.redirectTo, classLinkReturnTo))
         return
       }
       if (typeof data?.token !== "string") {
@@ -3353,16 +3375,22 @@ export default function BookingPage() {
   const studioTimeZone = studioData.timezone || "UTC"
   const paymentFormCurrency = paymentCurrency || selectedDisplayCurrency
   const formatPrice = (amount: number) => formatCurrency(amount, selectedDisplayCurrency)
+  // Studio's full look switched on: text on the studio colour and the studio colour as text are
+  // made readable (pale colours get dark text; brand text uses the readable second colour).
+  const fullStudioBranding = studioData.bookingFeatures?.studioBranding === true
+  const onPrimaryColor = fullStudioBranding ? resolveBrandPalette(primaryColor).onPrimary : "#ffffff"
+  const brandTextColor = fullStudioBranding ? "var(--studio-ink)" : primaryColor
+  const showStudioPhotos = fullStudioBranding
   const accentBadgeStyle = {
     backgroundColor: primaryColor,
-    color: "#ffffff",
+    color: onPrimaryColor,
     borderColor: primaryColor,
   }
-  const accentTextStyle = { color: primaryColor }
+  const accentTextStyle = { color: brandTextColor }
   const primaryButtonStyle = {
     backgroundColor: primaryColor,
     borderColor: primaryColor,
-    color: "#ffffff",
+    color: onPrimaryColor,
   } satisfies React.CSSProperties
   const primarySurfaceStyle = {
     backgroundColor: `${primaryColor}14`,
@@ -3455,6 +3483,16 @@ export default function BookingPage() {
   const buyCreditsOnlyEnabled = bookingFlowSettings?.buyCreditsOnlyEnabled !== false
   const publicAvailabilityDisplay = bookingFlowSettings?.publicAvailabilityDisplay || "exact"
   const lowAvailabilityThreshold = bookingFlowSettings?.lowAvailabilityThreshold || 2
+  // The price of one place, as the event checkout charges it (its own drop-in price).
+  const eventPlacePrice =
+    eventCheckout && selectedClass
+      ? calculateBookingFlowPrice({
+          basePrice: selectedClass.price,
+          bookingType: "single",
+          flow: resolvedBookingFlow,
+          offerId: selectedBookingOffer?.id,
+        })
+      : null
 
   const viewToolbar = step !== "checkout" ? (
     <div className="mb-5 space-y-3">
@@ -3519,6 +3557,7 @@ export default function BookingPage() {
       currencyForLocation={(locationId) => resolveDisplayCurrency(studioData, locationId)}
       accentTextStyle={accentTextStyle}
       onSelect={chooseLocationFirst}
+      showPhotos={showStudioPhotos}
     />
   ) : (
     <Card className="border-0 shadow-none bg-transparent">
@@ -3766,6 +3805,11 @@ export default function BookingPage() {
                   }`}
                 >
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex min-w-0 items-center gap-3">
+                    {showStudioPhotos && slot.classType.imageUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element -- studio photos live on their own hosts
+                      <img src={slot.classType.imageUrl} alt="" className="h-16 w-16 shrink-0 rounded-xl object-cover" />
+                    ) : null}
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="font-semibold text-gray-900">{slot.classType.name}</p>
@@ -3786,6 +3830,7 @@ export default function BookingPage() {
                       <p className="mt-1 text-xs text-gray-500">
                         {slot.teacher.user.firstName} {slot.teacher.user.lastName}
                       </p>
+                    </div>
                     </div>
                     <span className="rounded-lg px-3 py-2 text-sm font-semibold text-white" style={primaryButtonStyle}>
                       {slot.isFull ? "Join waitlist" : isSelected ? "Selected" : "Select"}
@@ -3855,6 +3900,8 @@ export default function BookingPage() {
               scope="booking-page"
               heading="Upcoming events"
               primaryColor={primaryColor}
+              onPrimaryColor={onPrimaryColor}
+              accentColor={brandTextColor}
               hideWhenEmpty
               onBook={(event) => openEventCheckout(event.id)}
             />
@@ -3867,7 +3914,13 @@ export default function BookingPage() {
             <BookingSelectionSteps
               step={step}
               locations={studioData.locations}
-              classTypes={studioData.classTypes}
+              classTypes={studioData.classTypes.filter((classType) =>
+                classTypeOfferedAtLocation(
+                  classType.bookingFlowConfig,
+                  selectedLocation?.id,
+                  studioData.locations.map((location) => location.id)
+                )
+              )}
               teachers={studioData.teachers}
               visibleDates={visibleDates}
               selectedDate={selectedDate}
@@ -3888,6 +3941,7 @@ export default function BookingPage() {
               onPrevDates={() => setDateOffset(Math.max(0, dateOffset - 1))}
               onNextDates={() => setDateOffset(Math.min(maxDateOffset, dateOffset + 1))}
               onSelectSlot={selectSlotAndContinue}
+              showPhotos={showStudioPhotos}
             />
           )
         ) : null}
@@ -3895,6 +3949,29 @@ export default function BookingPage() {
         {/* Checkout Step */}
         {step === "checkout" && (
           <div className="space-y-4">
+            {/* An event's own page: what, when, where, price, places left and its description. */}
+            {eventCheckout && selectedSlot ? (
+              <EventCheckoutSummary
+                name={selectedSlot.classType.name}
+                description={publicClassTypeDescription(selectedSlot.classType)}
+                imageUrl={showStudioPhotos ? selectedSlot.classType.imageUrl : null}
+                startTime={selectedSlot.startTime}
+                endTime={selectedSlot.endTime}
+                timeZone={resolveSlotTimeZone(selectedSlot, studioTimeZone)}
+                locationName={selectedSlot.location.name}
+                address={eventAddressLine(selectedSlot.location)}
+                priceLabel={eventPlacePrice !== null ? formatPrice(eventPlacePrice) : null}
+                placesLabel={eventPlacesLabel({
+                  spotsLeft: selectedSlot.spotsLeft,
+                  isFull: selectedSlot.isFull,
+                  canJoinWaitlist: selectedSlot.canJoinWaitlist,
+                  display: publicAvailabilityDisplay,
+                  lowAvailabilityThreshold,
+                })}
+                isFull={Boolean(selectedSlot.isFull || selectedSlot.spotsLeft <= 0)}
+                primaryColor={brandTextColor}
+              />
+            ) : null}
             <fieldset disabled={paymentConfigurationLocked} className="contents">
             {isCreditCheckout ? (
               <Card className="border-0 shadow-none bg-transparent">
@@ -3976,6 +4053,11 @@ export default function BookingPage() {
               primaryColor={primaryColor}
               hasUsableBookingCredits={canUseAnyMembershipCredit}
               eventName={eventCheckout ? selectedClass?.name : null}
+              notice={
+                checkoutIntent === "booking" && classAccessRulesFromConfig(selectedSlot?.classType.bookingFlowConfig).newCustomersOnly
+                  ? NEW_CUSTOMERS_ONLY_NOTICE
+                  : null
+              }
               accentTextStyle={accentTextStyle}
               onChoose={({ mode, offerId, packSize: nextPackSize }) => {
                 setBookingType(mode)
@@ -4191,7 +4273,7 @@ export default function BookingPage() {
                       <div className="flex items-center justify-between mb-1">
                         <Label>Password</Label>
                         {authMode === "login" && (
-                          <a href={`/${subdomain}/forgot-password`} className="text-xs hover:underline" style={accentTextStyle}>Forgot password?</a>
+                          <a href={withClientAuthReturnTo(`/${subdomain}/forgot-password`, classLinkReturnTo)} className="text-xs hover:underline" style={accentTextStyle}>Forgot password?</a>
                         )}
                       </div>
                       <Input type="password" value={authForm.password} onChange={(e) => setAuthForm({ ...authForm, password: e.target.value })} required />

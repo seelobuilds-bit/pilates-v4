@@ -2,7 +2,7 @@ import { NextResponse } from "next/server"
 import { cancelClientBookingPlan } from "@/lib/client-booking-plans"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
-import { ProviderBookingPlanSubscriptionCancellationError } from "@/lib/payments/provider-booking-plan-subscription-cancellation"
+import { ProviderBookingPlanSubscriptionCancellationError, bookingPlanCancellationPublicMessage } from "@/lib/payments/provider-booking-plan-subscription-cancellation"
 
 export async function POST(
   _request: Request,
@@ -73,7 +73,7 @@ export async function POST(
     if (error instanceof ProviderBookingPlanSubscriptionCancellationError) {
       return NextResponse.json(
         {
-          error: error.message,
+          error: bookingPlanCancellationPublicMessage(error, "staff"),
           code: error.code,
           manualReviewRequired:
             error.code !== "PROVIDER_BOOKING_PLAN_NOT_FOUND",

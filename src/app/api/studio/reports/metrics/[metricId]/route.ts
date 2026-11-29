@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { buildStudioReportRequestArgs } from "@/lib/reporting/studio-report-request-args"
@@ -76,6 +77,7 @@ export async function GET(
           timeZone: args.timeZone,
         })
       )
+      .then((payload) => withClientNames(studioId, payload))
       .then((payload) => {
         pruneMetricResponseCache()
         metricResponseCache.set(cacheKey, { expiresAt: Date.now() + METRIC_CACHE_TTL_MS, payload })
@@ -91,6 +93,33 @@ export async function GET(
   } catch (error) {
     console.error("Failed to load report metric drilldown:", error)
     return NextResponse.json({ error: "Failed to load report metric drilldown" }, { status: 500 })
+  }
+}
+
+// Rows about one customer show their name, never their record id.
+async function withClientNames<T extends { rows: Array<{ label: string; metadata?: Record<string, string | number | boolean | null> }> }>(
+  studioId: string,
+  payload: T
+): Promise<T> {
+  const ids = Array.from(
+    new Set(
+      payload.rows
+        .filter((row) => row.label.startsWith("Client ") && typeof row.metadata?.clientId === "string")
+        .map((row) => String(row.metadata!.clientId))
+    )
+  )
+  if (ids.length === 0) return payload
+  const clients = await db.client
+    .findMany({ where: { studioId, id: { in: ids } }, select: { id: true, firstName: true, lastName: true } })
+    .catch(() => [])
+  const names = new Map(clients.map((client) => [client.id, `${client.firstName || ""} ${client.lastName || ""}`.trim()]))
+  return {
+    ...payload,
+    rows: payload.rows.map((row) => {
+      const clientId = typeof row.metadata?.clientId === "string" ? row.metadata.clientId : null
+      if (!clientId || !row.label.startsWith("Client ")) return row
+      return { ...row, label: names.get(clientId) || "Customer" }
+    }),
   }
 }
 

@@ -20,7 +20,7 @@ import { paymentLocationScopeKey } from "@/lib/payments/payment-routing"
 import { resolvePaymentRouteFromDatabase } from "@/lib/payments/payment-routing-service"
 import {
   providerRouteCutoverDecision,
-  ProviderRouteCutoverError,
+  ProviderRouteCutoverError, providerRouteCutoverPublicMessage,
 } from "@/lib/payments/provider-route-cutover"
 import { paymentProviderRuntimeEnvironment } from "@/lib/payments/provider-platform-runtime"
 import { chargeProviderSavedPaymentMethod } from "@/lib/payments/provider-saved-method-charge-service"
@@ -498,7 +498,7 @@ export async function POST(
     } catch (error) {
       if (error instanceof ProviderRouteCutoverError) {
         return NextResponse.json(
-          { error: error.message, code: error.code },
+          { error: providerRouteCutoverPublicMessage(error), code: error.code },
           { status: 409 }
         )
       }

@@ -806,6 +806,13 @@ const readinessChecks: SqlReadinessCheck[] = [
     ],
   },
   {
+    sqlFile: "prisma/sql/add_class_type_and_location_photos.sql",
+    probes: [
+      { kind: "column", table: "ClassType", column: "imageUrl" },
+      { kind: "column", table: "Location", column: "imageUrl" },
+    ],
+  },
+  {
     sqlFile: "prisma/sql/add_special_offer_new_clients_only.sql",
     probes: [{ kind: "column", table: "SpecialOffer", column: "newClientsOnly" }],
   },
@@ -902,6 +909,17 @@ const readinessChecks: SqlReadinessCheck[] = [
     ],
   },
   {
+    sqlFile: "prisma/sql/add_ads_content_library.sql",
+    probes: [
+      { kind: "table", table: "AdClip" },
+      { kind: "table", table: "AdPlanRun" },
+      { kind: "table", table: "AdEditPlan" },
+      { kind: "index", name: "AdClip_storageBucket_storagePath_key" },
+      { kind: "index", name: "AdEditPlan_runId_idx" },
+      { kind: "constraint", name: "AdEditPlan_runId_fkey" },
+    ],
+  },
+  {
     sqlFile: "prisma/sql/add_vault_video_mux.sql",
     probes: [
       { kind: "column", table: "VaultLesson", column: "muxAssetId" },
@@ -917,6 +935,14 @@ const readinessChecks: SqlReadinessCheck[] = [
     probes: [
       { kind: "column", table: "VaultProgress", column: "watchedPercent" },
       { kind: "index", name: "VaultProgress_lessonId_idx" },
+    ],
+  },
+  {
+    sqlFile: "prisma/sql/add_fill_quiet_classes_automation.sql",
+    probes: [
+      { kind: "enumValue", name: "AutomationTrigger", value: "FILL_QUIET_CLASSES" },
+      { kind: "column", table: "Automation", column: "fillClassSettings" },
+      { kind: "index", name: "AutomationJob_classSessionId_trigger_idx" },
     ],
   },
   {

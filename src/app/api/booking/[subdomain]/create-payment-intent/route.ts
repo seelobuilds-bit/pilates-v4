@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { PAYMENT_SETUP_PUBLIC_MESSAGE } from "@/lib/payments/provider-route-cutover"
 import { getIntroOfferEligibility, introIneligibleMessage, isClientIntroEligible } from "@/lib/intro-offer-eligibility"
 import type { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
@@ -29,6 +30,8 @@ import {
   resolveBookingFlowOffer,
   resolveClassBookingFlowForLocation,
 } from "@/lib/booking-flow-config"
+import { newCustomersOnlyRuleError } from "@/lib/class-access-check"
+import { CLASS_NEW_CUSTOMERS_ONLY_CODE } from "@/lib/class-access-rules"
 import {
   clientHasActiveMembershipForBookingWindow,
   getBookingStartDate,
@@ -505,8 +508,7 @@ export async function POST(
       if (!configuredCurrencies.includes(requestedCurrency)) {
         return NextResponse.json(
           {
-            error:
-              `No payment route matches the authoritative ${requestedCurrency.toUpperCase()} booking price. The studio must correct the location route before taking payment.`,
+            error: PAYMENT_SETUP_PUBLIC_MESSAGE,
             code: "PAYMENT_ROUTE_CURRENCY_MISMATCH",
           },
           { status: 409 }
@@ -682,6 +684,16 @@ export async function POST(
 
     if (existingBooking && !waitlistClaimId && !additionalPlace && (body.preventDuplicateBooking === true || isMultiSessionCheckout || seatQuantity === 1)) {
       return NextResponse.json({ error: "You have already booked one of these classes" }, { status: 400 })
+    }
+
+    // A class switched to "new customers only" (off for every class unless a studio turns it on).
+    const newCustomersOnlyError = await newCustomersOnlyRuleError(db, {
+      studioId: studio.id,
+      clientId: client.id,
+      classes: orderedClassSessions.map((session) => ({ classSessionId: session.id, classType: session.classType })),
+    })
+    if (newCustomersOnlyError) {
+      return NextResponse.json({ error: newCustomersOnlyError, code: CLASS_NEW_CUSTOMERS_ONLY_CODE }, { status: 400 })
     }
 
     if (bookingType === "intro") {

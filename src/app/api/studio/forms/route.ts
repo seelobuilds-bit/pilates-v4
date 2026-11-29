@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server"
+import { friendlyErrorMessage } from "@/lib/plain-words"
 import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
@@ -121,7 +122,7 @@ export async function POST(request: Request) {
   } catch (error) {
     console.error("Failed to create studio form:", error)
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Failed to create form" },
+      { error: friendlyErrorMessage(error, "The form couldn't be created. Nothing was saved. Please try again.") },
       { status: 500 }
     )
   }

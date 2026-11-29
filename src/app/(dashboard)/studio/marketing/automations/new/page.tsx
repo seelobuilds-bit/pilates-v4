@@ -13,6 +13,7 @@ import {
   Mail,
   MessageSquare,
   Plus,
+  Sparkles,
   Star,
   Ticket,
   Trash2,
@@ -74,6 +75,14 @@ import {
   getAutomationVariableTokens,
 } from "@/lib/marketing/automation-variables"
 import { describeSwitchOnAudience } from "@/lib/marketing/automation-status"
+import {
+  FILL_QUIET_CLASSES_AUTOMATION_DEFAULTS,
+  FILL_QUIET_CLASSES_DEFAULTS,
+  FILL_QUIET_CLASSES_RECIPE_KEY,
+  buildFillQuietClassesEmail,
+  type FillQuietClassesSettings,
+} from "@/lib/marketing/fill-quiet-classes"
+import { FillQuietClassesSettingsPanel, useFillQuietClassesAvailable } from "@/components/studio/fill-quiet-classes-settings"
 
 // Triggers whose emails stop when the customer books (the same list the automation worker uses).
 const STOP_ON_BOOKING_TRIGGER_VALUES: readonly string[] = [
@@ -170,6 +179,13 @@ const TRIGGERS = [
     icon: Ticket,
     badgeClass: "bg-emerald-100 text-emerald-700",
   },
+  {
+    value: "FILL_QUIET_CLASSES",
+    label: "Fill Quiet Classes",
+    description: "Email a class's regulars when it's running low, with a button to book it",
+    icon: Sparkles,
+    badgeClass: "bg-violet-100 text-violet-700",
+  },
 ] as const
 
 type TriggerValue = (typeof TRIGGERS)[number]["value"]
@@ -245,6 +261,24 @@ function makeStep(index: number): StepForm {
   }
 }
 
+/** The ready-made "Fill quiet classes" email, in the studio's own branding. */
+function fillQuietClassesStep(branding: MarketingPreviewBranding | null): StepForm {
+  const defaults = FILL_QUIET_CLASSES_AUTOMATION_DEFAULTS
+  const builder = buildFillQuietClassesEmail()
+  const body = buildPlainTextFromMarketingEmailBuilder(builder)
+  return {
+    id: "step-1",
+    channel: "EMAIL",
+    delayValue: 1,
+    delayUnit: "minutes",
+    subject: defaults.subject,
+    preheader: defaults.preheader,
+    body,
+    htmlBody: buildMarketingEmailHtml({ subject: defaults.subject, preheader: defaults.preheader, body, branding, builder, renderMode: "template" }),
+    emailMode: "builder",
+  }
+}
+
 /** Step 1 of the ready-made membership offer email, with the chosen offer on its button. */
 function referralMembershipStep(
   current: StepForm | undefined,
@@ -278,6 +312,10 @@ export default function NewAutomationPage() {
   const searchParams = useSearchParams()
   // ?recipe=referral-membership: the ready-made membership offer for friends and affiliate sign-ups.
   const referralRecipe = searchParams.get("recipe") === REFERRAL_MEMBERSHIP_RECIPE_KEY
+  // ?recipe=fill-quiet-classes: the ready-made "Fill quiet classes" email (only once CURRENT switched it on).
+  const fillRecipe = searchParams.get("recipe") === FILL_QUIET_CLASSES_RECIPE_KEY
+  const fillAvailable = useFillQuietClassesAvailable()
+  const [fillClassSettings, setFillClassSettings] = useState<FillQuietClassesSettings>(FILL_QUIET_CLASSES_DEFAULTS)
   const [recipeTiming, setRecipeTiming] = useState<ReferralMembershipTiming>("first_class")
 
   const [name, setName] = useState("")
@@ -308,6 +346,27 @@ export default function NewAutomationPage() {
     () => TRIGGERS.find((item) => item.value === trigger) ?? TRIGGERS[0],
     [trigger]
   )
+  // "Fill quiet classes" only shows once CURRENT has switched it on for the studio.
+  const triggerOptions = useMemo(
+    () => TRIGGERS.filter((item) => item.value !== "FILL_QUIET_CLASSES" || fillAvailable === true),
+    [fillAvailable]
+  )
+  const isFillTrigger = trigger === "FILL_QUIET_CLASSES"
+
+  // Picking "Fill quiet classes" fills in its ready-made email (one email, sent straight away)
+  // unless something has already been written.
+  const chooseTrigger = (value: TriggerValue) => {
+    setTrigger(value)
+    if (value !== "FILL_QUIET_CLASSES") return
+    setStopOnBooking(FILL_QUIET_CLASSES_AUTOMATION_DEFAULTS.stopOnBooking)
+    setStopOnReply(FILL_QUIET_CLASSES_AUTOMATION_DEFAULTS.stopOnReply)
+    setName((current) => current || FILL_QUIET_CLASSES_AUTOMATION_DEFAULTS.name)
+    setSteps((prev) => {
+      const untouched = prev.length === 1 && !prev[0].body.trim()
+      if (untouched) return [fillQuietClassesStep(branding)]
+      return [{ ...prev[0], channel: "EMAIL", delayValue: 1, delayUnit: "minutes" }]
+    })
+  }
 
   const locationOptions = useMemo(
     () => [{ id: "all", name: "All locations" }, ...locations.filter((loc) => loc.isActive !== false)],
@@ -353,16 +412,26 @@ export default function NewAutomationPage() {
     )
   }
 
+  // The ready-made "Fill quiet classes" automation, once we know CURRENT has switched it on.
   useEffect(() => {
-    if (referralRecipe) return
+    if (!fillRecipe || fillAvailable !== true) return
+    setName((current) => current || FILL_QUIET_CLASSES_AUTOMATION_DEFAULTS.name)
+    setTrigger("FILL_QUIET_CLASSES")
+    setStopOnBooking(FILL_QUIET_CLASSES_AUTOMATION_DEFAULTS.stopOnBooking)
+    setStopOnReply(FILL_QUIET_CLASSES_AUTOMATION_DEFAULTS.stopOnReply)
+    setSteps([fillQuietClassesStep(null)])
+  }, [fillRecipe, fillAvailable])
+
+  useEffect(() => {
+    if (referralRecipe || fillRecipe) return
     const triggerFromQuery = searchParams.get("trigger")
     if (!triggerFromQuery) return
 
     const matched = TRIGGERS.find((item) => item.value === triggerFromQuery)
-    if (!matched) return
+    if (!matched || matched.value === "FILL_QUIET_CLASSES") return
 
     setTrigger(matched.value)
-  }, [referralRecipe, searchParams])
+  }, [referralRecipe, fillRecipe, searchParams])
 
   useEffect(() => {
     async function fetchDependencies() {
@@ -458,10 +527,12 @@ export default function NewAutomationPage() {
   )
   const hasUnsupportedVariables = [...unsupportedVariablesByStep.values()].some((keys) => keys.length > 0)
   const needsSegment = trigger === "SEGMENT_JOINED" && segmentIds.length === 0
+  const fillNeedsOneEmail = isFillTrigger && (steps.length !== 1 || steps[0]?.channel !== "EMAIL")
 
   const canSave =
     name.trim().length > 0 &&
     steps.length > 0 &&
+    !fillNeedsOneEmail &&
     !hasUnsupportedVariables &&
     !needsSegment &&
     steps.every((step) => {
@@ -476,6 +547,7 @@ export default function NewAutomationPage() {
   const missingItems: string[] = []
   if (!name.trim()) missingItems.push("Give the automation a name")
   if (needsSegment) missingItems.push("Choose at least one segment to watch")
+  if (fillNeedsOneEmail) missingItems.push("Fill quiet classes sends one email: keep a single email step")
   steps.forEach((step, index) => {
     const label = `Step ${index + 1}`
     if (step.channel === "EMAIL" && !step.subject.trim()) missingItems.push(`${label}: add a subject line`)
@@ -525,6 +597,7 @@ export default function NewAutomationPage() {
         reminderHours: trigger === "CLASS_REMINDER" ? reminderHours : undefined,
         reviewRequestFrequency: trigger === "REVIEW_REQUEST" ? reviewRequestFrequency : undefined,
         creditsThreshold: trigger === "CREDITS_LOW" ? creditsThreshold : undefined,
+        fillClassSettings: isFillTrigger ? fillClassSettings : undefined,
         locationId: locationId === "all" ? null : locationId,
         segmentIds,
         formTemplateId: formTemplateId === "none" ? null : formTemplateId,
@@ -627,7 +700,7 @@ export default function NewAutomationPage() {
             <div className="space-y-3">
               <Label>Trigger</Label>
               <div className="grid gap-3 md:grid-cols-2">
-                {TRIGGERS.map((item) => {
+                {triggerOptions.map((item) => {
                   const Icon = item.icon
                   const isActive = trigger === item.value
 
@@ -635,7 +708,7 @@ export default function NewAutomationPage() {
                     <button
                       key={item.value}
                       type="button"
-                      onClick={() => setTrigger(item.value)}
+                      onClick={() => chooseTrigger(item.value)}
                       className={`rounded-xl border p-4 text-left transition-all ${
                         isActive
                           ? "border-violet-400 bg-violet-50 shadow-sm"
@@ -789,6 +862,15 @@ export default function NewAutomationPage() {
               </div>
             )}
 
+            {isFillTrigger && (
+              <FillQuietClassesSettingsPanel
+                value={fillClassSettings}
+                onChange={setFillClassSettings}
+                locationId={locationId === "all" ? null : locationId}
+                segmentIds={segmentIds}
+              />
+            )}
+
             {trigger === "REVIEW_REQUEST" && (
               <div className="space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-4">
                 <div>
@@ -865,6 +947,7 @@ export default function NewAutomationPage() {
               </p>
             </div>
 
+            {!isFillTrigger && (
             <div className="space-y-3 rounded-lg border border-emerald-200 bg-emerald-50 p-4">
               <div className="flex items-center justify-between gap-3">
                 <div>
@@ -897,17 +980,20 @@ export default function NewAutomationPage() {
                 <Switch checked={stopOnReply} onCheckedChange={setStopOnReply} />
               </div>
             </div>
+            )}
           </CardContent>
         </Card>
 
         <Card className="border-0 shadow-sm">
           <CardContent className="space-y-5 p-6">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <h2 className="text-lg font-semibold text-gray-900">Sequence Steps</h2>
-              <Button type="button" variant="outline" onClick={addStep} className="w-full sm:w-auto">
-                <Plus className="mr-2 h-4 w-4" />
-                Add Step
-              </Button>
+              <h2 className="text-lg font-semibold text-gray-900">{isFillTrigger ? "Email" : "Sequence Steps"}</h2>
+              {isFillTrigger ? null : (
+                <Button type="button" variant="outline" onClick={addStep} className="w-full sm:w-auto">
+                  <Plus className="mr-2 h-4 w-4" />
+                  Add Step
+                </Button>
+              )}
             </div>
 
             <div className="space-y-4">
@@ -927,6 +1013,13 @@ export default function NewAutomationPage() {
                     </Button>
                   </div>
 
+                  {isFillTrigger ? (
+                    <p className="text-xs text-gray-500">
+                      Sends as soon as a class running low is found, between 9am and 9pm. The button opens that
+                      class&apos;s booking straight away.
+                    </p>
+                  ) : (
+                  <>
                   <div className="grid gap-4 md:grid-cols-5">
                     <div className="space-y-2 md:col-span-2">
                       <Label>Channel</Label>
@@ -990,6 +1083,8 @@ export default function NewAutomationPage() {
                   <p className="mt-2 text-xs text-gray-500">
                     Choose a delay greater than 0. This step sends {formatDelayLabel(step.delayValue, step.delayUnit)} after trigger.
                   </p>
+                  </>
+                  )}
 
                   <div className="mt-4">
                     <MarketingMessageComposer
@@ -1124,6 +1219,7 @@ export default function NewAutomationPage() {
             triggerDays: triggerDaysValue,
             reminderHours,
             creditsThreshold,
+            fillClassSettings,
             hasSegments: segmentIds.length > 0,
           })}
           busy={saving}

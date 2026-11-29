@@ -13,6 +13,7 @@ import { Switch } from "@/components/ui/switch"
 import { buildStudioBrandCssVariables } from "@/lib/brand-color"
 import { DEMO_THEME_PRIMARY_COLOR_COOKIE, resolveDemoThemePrimaryColor } from "@/lib/demo-theme"
 import { EMBED_FONT_OPTIONS, EmbedFontKey, isEmbedFontKey } from "@/lib/embed-fonts"
+import { BookingLookSettings } from "@/components/studio/booking-look-settings"
 import {
   type StudioBookingFlowConfig,
   DEFAULT_STUDIO_BOOKING_FLOW_CONFIG,
@@ -30,6 +31,7 @@ import {
   Globe, 
   Palette, 
   FileSignature,
+  Gift,
   CreditCard, 
   Loader2,
   Mail,
@@ -38,9 +40,9 @@ import {
   Search,
   Check,
   ChevronsUpDown,
+  CalendarDays,
 } from "lucide-react"
 import Link from "next/link"
-import { GiftCreditSettings } from "@/components/studio/gift-credit-settings"
 
 type ClientAccountSetupOption = {
   id: string
@@ -183,6 +185,7 @@ type StudioSettings = {
   nonRefundableCancellationHours: number
   eventCancellationHours: number
   waitlistAppNotifications: boolean
+  showBookedNamesOnSchedule: boolean
   country: CountryCode
   timezone: string
   typography: {
@@ -377,6 +380,7 @@ export default function SettingsPage() {
           nonRefundableCancellationHours: Number(data.nonRefundableCancellationHours ?? 12),
           eventCancellationHours: Number(data.eventCancellationHours ?? 0),
           waitlistAppNotifications: data.waitlistAppNotifications !== false,
+          showBookedNamesOnSchedule: data.showBookedNamesOnSchedule !== false,
           country: COUNTRY_OPTIONS.includes(data.country) ? data.country : "IE",
           timezone: String(data.timezone || "Europe/Dublin"),
           typography: {
@@ -562,6 +566,7 @@ export default function SettingsPage() {
           nonRefundableCancellationHours: targetStudio.nonRefundableCancellationHours,
           eventCancellationHours: targetStudio.eventCancellationHours,
           waitlistAppNotifications: targetStudio.waitlistAppNotifications,
+          showBookedNamesOnSchedule: targetStudio.showBookedNamesOnSchedule,
           country: targetStudio.country,
           timezone: targetStudio.timezone,
           typography: targetStudio.typography,
@@ -604,6 +609,8 @@ export default function SettingsPage() {
         eventCancellationHours: Number(data.eventCancellationHours ?? prev.eventCancellationHours),
         waitlistAppNotifications:
           typeof data.waitlistAppNotifications === "boolean" ? data.waitlistAppNotifications : prev.waitlistAppNotifications,
+        showBookedNamesOnSchedule:
+          typeof data.showBookedNamesOnSchedule === "boolean" ? data.showBookedNamesOnSchedule : prev.showBookedNamesOnSchedule,
         country: COUNTRY_OPTIONS.includes(data.country) ? data.country : "IE",
         timezone: String(data.timezone || prev.timezone || "Europe/Dublin"),
         typography: {
@@ -1216,6 +1223,41 @@ export default function SettingsPage() {
           </CardContent>
         </Card>
 
+        {/* Schedule */}
+        <Card id="schedule-settings" className="scroll-mt-6 border-0 shadow-sm">
+          <CardHeader className="pb-4">
+            <CardTitle className="text-lg flex items-center gap-2">
+              <CalendarDays className="h-5 w-5 text-gray-400" />
+              Schedule
+            </CardTitle>
+            <CardDescription>How classes look on your schedule and your instructors&apos; schedules.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="rounded-lg border border-gray-200 bg-white p-3">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <Label htmlFor="show-booked-names">Show who&apos;s booked on the schedule</Label>
+                  <p className="mt-1 text-xs text-gray-500">
+                    Each class shows small initials of the people booked, with the full list when you point at it or tap it.
+                    Turn it off to show only how many are booked. The class page always lists everyone.
+                  </p>
+                </div>
+                <Switch
+                  id="show-booked-names"
+                  checked={studio?.showBookedNamesOnSchedule ?? true}
+                  disabled={isDemoSession}
+                  onCheckedChange={(checked) =>
+                    updateStudioAndSave(
+                      (current) => ({ ...current, showBookedNamesOnSchedule: checked }),
+                      "Schedule settings saved"
+                    )
+                  }
+                />
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
         {/* Owner Account */}
         <Card className="border-0 shadow-sm">
           <CardHeader className="pb-4">
@@ -1476,31 +1518,51 @@ export default function SettingsPage() {
           </CardContent>
         </Card>
 
-        {/* Gift Credits */}
-        <GiftCreditSettings />
+        {/* Gift vouchers moved to Marketing > Offers (29 Nov 2026). Old links to #gift-credits land here. */}
+        <Card id="gift-credits" className="scroll-mt-6 border-0 shadow-sm">
+          <CardHeader className="pb-4">
+            <CardTitle className="text-lg flex items-center gap-2">
+              <Gift className="h-5 w-5 text-gray-400" />
+              Gift vouchers
+            </CardTitle>
+            <CardDescription>
+              Gift settings and the gifts you&apos;ve sold are now with your other offers.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button asChild variant="outline">
+              <Link href="/studio/marketing?tab=offers&section=gifts">Open gift vouchers</Link>
+            </Button>
+          </CardContent>
+        </Card>
 
         <Card className="border-0 shadow-sm">
           <CardHeader className="pb-4">
             <CardTitle className="text-lg flex items-center gap-2">
               <Settings className="h-5 w-5 text-gray-400" />
-              Booking Flow
+              Booking page and products
             </CardTitle>
             <CardDescription>
-              Manage checkout offers, plan structure, and vault/course embeds from the dedicated booking-flow section.
+              How booking works for your customers, and everything you sell.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="rounded-2xl border border-gray-200 bg-gray-50 p-5">
               <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                 <div className="space-y-2">
-                  <p className="text-sm font-semibold text-gray-900">Open the full booking-flow workspace</p>
+                  <p className="text-sm font-semibold text-gray-900">Two pages, by what you want to change</p>
                   <p className="max-w-2xl text-sm text-gray-600">
-                    We moved booking flow into its own section so studios can manage multiple offers, recurring plans, packs, and vault embed settings without digging through general studio settings.
+                    Booking page: what people see first, how far ahead they can book, and your website links and codes. Products: memberships, class packs, single classes and their prices.
                   </p>
                 </div>
-                <Button asChild className="bg-red-600 hover:bg-red-700">
-                  <Link href="/studio/booking-flow">Open Booking Flow</Link>
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button asChild className="bg-red-600 hover:bg-red-700">
+                    <Link href="/studio/booking-flow">Open Booking page</Link>
+                  </Button>
+                  <Button asChild variant="outline">
+                    <Link href="/studio/products">Open Products</Link>
+                  </Button>
+                </div>
               </div>
             </div>
           </CardContent>
@@ -2195,6 +2257,7 @@ export default function SettingsPage() {
                 </p>
               ) : null}
             </div>
+            <BookingLookSettings primaryColor={studio?.primaryColor || "#e3120b"} readOnly={isDemoSession} />
             {saveMessage && (
               <p className={`text-sm ${saveMessage.type === "success" ? "text-emerald-600" : "text-red-600"}`}>
                 {saveMessage.text}

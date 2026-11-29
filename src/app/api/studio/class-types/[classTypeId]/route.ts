@@ -7,6 +7,11 @@ import { loadClassTypeEntityReport } from "@/lib/reporting/entity-loaders"
 import { getSession } from "@/lib/session"
 import { sanitizeClassBookingFlowOverrideInput } from "@/lib/booking-flow-config"
 import { forgetHiddenEventClassTypeIds } from "@/lib/class-event-visibility"
+import {
+  classTypeAvailableLocationIds,
+  requestedAvailableLocationIds,
+  withClassTypeAvailableLocations,
+} from "@/lib/class-type-locations"
 
 const ACTIVE_BOOKING_STATUSES = ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"] as const
 
@@ -173,6 +178,29 @@ export async function PATCH(
     const body = await request.json()
     const { name, description, duration, capacity, price, isActive, bookingFlowConfig } = body
 
+    // "Available locations": saved only when the owner changed the picker (availableLocationIds in
+    // the request); otherwise whatever is stored stays as it is. The old page's locationIds field is
+    // ignored, because it was worked out from recent classes rather than chosen.
+    const current = await db.classType.findFirst({
+      where: { id: classTypeId, studioId: session.user.studioId },
+      select: { bookingFlowConfig: true },
+    })
+    if (!current) {
+      return NextResponse.json({ error: "Class type not found" }, { status: 404 })
+    }
+    const activeLocationIds =
+      body?.availableLocationIds === undefined
+        ? []
+        : (
+            await db.location.findMany({
+              where: { studioId: session.user.studioId, isActive: true },
+              select: { id: true },
+            })
+          ).map((location) => location.id)
+    const requestedLocations = requestedAvailableLocationIds(body?.availableLocationIds, activeLocationIds)
+    const availableLocationIds =
+      requestedLocations === undefined ? classTypeAvailableLocationIds(current.bookingFlowConfig) : requestedLocations
+
     const classType = await db.classType.updateMany({
       where: {
         id: classTypeId,
@@ -185,7 +213,9 @@ export async function PATCH(
         capacity,
         price,
         isActive,
-        bookingFlowConfig: toJsonField(sanitizeClassBookingFlowOverrideInput(bookingFlowConfig)),
+        bookingFlowConfig: toJsonField(
+          withClassTypeAvailableLocations(sanitizeClassBookingFlowOverrideInput(bookingFlowConfig), availableLocationIds)
+        ),
       }
     })
 

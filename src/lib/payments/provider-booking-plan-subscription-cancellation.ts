@@ -9,6 +9,30 @@ import { getPaymentProviderExecutionResolver } from "./provider-platform-runtime
 import { resolveSingleProviderBillingAuthority } from "./provider-billing-authority"
 import type { ProviderSubscriptionResult } from "./provider-types"
 
+/**
+ * What a member (or the studio) reads when a membership couldn't be cancelled online.
+ * The code and the technical message stay in the logs.
+ */
+export function bookingPlanCancellationPublicMessage(
+  error: ProviderBookingPlanSubscriptionCancellationError,
+  audience: "member" | "staff" = "member"
+) {
+  console.warn("[memberships] cancellation stopped", { code: error.code, message: error.message })
+  if (error.code === "PROVIDER_BOOKING_PLAN_NOT_FOUND") {
+    return audience === "member"
+      ? "We couldn't find that membership. Refresh and try again."
+      : "We couldn't find that membership. Refresh the page and try again."
+  }
+  if (error.code === "PROVIDER_BOOKING_PLAN_ACTION_OUTCOME_UNKNOWN") {
+    return audience === "member"
+      ? "We couldn't confirm the cancellation with the card company. Nothing has changed yet. The studio has been asked to check it."
+      : "We couldn't confirm the cancellation with the card company. Check the membership in a few minutes before trying again."
+  }
+  return audience === "member"
+    ? "This membership can't be cancelled online right now. Nothing has changed. Please contact the studio and they'll sort it for you."
+    : "This membership can't be cancelled automatically. Nothing has changed. Check its payments, then try again or contact Current support."
+}
+
 export class ProviderBookingPlanSubscriptionCancellationError extends Error {
   constructor(
     readonly code:

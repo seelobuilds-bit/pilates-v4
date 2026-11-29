@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { friendlyErrorMessage } from "@/lib/plain-words"
 
 export default function NewStudioPage() {
   const router = useRouter()
@@ -47,7 +48,7 @@ export default function NewStudioPage() {
       router.push("/hq/studios")
       router.refresh()
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create studio")
+      setError(friendlyErrorMessage(err, "Failed to create studio"))
       setLoading(false)
     }
   }

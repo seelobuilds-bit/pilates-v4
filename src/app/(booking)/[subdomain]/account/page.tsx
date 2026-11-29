@@ -52,6 +52,7 @@ import {
 import { CheckoutReturnNotice } from "@/components/booking/checkout-return-notice"
 import { ClientPasswordSettings } from "@/components/booking/client-password-settings"
 import { ClientReceiptsPanel } from "@/components/booking/client-receipts-panel"
+import { LinkifiedText } from "@/components/ui/linkified-text"
 import { VaultWatchAtHomeCard, useVaultVideoFolders } from "@/components/vault/vault-watch-at-home-card"
 import { MembershipPauseRestart } from "@/components/booking/membership-pause-restart"
 import { 
@@ -86,6 +87,7 @@ import {
   RefreshCw,
   Receipt
 } from "lucide-react"
+import { describeStatus, friendlyErrorMessage } from "@/lib/plain-words"
 
 type RevolutCardSubmit = NonNullable<
   Parameters<RevolutCheckoutCardField["submit"]>[0]
@@ -232,7 +234,7 @@ function SubscriptionPaymentForm({
 
       onSuccess()
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to complete subscription")
+      setError(friendlyErrorMessage(err, "Failed to complete subscription"))
       setProcessing(false)
     }
   }
@@ -333,7 +335,7 @@ function SubscriptionPaymentForm({
       await handlePaymentSuccess(data.paymentIntentId)
       setSavedCardProcessing(false)
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Saved card payment could not be completed")
+      setError(friendlyErrorMessage(err, "Saved card payment could not be completed"))
       setSavedCardProcessing(false)
     }
   }
@@ -546,7 +548,7 @@ function SumUpPaymentMethodSetup({
           if (type === "success") {
             void confirmSetup().catch((caught) => {
               setSubmitting(false)
-              setError(caught instanceof Error ? caught.message : "SumUp did not confirm the saved card.")
+              setError(friendlyErrorMessage(caught, "SumUp did not confirm the saved card."))
             })
           } else if (type === "error") {
             setError("SumUp could not verify this card. Check the details and try again.")
@@ -752,7 +754,7 @@ function SquarePaymentMethodSetup(props: EmbeddedPaymentMethodSetupProps) {
       props.onSuccess(message)
     } catch (caught) {
       setSubmitting(false)
-      setError(caught instanceof Error ? caught.message : "Square could not save this card.")
+      setError(friendlyErrorMessage(caught, "Square could not save this card."))
     }
   }
 
@@ -867,7 +869,7 @@ function RevolutPaymentMethodSetup(props: EmbeddedPaymentMethodSetupProps) {
           const current = propsRef.current
           void confirmEmbeddedProviderSetup(current).then(current.onSuccess).catch((caught) => {
             setSubmitting(false)
-            setError(caught instanceof Error ? caught.message : "Revolut did not confirm the saved card.")
+            setError(friendlyErrorMessage(caught, "Revolut did not confirm the saved card."))
           })
         },
         onError: () => {
@@ -1012,7 +1014,7 @@ function PayPalPaymentMethodSetup(props: EmbeddedPaymentMethodSetupProps) {
             providerConfirmationToken: token,
           }).then(current.onSuccess).catch((caught) => {
             setSubmitting(false)
-            setError(caught instanceof Error ? caught.message : "PayPal did not confirm the saved card.")
+            setError(friendlyErrorMessage(caught, "PayPal did not confirm the saved card."))
           })
         },
         onError: () => {
@@ -1377,6 +1379,7 @@ interface ClientInboxMessage {
 function ClientInbox({ subdomain, primaryColor }: { subdomain: string; primaryColor: string }) {
   const [loading, setLoading] = useState(true)
   const [messages, setMessages] = useState<ClientInboxMessage[]>([])
+  const [shortLinks, setShortLinks] = useState(false)
   const [newMessage, setNewMessage] = useState("")
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -1392,6 +1395,7 @@ function ClientInbox({ subdomain, primaryColor }: { subdomain: string; primaryCo
       }
       const data = await res.json()
       setMessages(data.messages || [])
+      setShortLinks(data.display?.shortLinks === true)
       setError(null)
     } catch (err) {
       console.error("Failed to fetch client inbox:", err)
@@ -1492,7 +1496,11 @@ function ClientInbox({ subdomain, primaryColor }: { subdomain: string; primaryCo
                     </p>
                   ) : null}
                   <p className={`text-sm whitespace-pre-wrap ${msg.direction === "INBOUND" ? "text-white" : "text-gray-700"}`}>
-                    {msg.body}
+                    <LinkifiedText
+                      text={msg.body}
+                      enabled={shortLinks}
+                      linkClassName={msg.direction === "INBOUND" ? "text-white" : "text-gray-900"}
+                    />
                   </p>
                   <p className={`text-xs mt-2 ${msg.direction === "INBOUND" ? "text-white/65" : "text-gray-400"}`}>
                     {new Date(msg.createdAt).toLocaleString()}
@@ -2102,7 +2110,7 @@ export default function AccountPage() {
       })
       .catch((error) => {
         setupIntentReturnHandledRef.current = null
-        setPaymentMethodUpdateMessage(error instanceof Error ? error.message : "The payment method could not be saved.")
+        setPaymentMethodUpdateMessage(friendlyErrorMessage(error, "The payment method could not be saved."))
       })
   }, [client, searchParams, subdomain])
 
@@ -2202,9 +2210,7 @@ export default function AccountPage() {
         if (!cancelled) {
           setActiveTab("subscriptions")
           setPaymentMethodUpdateMessage(
-            error instanceof Error
-              ? error.message
-              : "Vault payment could not be confirmed"
+            friendlyErrorMessage(error, "Vault payment could not be confirmed")
           )
         }
       }
@@ -2264,7 +2270,7 @@ export default function AccountPage() {
       }
     } catch (error) {
       console.error("Failed to fetch bookings:", error)
-      setBookingsError(error instanceof Error ? error.message : "We couldn't load your bookings.")
+      setBookingsError(friendlyErrorMessage(error, "We couldn't load your bookings."))
     } finally {
       setBookingsLoading(false)
     }
@@ -2411,7 +2417,7 @@ export default function AccountPage() {
       // login payload itself is never used as a credit balance cache.
       await fetchData(data.token)
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : "Authentication failed")
+      setAuthError(friendlyErrorMessage(err, "Authentication failed"))
     } finally {
       setAuthLoading(false)
     }
@@ -2460,7 +2466,7 @@ export default function AccountPage() {
       router.replace(`/${subdomain}/account?deleted=1`)
     } catch (error) {
       setDeleteAccountError(
-        error instanceof Error ? error.message : "Account deletion could not be completed. Please try again."
+        friendlyErrorMessage(error, "Account deletion could not be completed. Please try again.")
       )
     } finally {
       setDeletingAccount(false)
@@ -2557,7 +2563,7 @@ export default function AccountPage() {
       }
       setBookingToCancel(null)
     } catch (error) {
-      setCancelBookingError(error instanceof Error ? error.message : "Failed to cancel booking")
+      setCancelBookingError(friendlyErrorMessage(error, "Failed to cancel booking"))
     } finally {
       setCancelling(false)
     }
@@ -2579,7 +2585,7 @@ export default function AccountPage() {
 
       await fetchData()
     } catch (error) {
-      alert(error instanceof Error ? error.message : "Failed to leave waitlist")
+      alert(friendlyErrorMessage(error, "Failed to leave waitlist"))
     }
   }
 
@@ -2724,7 +2730,7 @@ export default function AccountPage() {
     } catch (error) {
       if (!requestIsCurrent()) return
       setPaymentError(
-        error instanceof Error ? error.message : "Failed to initialize payment"
+        friendlyErrorMessage(error, "Failed to initialize payment")
       )
     } finally {
       if (requestIsCurrent()) setCreatingPaymentIntent(false)
@@ -2932,7 +2938,7 @@ export default function AccountPage() {
         providerNeutral,
       })
     } catch (error) {
-      setPaymentMethodUpdateMessage(error instanceof Error ? error.message : "The secure card form could not be opened.")
+      setPaymentMethodUpdateMessage(friendlyErrorMessage(error, "The secure card form could not be opened."))
     } finally {
       setPaymentMethodUpdateLoadingId(null)
     }
@@ -3022,9 +3028,7 @@ export default function AccountPage() {
       })
     } catch (error) {
       setPaymentMethodUpdateMessage(
-        error instanceof Error
-          ? error.message
-          : "The secure payment form could not be opened."
+        friendlyErrorMessage(error, "The secure payment form could not be opened.")
       )
     } finally {
       setPaymentMethodUpdateLoadingId(null)
@@ -3086,8 +3090,8 @@ export default function AccountPage() {
         className="booking-font-scope min-h-screen bg-gradient-to-br from-gray-50 to-gray-100"
         style={{ "--booking-font-family": bookingFontFamily } as React.CSSProperties}
       >
-        {/* Header */}
-        <div className="bg-white border-b shadow-sm">
+        {/* Header (hidden when the studio's own look shows its logo header instead) */}
+        <div className="studio-page-namebar bg-white border-b shadow-sm">
           <div className="container mx-auto px-4 py-4">
             <Link href={`/${subdomain}`}>
               <h1 className="text-xl font-bold" style={{ color: primaryColor }}>
@@ -3387,7 +3391,7 @@ export default function AccountPage() {
       <div className="bg-white border-b shadow-sm">
         <div className="container mx-auto px-4 py-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <Link href={`/${subdomain}`}>
+            <Link href={`/${subdomain}`} className="studio-page-name">
               <h1 className="text-xl font-bold" style={{ color: primaryColor }}>
                 {studio.name}
               </h1>
@@ -4457,7 +4461,7 @@ export default function AccountPage() {
                             <p className="font-semibold text-gray-900">
                               {formatCurrency(order.totalAmount, order.currency || studio.stripeCurrency || "usd")}
                             </p>
-                            <Badge variant="secondary">{order.status}</Badge>
+                            <Badge variant="secondary">{describeStatus("order", order.status)}</Badge>
                           </div>
                         </div>
                         {order.items.length > 0 && (
@@ -4720,7 +4724,7 @@ export default function AccountPage() {
                   {selectedBooking.classSession.location.name} • {selectedBooking.classSession.teacher.user.firstName} {selectedBooking.classSession.teacher.user.lastName}
                 </p>
                 <div className="mt-3">
-                  <Badge variant="secondary">{selectedBooking.status}</Badge>
+                  <Badge variant="secondary">{describeStatus("booking", selectedBooking.status)}</Badge>
                 </div>
               </div>
               <div className="flex flex-col gap-3 sm:flex-row">

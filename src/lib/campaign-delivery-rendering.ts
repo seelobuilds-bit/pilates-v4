@@ -16,6 +16,8 @@ import {
 } from "@/lib/marketing/campaign-template"
 import { appendMarketingOptOut } from "@/lib/marketing/opt-out"
 import { getAppBaseUrl } from "@/lib/studio-links"
+import { linkifyEmailHtml } from "@/lib/plain-words"
+import { textLink } from "@/lib/texts/wording"
 
 type CampaignDeliveryChannel = "EMAIL" | "SMS"
 
@@ -120,6 +122,22 @@ function campaignEmailTemplate(
   return campaign.htmlBody
 }
 
+// What a link reads as when the studio typed {bookingLink} etc. into the text of an email.
+const CAMPAIGN_LINK_LABELS: Record<string, string> = {
+  bookingLink: "Book a class",
+  promoBookingLink: "Book with your offer",
+  referralLink: "Your invite link",
+}
+
+function campaignLinkLabels(variables: Record<string, unknown>) {
+  const labels: Record<string, string> = {}
+  for (const [key, label] of Object.entries(CAMPAIGN_LINK_LABELS)) {
+    const value = variables[key]
+    if (typeof value === "string" && value) labels[value] = label
+  }
+  return labels
+}
+
 export async function renderCampaignDelivery(params: {
   campaign: CampaignDeliveryCampaign
   studio: CampaignDeliveryStudio
@@ -167,9 +185,24 @@ export async function renderCampaignDelivery(params: {
   const subject = campaign.subject
     ? renderCampaignTextTemplate(campaign.subject, variables)
     : null
-  const body = renderCampaignTextTemplate(campaign.body, variables)
+  // Texts: links without "https://" in front, so they read shorter (they still open).
+  const textVariables =
+    campaign.channel === "SMS"
+      ? Object.fromEntries(
+          Object.entries(variables).map(([key, value]) => [
+            key,
+            CAMPAIGN_LINK_LABELS[key] && typeof value === "string" ? textLink(value) : value,
+          ])
+        )
+      : variables
+  const body = renderCampaignTextTemplate(campaign.body, textVariables as typeof variables)
+  // Emails: an address typed out as text becomes short link text ("Book a class").
   const htmlBody = htmlTemplate
-    ? renderCampaignHtmlTemplate(htmlTemplate, variables)
+    ? linkifyEmailHtml(
+        renderCampaignHtmlTemplate(htmlTemplate, variables),
+        campaignLinkLabels(variables),
+        studio.brandingConfig?.primaryColor || studio.primaryColor || null
+      )
     : null
   const withOptOut = appendMarketingOptOut({
     body,

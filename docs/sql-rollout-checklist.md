@@ -2,6 +2,14 @@
 
 Keep this as the source of truth when rolling recent wave work to production.
 
+## Pending: Ads clip library and edit plans (29 November 2026)
+Additive and safe to run twice. Apply to staging, then production, before the code deploys.
+- `prisma/sql/add_ads_content_library.sql` - new `AdClip`, `AdPlanRun` and `AdEditPlan` tables (RLS on, anon/authenticated revoked): the clips a studio uploads for making ads, and the edit plans written from them. Only Marketing > Ads reads them, and only for a studio with `ads.contentLibrary` switched on (off everywhere by default). If the code lands first nothing breaks: the page says it needs a database update. Nothing here talks to Meta or spends money.
+
+## Pending: Photos for classes and studios (29 November 2026)
+Additive and safe to run twice. Apply to staging, then production, BEFORE the code deploys.
+- `prisma/sql/add_class_type_and_location_photos.sql` - two nullable columns, `ClassType.imageUrl` and `Location.imageUrl`. **Apply before the release:** the booking pages and the timetable read every `Location` and `ClassType` column. Nothing shows until CURRENT turns on `booking.studioBranding` ("Studio's own look on booking pages") for a studio.
+
 ## Pending: App notifications (17 November 2026)
 Additive and safe to run twice. Apply to staging, then production, before the code deploys.
 - `prisma/sql/add_studio_announcements.sql` - new `StudioAnnouncement` table (RLS on, anon/authenticated revoked): one row per announcement a studio owner sends to members' phones from Marketing > App notifications, with how many phones it reached. If the code lands first nothing breaks: the page says it needs a database update and nothing can be sent; message and booking notifications are untouched.
@@ -73,6 +81,10 @@ Apply to staging, then production, BEFORE merging the auto stories release. Addi
 ## Pending: Vault video folders (26 October 2026)
 Apply to staging, then production, BEFORE merging the vault video folders release. Additive and safe to run twice.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_vault_video_watch_percent.sql` - one `VaultProgress.watchedPercent` column (integer, default 0) and an index on `VaultProgress.lessonId`. Every vault progress read selects the column (member folders, ticks, the owner's Watching tab, the "Videos watched" group rules), so apply it before the code deploys.
+
+## Pending: Fill quiet classes automation (29 November 2026)
+Apply to staging, then production, BEFORE merging the balance push release. Additive and safe to run twice. Run with `psql -f` (ADD VALUE and CREATE INDEX CONCURRENTLY can't run inside a transaction).
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_fill_quiet_classes_automation.sql` - new `AutomationTrigger` value `FILL_QUIET_CLASSES`, one nullable `Automation.fillClassSettings` JSONB column and the `AutomationJob_classSessionId_trigger_idx` index. Every automation query reads the column, so apply it before the code deploys. Nothing sends until CURRENT turns on `marketing.fillQuietClasses` for a studio and the studio switches its automation on.
 
 ## Applied to production
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_wave2_client_notes_and_cancellation_window.sql`

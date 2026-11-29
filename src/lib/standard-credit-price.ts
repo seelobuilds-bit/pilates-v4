@@ -1,3 +1,4 @@
+import { classAccessRulesFromConfig, hasClassAccessRules } from "./class-access-rules"
 import { db } from "@/lib/db"
 import {
   calculateBookingFlowPrice,
@@ -118,9 +119,14 @@ export async function resolveStandardCreditClassTypes(input: {
       _count: { _all: true },
     }),
   ])
-  // Events never set the price of an ordinary credit.
+  // Events never set the price of an ordinary credit. Nor does a class with its own "who can book"
+  // switches (new customers only, no welcome offer): what is sold as plain credits, and whether
+  // the welcome offer is among it, must not follow one special class.
   const visibleTypes = classTypes.filter(
-    (classType) => !hidden.has(classType.id) && !classEventSettingsFromConfig(classType.bookingFlowConfig).isEvent
+    (classType) =>
+      !hidden.has(classType.id) &&
+      !classEventSettingsFromConfig(classType.bookingFlowConfig).isEvent &&
+      !hasClassAccessRules(classAccessRulesFromConfig(classType.bookingFlowConfig))
   )
   for (const location of input.locations) {
     const counts = new Map(

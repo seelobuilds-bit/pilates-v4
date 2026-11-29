@@ -294,7 +294,7 @@ assert.match(serverLib, /idempotencyKey: `qr-signup-code-\$\{input\.signupId\}`/
 const register = read("src/app/api/booking/[subdomain]/register/route.ts")
 assert.match(register, /await recordQrCodeSignup\(/)
 assert.match(serverLib, /export async function recordQrCodeSignup[\s\S]*?try \{[\s\S]*?\} catch \(error\)/, "recording a sign-up can't fail the sign-up")
-const hub = read("src/components/studio/offers/offers-hub.tsx")
+const hub = read("src/lib/offers-overview.ts")
 assert.match(hub, /probe: "\/api\/studio\/qr-codes\?probe=1"/, "the Offers page hides QR codes for studios without the switch")
 const image = read("src/app/api/studio/qr-codes/[qrCodeId]/image/route.ts")
 assert.match(image, /errorCorrectionLevel: "Q"/)

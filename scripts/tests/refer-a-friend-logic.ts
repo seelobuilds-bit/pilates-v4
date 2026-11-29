@@ -245,7 +245,7 @@ assert.match(invite, /if \(!program \|\| LINK_PREVIEW_AGENTS\.test/, "previews a
 const promotionList = read("src/app/api/studio/promotions/route.ts")
 assert.match(promotionList, /referralReward: null/, "reward codes stay out of the Discount codes list")
 assert.match(promotionList, /isMissingReferralTable\(error\)/, "the Discount codes list still works before the database update")
-const hub = read("src/components/studio/offers/offers-hub.tsx")
+const hub = read("src/lib/offers-overview.ts")
 assert.match(hub, /probe: "\/api\/studio\/referrals\?probe=1"/)
 const sql = read("prisma/sql/add_refer_a_friend.sql")
 for (const table of ["StudioReferralProgram", "ClientReferralLink", "ClientReferral", "ClientReferralReward"]) {

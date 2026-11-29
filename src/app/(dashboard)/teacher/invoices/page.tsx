@@ -23,6 +23,7 @@ import {
   Download,
   Eye,
 } from "lucide-react"
+import { humanizeCode } from "@/lib/plain-words"
 
 interface PayRate {
   type: "PER_CLASS" | "HOURLY" | "PER_STUDENT"
@@ -225,7 +226,7 @@ export default function TeacherInvoicesPage() {
       case "CANCELLED":
         return <Badge variant="secondary" className="bg-red-100 text-red-700">Cancelled</Badge>
       default:
-        return <Badge variant="secondary">{status}</Badge>
+        return <Badge variant="secondary">{humanizeCode(status)}</Badge>
     }
   }
 

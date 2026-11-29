@@ -235,7 +235,7 @@ for (const [label, source, pastGate] of [
   )
   assert.match(
     source,
-    /reversal\.kind === "NOT_RESTORED"[\s\S]*No credit was restored because the original credit entitlement could not be safely verified/,
+    /reversal\.kind === "NOT_RESTORED"[\s\S]*We couldn.t give the class credit back automatically/,
     `${label} cancellation must not claim that an invalid entitlement restored credit`
   )
   assert.match(

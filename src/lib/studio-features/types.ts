@@ -2,7 +2,7 @@
 // Each area of the app keeps its switches in its own file under ./areas, so work on one area
 // never touches another area's list.
 
-export type StudioFeatureArea = "timetable" | "booking" | "offers" | "marketing" | "texts" | "memberships" | "staff" | "instagram" | "vault" | "accounts" | "dashboard"
+export type StudioFeatureArea = "timetable" | "booking" | "offers" | "marketing" | "texts" | "memberships" | "staff" | "instagram" | "vault" | "accounts" | "ads" | "dashboard" | "apps"
 
 type FeatureBase = {
   /** Stable storage key, always "<area>.<name>". Never rename a key once it has been released. */

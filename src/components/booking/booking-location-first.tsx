@@ -10,6 +10,7 @@ type LocationOption = {
   address: string
   city: string
   state: string
+  imageUrl?: string | null
 }
 
 function currencyLabel(currency: string | null | undefined) {
@@ -27,8 +28,11 @@ export function BookingLocationFirstPicker({
   currencyForLocation,
   accentTextStyle,
   onSelect,
+  showPhotos = false,
 }: {
   locations: LocationOption[]
+  /** The studio's full look is on: each studio's photo shows on its card. */
+  showPhotos?: boolean
   currencyForLocation?: (locationId: string) => string | null
   accentTextStyle: React.CSSProperties
   onSelect: (location: LocationOption) => void
@@ -54,7 +58,11 @@ export function BookingLocationFirstPicker({
                 onClick={() => onSelect(location)}
                 className="flex w-full items-center justify-between gap-3 rounded-2xl border border-gray-200 bg-white p-4 text-left transition hover:border-gray-300"
               >
-                <span className="min-w-0">
+                {showPhotos && location.imageUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element -- studio photos live on their own hosts
+                  <img src={location.imageUrl} alt="" className="h-16 w-20 shrink-0 rounded-xl object-cover sm:h-20 sm:w-28" />
+                ) : null}
+                <span className="min-w-0 flex-1">
                   <span className="block font-semibold text-gray-900">{location.name}</span>
                   {details.length > 0 ? (
                     <span className="block text-sm text-gray-500">{details.join(" · ")}</span>

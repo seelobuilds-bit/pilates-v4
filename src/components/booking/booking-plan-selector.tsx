@@ -43,6 +43,7 @@ export function BookingPlanSelector({
   reservedClassCount = 1,
   getTotalPrice,
   eventName = null,
+  notice = null,
 }: {
   flow: StudioNormalBookingFlow
   bookingType: BookingFlowMode
@@ -58,6 +59,8 @@ export function BookingPlanSelector({
   getTotalPrice?: (mode: BookingFlowMode, offerId: string | null, packSize?: number) => number
   /** Event checkout: the single price is shown as the event itself, not "Drop-in Class". */
   eventName?: string | null
+  /** A short line above the options, for example "New customers only". */
+  notice?: string | null
 }) {
   const [expandedMode, setExpandedMode] = useState<BookingFlowMode | null>(null)
   const singleOffers = flow.singleOffers
@@ -200,6 +203,11 @@ export function BookingPlanSelector({
         : normalizedSingleOffer?.description ?? "Book this class as a one-off drop-in."
   return (
     <div className="mb-6">
+      {notice ? (
+        <p className="mb-3 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700" data-testid="booking-plan-notice">
+          {notice}
+        </p>
+      ) : null}
       <p className="text-sm font-medium text-gray-700 mb-3">{creditsOnly ? "Choose What To Buy" : "Choose Your Plan"}</p>
       <div className="space-y-3">
         {flow.enabledModes.includes("intro") && introOffers.length > 0 ? (
