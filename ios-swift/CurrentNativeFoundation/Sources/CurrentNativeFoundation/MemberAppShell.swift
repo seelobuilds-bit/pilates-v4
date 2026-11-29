@@ -886,8 +886,12 @@ private struct MemberBookScreen: View {
     }
 
     private var creditsText: String {
-        let total = snapshot?.totalCredits ?? 0
-        return total > 0 ? MemberFormat.credits(total) : "Get classes"
+        var count = snapshot?.totalCredits ?? 0
+        // Where credits belong to one location, show what can be used at the chosen one.
+        if snapshot?.locationScopedCredits == true, let activeLocation {
+            count = snapshot?.creditBalances.first(where: { $0.locationId == activeLocation.id })?.credits ?? 0
+        }
+        return count > 0 ? MemberFormat.credits(count) : "Get classes"
     }
 
     var body: some View {
