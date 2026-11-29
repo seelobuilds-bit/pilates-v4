@@ -12,6 +12,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { cn } from "@/lib/utils"
+import { formatLocalDate } from "@/lib/date-locale"
 
 export type CampaignExclusionOption = {
   id: string
@@ -32,7 +33,7 @@ type CampaignExclusionPickerProps = {
 
 function campaignMeta(option: CampaignExclusionOption) {
   const date = option.sentAt || option.createdAt
-  const dateLabel = Number.isNaN(Date.parse(date)) ? "Date unavailable" : new Date(date).toLocaleDateString()
+  const dateLabel = Number.isNaN(Date.parse(date)) ? "Date unavailable" : formatLocalDate(new Date(date))
   return `${option.channel === "EMAIL" ? "Email" : "SMS"} · ${option.totalRecipients.toLocaleString()} recipients · ${dateLabel}`
 }
 

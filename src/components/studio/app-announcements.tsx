@@ -7,6 +7,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { formatLocalDateTime } from "@/lib/date-locale"
 
 // Marketing > App notifications: the owner writes a short announcement and it pops up on the
 // phones of members who have the studio's app. Sending asks "are you sure?" on the page.
@@ -20,7 +21,7 @@ const plural = (count: number, one: string, many: string) => `${count} ${count =
 function formatWhen(value: string) {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return ""
-  return date.toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
+  return formatLocalDateTime(date, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
 }
 
 export function AppAnnouncements() {

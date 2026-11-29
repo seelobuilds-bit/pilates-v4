@@ -13,6 +13,7 @@ import { fetchStandalonePaymentsWindow } from "@/lib/reporting/studio-report-bas
 import { resolveStudioReportTimeZone } from "@/lib/reporting/studio-report-timezone"
 import { getDatePartsInTimeZone, normalizeTimeZone, zonedDateTimeToUtc } from "@/lib/timezone"
 import type { BookingStatus } from "@prisma/client"
+import { formatLocalDate } from "@/lib/date-locale"
 
 const DAY_IN_MS = 1000 * 60 * 60 * 24
 const DEFAULT_DASHBOARD_PERIOD = "30"
@@ -684,7 +685,7 @@ export default async function StudioDashboardPage({
   const dashboardData: DashboardData = {
     ...snapshot,
     greeting: getGreeting(),
-    currentDate: now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }),
+    currentDate: formatLocalDate(now, { weekday: "long", month: "long", day: "numeric" }),
     currency: snapshot.studioCurrency,
     selectedCurrency: selectedCurrency || snapshot.studioCurrency,
     currencyOptions: snapshot.currencyOptions,

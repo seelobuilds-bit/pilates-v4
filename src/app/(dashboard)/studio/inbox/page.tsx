@@ -46,6 +46,7 @@ import { LinkifiedText, shortLinksText } from "@/components/ui/linkified-text"
 import { InboxWaitingBoardPanel } from "@/components/inbox/inbox-waiting-board"
 import { InboxSegmented, type InboxSegmentOption } from "@/components/inbox/inbox-segmented"
 import type { InboxWaitingBoardItem } from "@/lib/inbox-waiting-board"
+import { formatLocalDate, formatLocalDateTime } from "@/lib/date-locale"
 
 const FOLLOW_UP_FILTER_STORAGE_KEY = "current:studio-inbox:follow-up-filter"
 
@@ -1056,7 +1057,7 @@ export default function InboxPage() {
                         msg.direction === 'OUTBOUND' ? 'text-white/70' : 'text-gray-400'
                       }`}>
                         {msg.channel === 'EMAIL' ? <Mail className="h-3 w-3" /> : <MessageSquare className="h-3 w-3" />}
-                        <span>{new Date(msg.sentAt || msg.createdAt).toLocaleString()}</span>
+                        <span>{formatLocalDateTime(new Date(msg.sentAt || msg.createdAt))}</span>
                         {/* Owner and instructors share one conversation, so show who wrote each reply. */}
                         {msg.direction === 'OUTBOUND' && msg.fromName ? <span>• {msg.fromName}</span> : null}
                         {msg.direction === 'OUTBOUND' && msg.status === 'SENT' && <Check className="h-3 w-3" />}
@@ -1288,7 +1289,7 @@ export default function InboxPage() {
                             {conv.platformUsername ? `@${conv.platformUsername}` : "Instagram user"}
                           </p>
                           <span className="hidden text-xs text-gray-500 flex-shrink-0 sm:inline">
-                            {conv.lastMessage?.createdAt && new Date(conv.lastMessage.createdAt).toLocaleDateString()}
+                            {conv.lastMessage?.createdAt && formatLocalDate(new Date(conv.lastMessage.createdAt))}
                           </span>
                         </div>
                         <p className={`text-sm truncate mt-0.5 ${conv.unreadCount > 0 ? 'text-gray-900 font-medium' : 'text-gray-500'}`}>
@@ -1503,7 +1504,7 @@ export default function InboxPage() {
                         />
                       </p>
                       <p className={`text-xs mt-1 ${msg.direction === 'OUTBOUND' ? 'text-white/70' : 'text-gray-400'}`}>
-                        {new Date(msg.createdAt).toLocaleString()}
+                        {formatLocalDateTime(new Date(msg.createdAt))}
                       </p>
                     </div>
                   </div>
@@ -1666,7 +1667,7 @@ function threadSignature(conversation: Conversation | undefined) {
   ].join("|")
 }
 
-// "14:05" today, "Yesterday", "Mon" this week, "12 Nov" this year, "12 Nov 2025" before.
+// "2:05 pm" today, "Yesterday", "Mon" this week, "12 Nov" this year, "12 Nov 2025" before.
 function formatListTime(value: string | null | undefined) {
   if (!value) return ""
   const date = new Date(value)
@@ -1674,9 +1675,9 @@ function formatListTime(value: string | null | undefined) {
   const now = new Date()
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
   const day = 24 * 60 * 60 * 1000
-  if (date.getTime() >= startOfToday) return date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })
+  if (date.getTime() >= startOfToday) return formatLocalDateTime(date, { hour: "numeric", minute: "2-digit" })
   if (date.getTime() >= startOfToday - day) return "Yesterday"
-  if (date.getTime() >= startOfToday - 6 * day) return date.toLocaleDateString(undefined, { weekday: "short" })
-  if (date.getFullYear() === now.getFullYear()) return date.toLocaleDateString(undefined, { day: "numeric", month: "short" })
-  return date.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })
+  if (date.getTime() >= startOfToday - 6 * day) return formatLocalDate(date, { weekday: "short" })
+  if (date.getFullYear() === now.getFullYear()) return formatLocalDate(date, { day: "numeric", month: "short" })
+  return formatLocalDate(date, { day: "numeric", month: "short", year: "numeric" })
 }

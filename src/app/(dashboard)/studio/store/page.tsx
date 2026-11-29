@@ -38,6 +38,7 @@ import {
   Users
 } from "lucide-react"
 import { describeStatus, friendlyErrorMessage } from "@/lib/plain-words"
+import { formatLocalDate } from "@/lib/date-locale"
 
 interface Product {
   id: string
@@ -1180,7 +1181,7 @@ export default function StudioStorePage() {
                       <div>
                         <p className="font-medium text-gray-900">Sample Order</p>
                         <p className="text-sm text-gray-500">
-                          {new Date(order.createdAt).toLocaleDateString()}
+                          {formatLocalDate(new Date(order.createdAt))}
                         </p>
                       </div>
                       <div className="text-left sm:text-right">

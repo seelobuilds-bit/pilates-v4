@@ -1,3 +1,5 @@
+import { formatLocalDate } from "../date-locale"
+
 export type ReportMetricDrilldownGranularity = "day" | "week" | "month" | "year"
 
 export type ReportMetricDrilldownAggregationMode = "sum" | "average"
@@ -46,9 +48,9 @@ function bucketStartForGranularity(date: Date, granularity: ReportMetricDrilldow
 export function formatReportMetricDrilldownLabel(date: Date, granularity: ReportMetricDrilldownGranularity) {
   if (granularity === "year") return date.getUTCFullYear().toString()
   if (granularity === "month") {
-    return date.toLocaleDateString("en-US", { month: "short", timeZone: "UTC", year: "numeric" })
+    return formatLocalDate(date, { month: "short", timeZone: "UTC", year: "numeric" })
   }
-  return date.toLocaleDateString("en-US", { day: "numeric", month: "short", timeZone: "UTC" })
+  return formatLocalDate(date, { day: "numeric", month: "short", timeZone: "UTC" })
 }
 
 export function aggregateReportMetricDrilldownSeries(

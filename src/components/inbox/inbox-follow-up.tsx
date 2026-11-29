@@ -13,6 +13,7 @@ import {
   describeInboxOutsideReplyMethod,
   formatInboxWaitingTime,
 } from "@/lib/inbox-follow-up-logic"
+import { formatLocalDateTime } from "@/lib/date-locale"
 
 // Studio inbox follow-up tools (RRF-042): filters, tags, the "Following up" and state pickers,
 // "Replied outside CURRENT" notes and the quiet refresh. Shown when the studio's
@@ -343,7 +344,7 @@ export function InboxOutsideReplyNoteCard({ note }: { note: InboxOutsideReplyNot
       </p>
       {note.body ? <p className="mt-1 whitespace-pre-wrap break-words">{note.body}</p> : null}
       <p className="mt-1 text-xs text-gray-500">
-        {note.createdByName || "Studio team"} · {new Date(note.createdAt).toLocaleString()}
+        {note.createdByName || "Studio team"} · {formatLocalDateTime(new Date(note.createdAt))}
       </p>
     </div>
   )

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { formatLocalDateTime } from "@/lib/date-locale"
 
 type TrainingRequestRecord = {
   id: string
@@ -162,7 +163,7 @@ export function GrowthAcademyBookingPanel({
                   </div>
                   <p className="mt-1 text-xs text-gray-500">
                     {request.scheduledDate
-                      ? `Scheduled ${new Date(request.scheduledDate).toLocaleString()}`
+                      ? `Scheduled ${formatLocalDateTime(new Date(request.scheduledDate))}`
                       : request.trainingSubtype || "Awaiting scheduling"}
                   </p>
                 </div>

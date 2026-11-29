@@ -52,6 +52,8 @@ export type StudioShellContext = {
   currentUserEmail: string | null
   currentUserDisplayName: string | null
   isDemoSession: boolean
+  /** The studio's country ("IE", "UK", "US"): decides which way round dates are written. */
+  studioCountry: string | null
 }
 
 const DEFAULT_CONTEXT: StudioShellContext = {
@@ -86,6 +88,7 @@ const DEFAULT_CONTEXT: StudioShellContext = {
   currentUserEmail: null,
   currentUserDisplayName: null,
   isDemoSession: false,
+  studioCountry: null,
 }
 
 type StudioShellSnapshot = Omit<
@@ -129,6 +132,7 @@ async function getStudioShellSnapshot(
         logoUrl: true,
         logoScale: true,
         primaryColor: true,
+        country: true,
       },
     }),
     role === "TEACHER" && teacherId
@@ -175,6 +179,7 @@ async function getStudioShellSnapshot(
       : studio?.name ?? null,
     studioLogoUrl: studio?.logoUrl ?? null,
     studioLogoScale: typeof studio?.logoScale === "number" ? studio.logoScale : 100,
+    studioCountry: studio?.country ?? null,
   }
 }
 
