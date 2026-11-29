@@ -878,12 +878,12 @@ export default function ClassFlowsAdminView({
       </div>
 
       <Tabs defaultValue="content" className="space-y-5">
-        <TabsList className="h-auto w-fit max-w-full justify-start gap-1 overflow-x-auto p-1">
-          <TabsTrigger value="content" className="shrink-0">Library</TabsTrigger>
-          <TabsTrigger value="training" className="shrink-0 gap-2">
+        <TabsList>
+          <TabsTrigger value="content">Library</TabsTrigger>
+          <TabsTrigger value="training" className="gap-2">
             Requests
             {pendingTeacherRequests > 0 ? (
-              <span className="rounded-full bg-violet-600 px-1.5 py-px text-[11px] font-semibold leading-4 text-white">
+              <span className="min-w-5 rounded-full bg-studio-deep px-1.5 text-center text-xs font-semibold tabular-nums text-white">
                 {pendingTeacherRequests}
               </span>
             ) : null}

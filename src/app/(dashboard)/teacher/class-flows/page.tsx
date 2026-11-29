@@ -703,9 +703,9 @@ export default function TeacherClassFlowsPage() {
       ) : null}
 
       <Tabs defaultValue="library" className="space-y-5">
-        <TabsList className="h-auto w-fit max-w-full justify-start gap-1 overflow-x-auto p-1">
-          <TabsTrigger value="library" className="shrink-0">Library</TabsTrigger>
-          <TabsTrigger value="requests" className="shrink-0">Requests</TabsTrigger>
+        <TabsList>
+          <TabsTrigger value="library">Library</TabsTrigger>
+          <TabsTrigger value="requests">Requests</TabsTrigger>
         </TabsList>
 
         {/* Library */}
