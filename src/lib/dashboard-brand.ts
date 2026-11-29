@@ -9,6 +9,9 @@ import { buildShades, buildStudioBrandCssVariables, resolveStudioPrimaryColor } 
 //
 // Dashboards only. Customers' booking pages keep their own rules (components/booking).
 
+/** CURRENT's own red: what a studio with no colour chosen gets, and what pop-ups already use. */
+export const DEFAULT_DASHBOARD_BRAND = "#e3120b"
+
 /** White text on the dashboards' solid studio colour must reach this. */
 export const DASHBOARD_BRAND_MIN_CONTRAST = 4.5
 

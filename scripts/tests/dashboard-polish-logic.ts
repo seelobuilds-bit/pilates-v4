@@ -95,3 +95,14 @@ assert.match(logo, /readable\.onerror = \(\) => \{/, "and shows it as it is when
 assert.match(logo, /if \(boxWidth > 0 && width > boxWidth\) \{/, "a wide logo is fitted to the width, with no empty bands")
 
 console.log("PASS: pale studio colours deepened for the dashboards only, strong ones untouched; shared pieces, profile menu and logo box in place")
+
+// --- Pop-ups take the studio's colour too ----------------------------------------------------------
+// They open outside the dashboard frame, so their buttons used to fall back to CURRENT's red.
+const popup = readFileSync("src/components/layout/dashboard-popup-brand.tsx", "utf8")
+for (const name of ["--brand-accent", "--brand-accent-strong", "--brand-accent-soft"]) {
+  assert.ok(popup.includes(`"${name}"`), `${name} is handed to the page`)
+}
+assert.match(popup, /body\.style\.removeProperty\(name\)/, "and taken away again when you leave the dashboard")
+assert.match(layout, /brandRecord\["--studio-deep"\] !== DEFAULT_DASHBOARD_BRAND/, "a studio on CURRENT's red is skipped: nothing changes for it")
+assert.match(layout, /\{popupBrand \? <DashboardPopupBrand /)
+console.log("PASS: pop-up buttons use the studio's colour (red studios unchanged)")
