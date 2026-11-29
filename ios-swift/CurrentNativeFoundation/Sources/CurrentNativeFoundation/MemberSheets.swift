@@ -254,9 +254,6 @@ struct MemberClassSheet: View {
     private var isBooked: Bool { card.actionKind == .cancel }
     private var maxSpaces: Int { max(1, min(10, card.remainingSpots ?? 1)) }
     private var usesCredit: Bool { MemberCheckoutFlow.canUseCredits(card, quantity: quantity) }
-    private var otherOptions: [MobileBookingOption] {
-        card.bookingOptions.filter { $0.id != selectedOptionID }
-    }
     private var selectedOption: MobileBookingOption? {
         card.bookingOptions.first(where: { $0.id == selectedOptionID })
     }
@@ -410,15 +407,27 @@ struct MemberClassSheet: View {
                     action: nil
                 )
             } else if !card.bookingOptions.isEmpty {
-                sectionLabel("PAY WITH", trailing: nil)
-                if let selectedOption {
-                    MemberChoiceRow(
-                        title: "\(selectedOption.label) · \(optionPrice(selectedOption))",
-                        subtitle: optionSubtitle(selectedOption),
-                        isSelected: true,
-                        palette: palette,
-                        action: nil
-                    )
+                sectionLabel(
+                    "PAY WITH",
+                    trailing: card.bookingOptions.count > 1 ? (showAllOptions ? "Done" : "Change") : nil
+                )
+                VStack(spacing: 8) {
+                    ForEach(showAllOptions ? card.bookingOptions : card.bookingOptions.filter { $0.id == selectedOptionID }) { option in
+                        MemberChoiceRow(
+                            title: "\(option.label) · \(optionPrice(option))",
+                            subtitle: optionSubtitle(option),
+                            isSelected: option.id == selectedOptionID,
+                            palette: palette,
+                            action: card.bookingOptions.count > 1 ? {
+                                MemberHaptics.select()
+                                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                                    selectedOptionID = option.id
+                                    autoRenew = false
+                                    showAllOptions = false
+                                }
+                            } : nil
+                        )
+                    }
                 }
                 if selectedOption?.autoRenewAvailable == true {
                     Toggle("Automatically refill this pack", isOn: $autoRenew)
@@ -461,28 +470,6 @@ struct MemberClassSheet: View {
                 confirm()
             }
             .padding(.top, 14)
-
-            // Every other way to pay the studio allows for this class, in plain view under the button.
-            if !usesCredit, !otherOptions.isEmpty {
-                sectionLabel("OR PAY ANOTHER WAY", trailing: nil)
-                VStack(spacing: 8) {
-                    ForEach(otherOptions) { option in
-                        MemberChoiceRow(
-                            title: "\(option.label) · \(optionPrice(option))",
-                            subtitle: optionSubtitle(option),
-                            isSelected: false,
-                            palette: palette,
-                            action: {
-                                MemberHaptics.select()
-                                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                                    selectedOptionID = option.id
-                                    autoRenew = false
-                                }
-                            }
-                        )
-                    }
-                }
-            }
         }
     }
 
