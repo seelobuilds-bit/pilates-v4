@@ -926,13 +926,13 @@ export default function TeacherDetailPage({
                   className="w-full sm:w-auto bg-violet-600 hover:bg-violet-700"
                 >
                   {savingPayRate ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4 mr-2" />}
-                  Save Rate
+                  Save rate
                 </Button>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div className="space-y-2">
-                  <Label>Payment Type</Label>
+                  <Label>Paid by</Label>
                   <Select
                     value={payRate.type}
                     onValueChange={(value) => setPayRate({ ...payRate, type: value as PayRate["type"] })}
@@ -949,7 +949,7 @@ export default function TeacherDetailPage({
                   </Select>
                 </div>
                 <div className="space-y-2">
-                  <Label>Rate ({payRate.type === "PERCENTAGE" ? "%" : "$"})</Label>
+                  <Label>{payRate.type === "PERCENTAGE" ? "Rate (%)" : `Rate (${(payRate.currency || "").toUpperCase()})`}</Label>
                   <Input
                     type="number"
                     step="0.01"
