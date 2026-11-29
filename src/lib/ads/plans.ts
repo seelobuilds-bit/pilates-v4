@@ -150,11 +150,17 @@ export async function writePlans(owner: AdsOwner, body: unknown) {
     const aliases = new Map([...index.aliases].map(([alias, clip]) => [alias, { id: clip.id, durationSeconds: clip.durationSeconds }]))
     const checked = checkPlans(output, aliases, brief.lengthSeconds)
     if (!checked.plans.length) {
+      // Either the planner said the footage can't carry an ad yet (its note says what to record),
+      // or everything it wrote failed the checks.
+      const note = output.note.replace(/\s+/g, " ").trim().slice(0, 500)
+      const reason = output.plans.length
+        ? "The plans that came back didn't pass our checks, so none were kept. Try again, or add more clips."
+        : `These clips aren't enough for an ad yet.${note ? ` ${note}` : " Add a few more clips and try again."}`
       await db.adPlanRun.update({
         where: { id: run.id },
-        data: { status: "FAILED", statusReason: "None of the plans passed the checks. Try again, or add more clips.", model: usage.model, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, finishedAt: new Date() },
+        data: { status: "FAILED", statusReason: reason, model: usage.model, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, finishedAt: new Date() },
       })
-      throw new AdsError("The plans that came back didn't pass our checks, so none were kept. Try again, or add more clips.", 502)
+      throw new AdsError(reason, output.plans.length ? 502 : 422)
     }
     await db.$transaction([
       db.adEditPlan.createMany({
