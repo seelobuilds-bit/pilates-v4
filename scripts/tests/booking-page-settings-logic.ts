@@ -158,4 +158,19 @@ assert.equal(page.split('method: "PATCH"').length - 1, 1)
 assert.equal(page.split("onClick={saveBookingFlow}").length - 1, 2, "Save in the header and in the unsaved-changes bar")
 assert.match(page, /const unsaved = savedFlow !== null && JSON\.stringify\(studio\.bookingFlow\) !== savedFlow/)
 
+// --- Page tabs (polish round 2): the shared underlined tabs, never restyled here -----------------
+// Charlie: the section rows "still look like radio buttons". Both rows use the shared look="tabs".
+const offersHub = read("src/components/studio/offers/offers-hub.tsx")
+for (const [name, source, label] of [
+  ["Booking page", page, "Booking page settings"],
+  ["Offers & codes", offersHub, "Offers and codes"],
+] as const) {
+  const start = source.indexOf(`label="${label}"`)
+  assert.ok(start > 0, `${name} has its tab row`)
+  const row = source.slice(start, source.indexOf("options=", start))
+  assert.match(row, /look="tabs"/, `${name} sections use the shared tabs`)
+  assert.doesNotMatch(row, /className=/, `${name} does not restyle the shared tabs`)
+}
+assert.match(read("src/components/ui/segmented-control.tsx"), /look\?: "segmented" \| "tabs" \| "chips"/)
+
 console.log("booking page settings logic passed")
