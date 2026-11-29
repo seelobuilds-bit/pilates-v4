@@ -93,7 +93,8 @@ export type ModuleAccess = {
 const SIDEBAR_COLLAPSED_KEY = "sidebar-collapsed-v1"
 const SIDEBAR_MODE_KEY = "sidebar-mode-v1"
 const SIDEBAR_WORKING_LINKS_KEY = "sidebar-working-links-v1"
-const SIDEBAR_GROUPS_OPEN_KEY = "sidebar-menu-groups-open-v1"
+// v2: groups now start folded, so choices remembered under the old "all open" menu are not carried over.
+const SIDEBAR_GROUPS_OPEN_KEY = "sidebar-menu-groups-open-v2"
 const WORKING_SLOT_COUNT = 4
 const ROUTE_PREFETCH_BATCH_DELAY_MS = 350
 const MAX_BACKGROUND_ROUTE_PREFETCHES = 4
@@ -349,6 +350,8 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
   const [moduleAccessLoaded, setModuleAccessLoaded] = useState(Boolean(initialModuleAccess))
   const [search, setSearch] = useState("")
   const [groupsOpen, setGroupsOpen] = useState<Record<string, boolean>>({})
+  // The group holding the page on screen, folded by hand for now (not remembered).
+  const [foldedCurrentGroup, setFoldedCurrentGroup] = useState<string | null>(null)
   const role = previewPath ? "OWNER" : moduleAccess.isDemoSession ? "OWNER" : inferredRole
   // The new grouped menu: owners of studios with the switch on. Everyone else keeps today's menu.
   const useNewMenu = role === "OWNER" && moduleAccess.simpleMenuEnabled === true
@@ -656,15 +659,29 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
     return best
   }, [links, pathname, search, useNewMenu])
 
+  // New menu: groups start folded under their headings, so the menu is short and neat when someone
+  // arrives. Only the group holding the page on screen is open. A group someone opens (or folds
+  // again) is remembered for them. Nothing here reads the browser's memory while the page is
+  // first drawn, so the server and the browser always draw the same menu.
+  const holdsCurrentPage = (group: NavGroup) => Boolean(activeHref) && group.links.some((link) => link.href === activeHref)
+
   const isGroupOpen = (group: NavGroup) => {
-    // The group holding the page on screen is always open, so the highlighted link is never hidden.
-    if (activeHref && group.links.some((link) => link.href === activeHref)) return true
-    return groupsOpen[group.title] ?? !group.collapsedByDefault
+    if (holdsCurrentPage(group)) return foldedCurrentGroup !== group.title
+    return groupsOpen[group.title] ?? false
   }
 
+  // Moving to another page opens that page's group again, even if it was folded by hand earlier.
+  useEffect(() => {
+    setFoldedCurrentGroup(null)
+  }, [activeHref])
+
   const toggleGroup = (group: NavGroup) => {
+    if (holdsCurrentPage(group)) {
+      setFoldedCurrentGroup((prev) => (prev === group.title ? null : group.title))
+      return
+    }
     setGroupsOpen((prev) => {
-      const next = { ...prev, [group.title]: !(prev[group.title] ?? !group.collapsedByDefault) }
+      const next = { ...prev, [group.title]: !(prev[group.title] ?? false) }
       if (!previewPath) {
         try {
           localStorage.setItem(SIDEBAR_GROUPS_OPEN_KEY, JSON.stringify(next))
@@ -755,7 +772,9 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
           isCompact
             ? "flex items-center justify-center px-2 py-2.5"
             : "flex items-center gap-3 px-3 py-2.5",
-          isActive ? "bg-violet-50 text-violet-700" : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+          isActive ? "bg-violet-50 text-violet-700" : "text-gray-600 hover:bg-gray-50 hover:text-gray-900",
+          // New menu: the item under the pointer grows a little, like the Mac dock (globals.css).
+          useNewMenu && "dash-dock-item"
         )}
       >
         <Icon className={cn("h-5 w-5 shrink-0", isActive ? "text-violet-600" : "text-gray-400")} />
@@ -975,11 +994,20 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
                       />
                     </button>
                   )}
-                  {(open || isCompact) && (
-                    <div id={groupId} className="space-y-1">
+                  {/* Opens and folds smoothly (the row grows from nothing); a folded group is hidden
+                      from the keyboard and screen readers too. The small side room keeps the focus
+                      ring and the hover effect from being cut off. */}
+                  <div
+                    id={groupId}
+                    className={cn(
+                      "grid transition-[grid-template-rows,visibility] duration-200 ease-out motion-reduce:transition-none",
+                      open || isCompact ? "visible grid-rows-[1fr]" : "invisible grid-rows-[0fr]"
+                    )}
+                  >
+                    <div className="-mx-1 -my-0.5 min-h-0 space-y-1 overflow-hidden px-1 py-0.5">
                       {group.links.map(renderLink)}
                     </div>
-                  )}
+                  </div>
                 </div>
               )
             })

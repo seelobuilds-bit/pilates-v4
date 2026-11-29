@@ -730,3 +730,25 @@
     animation-iteration-count: infinite !important;
   }
 }
+
+/* New dashboard menu: a Mac-dock style hover. The icon and the name of the item under the pointer
+   grow a little and its neighbours a touch, with a small spring. Only what is inside the item
+   grows: the item's own box (its click area and highlight) stays exactly the same size, so nothing
+   around it moves. Only for a real pointer, and never for people who ask for less motion. */
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .dash-dock-item > * {
+    transform-origin: left center;
+    transition: transform 280ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  .dash-dock-item > svg {
+    transform-origin: center;
+  }
+  .dash-dock-item:hover > *,
+  .dash-dock-item:focus-visible > * {
+    transform: scale(1.07);
+  }
+  .dash-dock-item:hover + .dash-dock-item > *,
+  .dash-dock-item:has(+ .dash-dock-item:hover) > * {
+    transform: scale(1.03);
+  }
+}
