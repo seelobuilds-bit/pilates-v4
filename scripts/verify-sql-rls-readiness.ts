@@ -920,6 +920,14 @@ const readinessChecks: SqlReadinessCheck[] = [
     ],
   },
   {
+    sqlFile: "prisma/sql/add_fill_quiet_classes_automation.sql",
+    probes: [
+      { kind: "enumValue", name: "AutomationTrigger", value: "FILL_QUIET_CLASSES" },
+      { kind: "column", table: "Automation", column: "fillClassSettings" },
+      { kind: "index", name: "AutomationJob_classSessionId_trigger_idx" },
+    ],
+  },
+  {
     sqlFile: "prisma/sql/add_membership_arrangements.sql",
     probes: [
       { kind: "enum", name: "MembershipArrangementStatus" },

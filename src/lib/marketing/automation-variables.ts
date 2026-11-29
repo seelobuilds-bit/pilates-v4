@@ -15,6 +15,7 @@ export const AUTOMATION_TRIGGER_KEYS = [
   "BIRTHDAY",
   "MEMBERSHIP_EXPIRING",
   "CREDITS_LOW",
+  "FILL_QUIET_CLASSES",
 ] as const
 
 export type AutomationTriggerKey = (typeof AUTOMATION_TRIGGER_KEYS)[number]
@@ -46,12 +47,26 @@ const TRIGGER_EXTRA_VARIABLES: Readonly<Record<string, readonly string[]>> = {
   SIGNUP_NO_BOOKING: ["daysSinceSignup"],
   SEGMENT_JOINED: ["segmentName"],
   CREDITS_LOW: ["creditsLeft", "packName", "packExpiryDate"],
+  // "Fill quiet classes": the class that has room, and a link that opens its booking straight away.
+  FILL_QUIET_CLASSES: [
+    "className",
+    "classWeekday",
+    "classDay",
+    "date",
+    "time",
+    "locationName",
+    "teacherName",
+    "spotsLeft",
+    "timesBooked",
+    "classBookingLink",
+  ],
 }
 
 // Resolvable but deliberately not advertised as chips (legacy names, form links).
 const TRIGGER_HIDDEN_VARIABLES: Readonly<Record<string, readonly string[]>> = {
   CLIENT_INACTIVE: ["lastActivityDate"],
   MEMBERSHIP_EXPIRING: ["membershipType", "expiryTime"],
+  FILL_QUIET_CLASSES: ["classDate", "classTime"],
 }
 
 const ALWAYS_HIDDEN_VARIABLES = ["formLink", "formTitle"] as const
@@ -61,7 +76,13 @@ const ALWAYS_HIDDEN_VARIABLES = ["formLink", "formTitle"] as const
 // Same name as the campaign placeholder (REFERRAL_LINK_VARIABLE_KEY in campaign-template.ts).
 export const AUTOMATION_REFERRAL_LINK_KEY = "referralLink"
 
-const URL_VARIABLES: ReadonlySet<string> = new Set(["bookingLink", "reviewLink", "formLink", AUTOMATION_REFERRAL_LINK_KEY])
+const URL_VARIABLES: ReadonlySet<string> = new Set([
+  "bookingLink",
+  "reviewLink",
+  "formLink",
+  "classBookingLink",
+  AUTOMATION_REFERRAL_LINK_KEY,
+])
 
 /** Every variable name the automation system knows about, on any trigger. */
 export const ALL_AUTOMATION_VARIABLE_KEYS: ReadonlySet<string> = new Set<string>([

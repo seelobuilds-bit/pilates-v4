@@ -13,6 +13,8 @@ import {
 } from "@/lib/automation-chain"
 import { Prisma } from "@prisma/client"
 import { normalizeCreditsLowThreshold } from "@/lib/marketing/credits-low"
+import { normalizeFillQuietClassesSettings } from "@/lib/marketing/fill-quiet-classes"
+import { FILL_QUIET_CLASSES_OFF_ERROR, fillQuietClassesSaveError, isFillQuietClassesAvailable } from "@/lib/marketing/fill-quiet-classes-gate"
 import {
   hasRepeatOnRejoinMarker,
   hasStopOnBookingMarker,
@@ -278,6 +280,10 @@ export async function PATCH(
     if (triggerError) {
       return NextResponse.json({ error: triggerError }, { status: 400 })
     }
+    const fillError = await fillQuietClassesSaveError({ studioId, trigger: nextTrigger, steps })
+    if (fillError) {
+      return NextResponse.json({ error: fillError }, { status: 400 })
+    }
     const resolvedFormTemplate = await resolveFormTemplateForStudio(studioId, body.formTemplateId)
     if (typeof body.formTemplateId === "string" && body.formTemplateId.trim() && !resolvedFormTemplate) {
       return NextResponse.json({ error: "Linked form must be a published template from this studio" }, { status: 404 })
@@ -327,6 +333,9 @@ export async function PATCH(
           reminderHours: body.reminderHours,
           reviewRequestFrequency: normalizeReviewRequestFrequency(body.reviewRequestFrequency),
           ...(nextTrigger === "CREDITS_LOW" ? { creditsThreshold: normalizeCreditsLowThreshold(body.creditsThreshold) } : {}),
+          ...(nextTrigger === "FILL_QUIET_CLASSES" && body.fillClassSettings !== undefined
+            ? { fillClassSettings: normalizeFillQuietClassesSettings(body.fillClassSettings) }
+            : {}),
           locationId: body.locationId,
           segmentId: segments[0]?.id || null,
           ...(hasMessageTemplateField ? { templateId: resolvedMessageTemplate?.id || null } : {}),
@@ -495,6 +504,9 @@ export async function POST(
 
     let newStatus: "ACTIVE" | "PAUSED"
     if (action === "activate") {
+      if (automation.trigger === "FILL_QUIET_CLASSES" && !(await isFillQuietClassesAvailable(studioId))) {
+        return NextResponse.json({ error: FILL_QUIET_CLASSES_OFF_ERROR }, { status: 403 })
+      }
       newStatus = "ACTIVE"
     } else if (action === "pause") {
       newStatus = "PAUSED"

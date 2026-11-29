@@ -1386,6 +1386,7 @@ enum AutomationTrigger {
   SIGNUP_NO_BOOKING // Signed up X days ago and still has no booking
   SEGMENT_JOINED // Client newly matches one of the automation's target segments
   CREDITS_LOW // Credits left from a class pack drop to the automation's threshold after a booking
+  FILL_QUIET_CLASSES // An upcoming class is running low: email its regulars (same class, weekday, time, location)
 }
 
 model Automation {
@@ -1407,6 +1408,7 @@ model Automation {
   reviewRequestFrequency Int? // for REVIEW_REQUEST - send after every X completed classes
   segmentSyncedAt        DateTime? // for SEGMENT_JOINED - last full membership sweep
   creditsThreshold       Int? // for CREDITS_LOW - send when credits left are at or below this
+  fillClassSettings      Json? // for FILL_QUIET_CLASSES - window, quiet rule, regulars rule, cool-down, cap (src/lib/marketing/fill-quiet-classes.ts)
 
   // Stats
   totalSent      Int @default(0)
@@ -1538,6 +1540,7 @@ model AutomationJob {
   @@index([studioId, status, runAt])
   @@index([clientId, runAt])
   @@index([bookingId])
+  @@index([classSessionId, trigger])
 }
 
 model AutomationStep {
