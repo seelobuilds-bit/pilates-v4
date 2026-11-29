@@ -340,12 +340,12 @@ ${buildEmbedResizeScript(iframeId, 1100)}`
         </PageHeader>
 
         <div className="mb-6" data-testid="booking-settings-tabs">
-          {/* Full width with short names on a phone, so all three fit without scrolling. */}
+          {/* The shared page tabs, with short names on a phone so all three fit without scrolling. */}
           <SegmentedControl
             label="Booking page settings"
+            look="tabs"
             value={view}
             onChange={chooseView}
-            className="max-sm:flex max-sm:w-full [&>button]:max-sm:flex-1 [&>button]:max-sm:px-2"
             options={BOOKING_SETTINGS_VIEWS.map((key) => ({
               value: key,
               label: (
