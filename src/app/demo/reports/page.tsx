@@ -21,6 +21,7 @@ import {
   type FillRateDayView,
   type FillRateOverTimeView,
 } from "@/components/reporting/fill-rate-by-day-card"
+import { ProfitPerClassCard } from "@/components/reporting/profit-per-class-card"
 import { WebsiteAnalyticsSection } from "@/components/demo/website-analytics-section"
 import { convertReportCurrency, roundReportCurrency } from "@/lib/reporting/currency-conversion"
 import {
@@ -1806,6 +1807,15 @@ export default function ReportsPage() {
             averageFill={reportData.utilisation.averageFill}
             previousLabel={previousPeriodLabel(period)}
             scheduleHref="/demo/schedule"
+          />
+
+          <ProfitPerClassCard
+            apiPath="/api/demo/reports/profit"
+            query={buildReportsQuery(period, locationId)}
+            currency={moneyCurrency}
+            active={activeReportTab === "utilisation"}
+            accountingHref="/demo/accounting"
+            payRateApiBase="/api/demo/teachers"
           />
 
           {/* Time Slot Analysis */}
