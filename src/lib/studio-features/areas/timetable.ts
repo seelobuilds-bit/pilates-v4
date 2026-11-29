@@ -34,4 +34,14 @@ export const timetableFeatures = [
       "Instructors can take a client out of one of their own classes, or move them to another of their classes, on the website and in the apps. The class credit goes back, or moves with them, exactly as when the studio does it. Card-paid places are left for the studio. Off: instructors can still check clients in and mark no-shows.",
     planned: false,
   },
+  {
+    key: "timetable.eventsAndPopupsTab",
+    area: "timetable",
+    type: "boolean",
+    default: false,
+    label: "Events & pop-ups on the Classes page",
+    description:
+      "The Classes page lists classes and events & pop-ups separately, with search and one tidy row each, and every event date's booking link is ready to copy. Off: the Classes page shows one card per class, as before.",
+    planned: false,
+  },
 ] as const satisfies readonly StudioFeatureDefinition[]

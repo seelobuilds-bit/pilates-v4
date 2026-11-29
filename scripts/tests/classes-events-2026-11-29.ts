@@ -134,6 +134,18 @@ const slotsRoute = read("src/app/api/booking/[subdomain]/slots/route.ts")
 assert.match(slotsRoute, /verifyClassBookingLink\(\{ studioId: studio\.id, classSessionId, code: searchParams\.get\("link"\) \}\)/)
 assert.match(slotsRoute, /hiddenClassTypeIds\.size > 0 && !openedBySignedLink/, "hidden classes open only by their signed link")
 
+// The new Classes page sits behind its own switch, off by default; off shows the old card grid.
+const registry = require("../../src/lib/studio-features/registry") as typeof import("../../src/lib/studio-features/registry")
+const tabSwitch = registry.STUDIO_FEATURES.find((feature) => feature.key === "timetable.eventsAndPopupsTab")
+assert.ok(tabSwitch, "switch registered")
+assert.equal(tabSwitch?.default, false, "off by default")
+const classesPage = read("src/app/(dashboard)/studio/classes/page.tsx")
+assert.match(classesPage, /if \(!\(await isStudioFeatureOn\(studioId, "timetable\.eventsAndPopupsTab"\)\)\) \{\s*return <ClassesLegacyGrid studioId=\{studioId\} \/>/)
+const legacyGrid = read("src/components/studio/classes-legacy-grid.tsx")
+for (const label of ["Manage your class types and pricing", "Add Class Type", "Edit Class Type", "scheduled session"]) {
+  assert.ok(legacyGrid.includes(label), `switch off keeps the old page: ${label}`)
+}
+
 const overview = read("src/components/studio/classes-overview.tsx")
 for (const label of ["Events & pop-ups", "Add event or pop-up", "Copy booking link", "Who teaches it", "Archived ("]) {
   assert.ok(overview.includes(label) || read("src/components/studio/copy-event-link-button.tsx").includes(label), `Classes page: ${label}`)
