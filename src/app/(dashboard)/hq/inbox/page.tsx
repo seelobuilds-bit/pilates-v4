@@ -16,6 +16,7 @@ import {
   MessageSquare,
   ArrowLeft
 } from "lucide-react"
+import { formatLocalDate, formatLocalDateTime } from "@/lib/date-locale"
 
 interface Message {
   id: string
@@ -211,9 +212,9 @@ export default function HQInboxPage() {
     } else if (days === 1) {
       return "Yesterday"
     } else if (days < 7) {
-      return date.toLocaleDateString([], { weekday: "short" })
+      return formatLocalDate(date, { weekday: "short" })
     } else {
-      return date.toLocaleDateString([], { month: "short", day: "numeric" })
+      return formatLocalDate(date, { month: "short", day: "numeric" })
     }
   }
 
@@ -421,7 +422,7 @@ export default function HQInboxPage() {
                       <p className={`text-xs mt-2 ${
                         msg.direction === "OUTBOUND" ? "text-violet-200" : "text-gray-400"
                       }`}>
-                        {new Date(msg.createdAt).toLocaleString()}
+                        {formatLocalDateTime(new Date(msg.createdAt))}
                       </p>
                     </div>
                   </div>

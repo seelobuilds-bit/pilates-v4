@@ -42,6 +42,7 @@ import {
   Loader2,
 } from "lucide-react"
 import { friendlyErrorMessage } from "@/lib/plain-words"
+import { formatLocalDate } from "@/lib/date-locale"
 
 interface StudioData {
   name: string
@@ -730,7 +731,7 @@ export default function EmbedAccountPage() {
                   <div key={entry.id} className="rounded-xl border bg-white p-3">
                     <p className="font-medium text-gray-900">{entry.classSession.classType}</p>
                     <p className="text-sm text-gray-500">
-                      {new Date(entry.classSession.startTime).toLocaleDateString("en-US", {
+                      {formatLocalDate(new Date(entry.classSession.startTime), {
                         month: "short",
                         day: "numeric",
                         weekday: "short",
@@ -897,7 +898,7 @@ export default function EmbedAccountPage() {
                     <div className="space-y-2 text-sm">
                       <div className="flex items-center gap-2 text-gray-600">
                         <Calendar className="h-4 w-4" />
-                        {new Date(booking.classSession.startTime).toLocaleDateString("en-US", {
+                        {formatLocalDate(new Date(booking.classSession.startTime), {
                           weekday: "long",
                           month: "long",
                           day: "numeric",
@@ -964,7 +965,7 @@ export default function EmbedAccountPage() {
                           {booking.classSession.classType.name}
                         </Link>
                         <p className="text-sm text-gray-500">
-                          {new Date(booking.classSession.startTime).toLocaleDateString("en-US", {
+                          {formatLocalDate(new Date(booking.classSession.startTime), {
                             month: "short",
                             day: "numeric",
                           })} at {new Date(booking.classSession.startTime).toLocaleTimeString([], {

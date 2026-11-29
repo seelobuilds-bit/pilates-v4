@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { AD_LENGTHS, CALL_TO_ACTION_LABELS, SEGMENT_ROLE_LABELS } from "@/lib/ads/plan-logic"
 import { formatCut, readError, type AdClipView, type AdPlanView, type AdsRun, type AdsSetup } from "./types"
+import { formatLocalDate } from "@/lib/date-locale"
 
 type PlansPayload = { plans: AdPlanView[]; runs: AdsRun[] }
 
@@ -94,7 +95,7 @@ function PlanCard({ plan, clips, busy, onDecide }: { plan: AdPlanView; clips: Re
             <p className="text-xs text-gray-500">
               {plan.status === "APPROVED" ? "Approved" : "Turned down"}
               {plan.decidedBy ? ` by ${plan.decidedBy}` : ""}
-              {plan.decidedAt ? ` on ${new Date(plan.decidedAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })}` : ""}.
+              {plan.decidedAt ? ` on ${formatLocalDate(new Date(plan.decidedAt), { day: "numeric", month: "short" })}` : ""}.
               {plan.status === "APPROVED" ? " Nothing is made or published yet: turning plans into videos comes next." : ""}
             </p>
             <button type="button" className="text-xs font-medium text-gray-700 underline underline-offset-2" disabled={busy} onClick={() => onDecide("DRAFT")}>
@@ -242,7 +243,7 @@ export function EditPlans({ clips, plans, runs, setup, onPlansChange }: { clips:
                 <p className="text-sm font-semibold text-gray-900">
                   {group.run.brief.goal}
                   <span className="ml-2 font-normal text-gray-500">
-                    {new Date(group.run.createdAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })}, from {group.run.clipCount} clips
+                    {formatLocalDate(new Date(group.run.createdAt), { day: "numeric", month: "short" })}, from {group.run.clipCount} clips
                   </span>
                 </p>
                 {group.run.status === "DONE" && group.run.statusReason ? <p className="text-sm text-gray-600">Tip: {group.run.statusReason}</p> : null}

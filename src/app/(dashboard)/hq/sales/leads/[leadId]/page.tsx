@@ -40,6 +40,7 @@ import {
   AlertCircle
 } from "lucide-react"
 import { CommunicationPanel } from "@/components/sales/communication-panel"
+import { formatLocalDate, formatLocalDateTime } from "@/lib/date-locale"
 
 interface Activity {
   id: string
@@ -375,11 +376,11 @@ export default function LeadDetailPage({ params }: { params: Promise<{ leadId: s
 
   const formatDate = (date: string | null) => {
     if (!date) return "-"
-    return new Date(date).toLocaleDateString()
+    return formatLocalDate(new Date(date))
   }
 
   const formatDateTime = (date: string) => {
-    return new Date(date).toLocaleString()
+    return formatLocalDateTime(new Date(date))
   }
 
   if (loading) {

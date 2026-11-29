@@ -13,6 +13,7 @@ import {
 } from "@/lib/inbox-waiting-board-logic"
 import type { InboxWaitingBoard, InboxWaitingBoardItem } from "@/lib/inbox-waiting-board"
 import { getBrowserLocalStorage, readStorageValue, writeStorageValue } from "@/lib/browser-storage"
+import { formatLocalDateTime } from "@/lib/date-locale"
 
 // "Waiting for a reply" board at the top of the studio inbox: everyone waiting on the studio,
 // longest wait first, with tags, counts, tag and location filters, and one click to open the
@@ -309,7 +310,7 @@ function WaitingRow({
         className={`col-start-2 row-start-1 whitespace-nowrap text-xs font-semibold tabular-nums sm:col-start-3 ${
           overADay ? "text-red-700" : "text-gray-500"
         }`}
-        title={`First unanswered message: ${since.toLocaleString()}`}
+        title={`First unanswered message: ${formatLocalDateTime(since)}`}
       >
         {formatInboxWaitingTime(since, now)}
       </span>

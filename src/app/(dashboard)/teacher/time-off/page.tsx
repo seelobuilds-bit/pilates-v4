@@ -12,6 +12,7 @@ import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { CalendarDays, Loader2, Plus, XCircle } from "lucide-react"
 import { describeStatus, humanizeCode } from "@/lib/plain-words"
+import { formatLocalDate } from "@/lib/date-locale"
 
 type RequestStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED"
 type RequestType = "HOLIDAY" | "SICK" | "UNPAID" | "OTHER"
@@ -52,7 +53,7 @@ function statusBadgeClass(status: RequestStatus) {
 function formatDate(value: string) {
   const parsed = new Date(value)
   if (Number.isNaN(parsed.getTime())) return "—"
-  return parsed.toLocaleDateString()
+  return formatLocalDate(parsed)
 }
 
 export default function TeacherTimeOffPage() {

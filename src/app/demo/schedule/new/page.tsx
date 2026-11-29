@@ -25,6 +25,7 @@ import { formatTimeZoneAbbreviation, getDatePartsInTimeZone, zonedDateTimeToUtc 
 import { parseDateKey } from "@/lib/schedule-view-memory"
 import { useScheduleReturnHref } from "@/lib/use-schedule-return-href"
 import { RecurringResultNotice, recurringSkippedWeeks, type RecurringSkippedWeek } from "@/components/schedule/recurring-result-notice"
+import { formatLocalDate, formatLocalDateTime } from "@/lib/date-locale"
 
 interface ClassType {
   id: string
@@ -199,7 +200,7 @@ export default function NewSchedulePage() {
       timeZone: selectedLocationTimeZone,
     })
     if (Number.isNaN(dateTime.getTime())) return `${formData.date} ${formData.time}`
-    return `${dateTime.toLocaleString("en-US", {
+    return `${formatLocalDateTime(dateTime, {
       timeZone: selectedLocationTimeZone,
       weekday: "short",
       month: "short",
@@ -663,7 +664,7 @@ export default function NewSchedulePage() {
                       </p>
                       <p className="text-blue-600">
                         Every {selectedDays.map(d => DAYS_OF_WEEK.find(day => day.id === d)?.fullName).join(", ")}
-                        {" "}at {formData.time} until {new Date(endDate + "T00:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                        {" "}at {formData.time} until {formatLocalDate(new Date(endDate + "T00:00:00"), { month: "short", day: "numeric", year: "numeric" })}
                       </p>
                     </div>
                   </div>

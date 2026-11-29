@@ -29,6 +29,7 @@ import {
   Bell,
 } from "lucide-react"
 import { PipelineBoard } from "@/components/sales/pipeline-board"
+import { formatLocalDate, formatLocalDateTime } from "@/lib/date-locale"
 
 interface Lead {
   id: string
@@ -155,7 +156,7 @@ export default function SalesDashboardPage() {
 
   const formatDate = (date: string | null) => {
     if (!date) return "-"
-    return new Date(date).toLocaleDateString()
+    return formatLocalDate(new Date(date))
   }
 
   const formatCurrency = (value: number | null) => {
@@ -534,7 +535,7 @@ export default function SalesDashboardPage() {
                         </div>
                         <p className="text-lg font-semibold text-purple-600">
                           <Calendar className="h-4 w-4 inline mr-1" />
-                          {demo.scheduledDate ? new Date(demo.scheduledDate).toLocaleString() : "-"}
+                          {demo.scheduledDate ? formatLocalDateTime(new Date(demo.scheduledDate)) : "-"}
                         </p>
                         <div className="mt-4">
                           <Link href="/sales/demos">
