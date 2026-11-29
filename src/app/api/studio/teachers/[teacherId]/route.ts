@@ -15,27 +15,32 @@ export async function GET(
 
     const { teacherId } = await params
 
-    const teacherReport = await loadTeacherEntityReport({
-      studioId: context.studioId,
-      teacherId,
-      startDate: context.startDate,
-      endDate: context.endDate,
-      includeScheduleClasses: true,
-    })
+    const [teacherReport, studio] = await Promise.all([
+      loadTeacherEntityReport({
+        studioId: context.studioId,
+        teacherId,
+        startDate: context.startDate,
+        endDate: context.endDate,
+        includeScheduleClasses: true,
+      }),
+      // The page shows revenue in the studio's own currency (it used to say "$" for everyone).
+      db.studio.findUnique({ where: { id: context.studioId }, select: { stripeCurrency: true } }),
+    ])
 
     if (!teacherReport) {
       return NextResponse.json({ error: "Teacher not found" }, { status: 404 })
     }
 
-    return NextResponse.json(
-      buildTeacherEntityResponse({
+    return NextResponse.json({
+      ...buildTeacherEntityResponse({
         teacher: teacherReport.teacher,
         upcomingClasses: teacherReport.upcomingClasses,
         scheduleClasses: teacherReport.scheduleClasses,
         stats: teacherReport.stats,
         extendedStats: teacherReport.extendedStats,
-      })
-    )
+      }),
+      currency: (studio?.stripeCurrency || "usd").toLowerCase(),
+    })
   } catch (error) {
     console.error("Error fetching teacher:", error)
     return NextResponse.json({ error: "Failed to fetch teacher" }, { status: 500 })

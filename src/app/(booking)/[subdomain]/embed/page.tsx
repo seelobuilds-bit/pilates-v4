@@ -3380,7 +3380,12 @@ export default function BookingPage() {
   const fullStudioBranding = studioData.bookingFeatures?.studioBranding === true
   const onPrimaryColor = fullStudioBranding ? resolveBrandPalette(primaryColor).onPrimary : "#ffffff"
   const brandTextColor = fullStudioBranding ? "var(--studio-ink)" : primaryColor
-  const showStudioPhotos = fullStudioBranding
+  // Studio photos show only with the full look on, and each kind only unless the studio chose
+  // "no photos" for it in Booking page settings (all shown by default).
+  const photoDisplay = studioData.bookingFlowConfig?.normal.photoDisplay
+  const showLocationPhotos = fullStudioBranding && photoDisplay?.locations !== false
+  const showClassPhotos = fullStudioBranding && photoDisplay?.classTypes !== false
+  const showEventPhotos = fullStudioBranding && photoDisplay?.events !== false
   const accentBadgeStyle = {
     backgroundColor: primaryColor,
     color: onPrimaryColor,
@@ -3557,7 +3562,7 @@ export default function BookingPage() {
       currencyForLocation={(locationId) => resolveDisplayCurrency(studioData, locationId)}
       accentTextStyle={accentTextStyle}
       onSelect={chooseLocationFirst}
-      showPhotos={showStudioPhotos}
+      showPhotos={showLocationPhotos}
     />
   ) : (
     <Card className="border-0 shadow-none bg-transparent">
@@ -3806,7 +3811,7 @@ export default function BookingPage() {
                 >
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div className="flex min-w-0 items-center gap-3">
-                    {showStudioPhotos && slot.classType.imageUrl ? (
+                    {(classEventSettingsFromConfig(slot.classType.bookingFlowConfig).isEvent ? showEventPhotos : showClassPhotos) && slot.classType.imageUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element -- studio photos live on their own hosts
                       <img src={slot.classType.imageUrl} alt="" className="h-16 w-16 shrink-0 rounded-xl object-cover" />
                     ) : null}
@@ -3941,7 +3946,8 @@ export default function BookingPage() {
               onPrevDates={() => setDateOffset(Math.max(0, dateOffset - 1))}
               onNextDates={() => setDateOffset(Math.min(maxDateOffset, dateOffset + 1))}
               onSelectSlot={selectSlotAndContinue}
-              showPhotos={showStudioPhotos}
+              showLocationPhotos={showLocationPhotos}
+              showClassPhotos={showClassPhotos}
             />
           )
         ) : null}
@@ -3954,7 +3960,7 @@ export default function BookingPage() {
               <EventCheckoutSummary
                 name={selectedSlot.classType.name}
                 description={publicClassTypeDescription(selectedSlot.classType)}
-                imageUrl={showStudioPhotos ? selectedSlot.classType.imageUrl : null}
+                imageUrl={showEventPhotos ? selectedSlot.classType.imageUrl : null}
                 startTime={selectedSlot.startTime}
                 endTime={selectedSlot.endTime}
                 timeZone={resolveSlotTimeZone(selectedSlot, studioTimeZone)}

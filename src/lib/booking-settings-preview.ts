@@ -117,3 +117,33 @@ export function previewNames(input: {
     teacherName: input.hideTeacherNames ? "Instructor" : input.teacherName || "Your teacher",
   }
 }
+
+// --- First screen: step by step, timetable, or both --------------------------------------------
+// Two saved settings sit behind one plain choice: which way of booking opens first
+// (defaultPublicView) and whether members get the two buttons to switch (publicViewToggleEnabled).
+
+export const FIRST_SCREEN_CHOICES = ["guided", "schedule", "both"] as const
+export type FirstScreenChoice = (typeof FIRST_SCREEN_CHOICES)[number]
+type FirstScreenSettings = { defaultPublicView: "guided" | "schedule"; publicViewToggleEnabled: boolean }
+
+/** What the studio offers today: one way of booking, or both with a switch. */
+export function firstScreenChoice(settings: Partial<FirstScreenSettings>): FirstScreenChoice {
+  if (settings.publicViewToggleEnabled !== false) return "both"
+  return settings.defaultPublicView === "schedule" ? "schedule" : "guided"
+}
+
+/**
+ * The settings to save for a choice. "Both" keeps whichever way opens first today, and
+ * `opensFirst` changes it; picking one way on its own takes the switch off the booking page.
+ */
+export function applyFirstScreenChoice<T extends FirstScreenSettings>(
+  settings: T,
+  choice: FirstScreenChoice,
+  opensFirst?: "guided" | "schedule"
+): T {
+  if (choice === "both") {
+    const first = opensFirst || (settings.defaultPublicView === "schedule" ? "schedule" : "guided")
+    return { ...settings, defaultPublicView: first, publicViewToggleEnabled: true }
+  }
+  return { ...settings, defaultPublicView: choice, publicViewToggleEnabled: false }
+}
