@@ -71,6 +71,10 @@ public struct NativeBookingCard: Equatable, Sendable, Identifiable {
     public let remainingSpots: Int?
     /// What the app says before cancelling this plan (plans only). Bookings use the shared booking wording.
     public let cancelConfirmationMessage: String?
+    /// Raw class times and waitlist state for the new member look. Older screens use the labels above.
+    public let startsAt: Date?
+    public let endsAt: Date?
+    public let isOnWaitlist: Bool
 
     public init(
         id: String,
@@ -91,7 +95,10 @@ public struct NativeBookingCard: Equatable, Sendable, Identifiable {
         actionKind: NativeBookingActionKind? = nil,
         availabilityLabel: String? = nil,
         remainingSpots: Int? = nil,
-        cancelConfirmationMessage: String? = nil
+        cancelConfirmationMessage: String? = nil,
+        startsAt: Date? = nil,
+        endsAt: Date? = nil,
+        isOnWaitlist: Bool = false
     ) {
         self.id = id
         self.sessionId = sessionId
@@ -112,6 +119,9 @@ public struct NativeBookingCard: Equatable, Sendable, Identifiable {
         self.availabilityLabel = availabilityLabel
         self.remainingSpots = remainingSpots
         self.cancelConfirmationMessage = cancelConfirmationMessage
+        self.startsAt = startsAt
+        self.endsAt = endsAt
+        self.isOnWaitlist = isOnWaitlist
     }
 }
 

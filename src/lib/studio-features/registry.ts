@@ -1,4 +1,5 @@
 import { accountsFeatures } from "./areas/accounts"
+import { appsFeatures } from "./areas/apps"
 import { bookingFeatures } from "./areas/booking"
 import { instagramFeatures } from "./areas/instagram"
 import { marketingFeatures } from "./areas/marketing"
@@ -21,6 +22,7 @@ export const STUDIO_FEATURE_AREAS: readonly { id: StudioFeatureArea; label: stri
   { id: "instagram", label: "Instagram", description: "Stories CURRENT posts on the studio's own Instagram account." },
   { id: "vault", label: "The Vault", description: "Videos the studio uploads for members to watch." },
   { id: "accounts", label: "Accounts", description: "Accounting in the Commerce menu and the monthly pack for the studio's accountant." },
+  { id: "apps", label: "Phone apps", description: "What members see in the studio's iPhone and Android apps." },
 ]
 
 export const STUDIO_FEATURES = [
@@ -34,6 +36,7 @@ export const STUDIO_FEATURES = [
   ...instagramFeatures,
   ...vaultFeatures,
   ...accountsFeatures,
+  ...appsFeatures,
 ] as const satisfies readonly StudioFeatureDefinition[]
 
 type RegisteredFeature = (typeof STUDIO_FEATURES)[number]

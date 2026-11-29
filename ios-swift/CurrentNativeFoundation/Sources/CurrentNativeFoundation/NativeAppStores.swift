@@ -11,6 +11,8 @@ public final class StudioAppConfigStore: ObservableObject {
     @Published public private(set) var authenticatedBootstrap: AuthenticatedStudioBootstrap?
     @Published public private(set) var isLoading = false
     @Published public private(set) var errorMessage: String?
+    /// The new member look (per-studio switch, sent to members only). Off until the server says otherwise.
+    @Published public private(set) var memberApp: NativeMemberAppSettings = .off
 
     private let client: NativeBootstrapClientProtocol
     private let fallbackTheme: StudioTheme
@@ -96,10 +98,19 @@ public final class StudioAppConfigStore: ObservableObject {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
         isLoading = false
+        // Members only: owners and instructors never get the member look, so they skip the extra read.
+        if authenticatedBootstrap == nil || authenticatedBootstrap?.role == .client {
+            if let settings = try? await client.fetchMemberAppSettings(baseURL: baseURL, bearerToken: token) {
+                memberApp = settings
+            }
+        } else {
+            memberApp = .off
+        }
     }
 
     public func resetSession() {
         authenticatedBootstrap = nil
+        memberApp = .off
     }
 
     public func clearPublicConfig() {
@@ -305,6 +316,7 @@ public struct NativeAppHostView: View {
                         )
                     },
                     features: configStore.features,
+                    memberApp: configStore.memberApp,
                     sessionUser: sessionStore.user,
                     appMetadata: configStore.authenticatedBootstrap?.brandingFoundation.app ?? configStore.publicBootstrap?.brandingFoundation.app,
                     appLinks: configStore.authenticatedBootstrap?.links ?? configStore.publicBootstrap?.links,

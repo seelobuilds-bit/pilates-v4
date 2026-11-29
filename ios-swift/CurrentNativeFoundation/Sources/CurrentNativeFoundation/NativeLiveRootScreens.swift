@@ -25,7 +25,7 @@ private extension View {
 }
 
 #if os(iOS)
-private struct NativeSecureCheckoutSheet: Identifiable {
+struct NativeSecureCheckoutSheet: Identifiable {
     let id: String
     let url: URL
 }
@@ -143,7 +143,7 @@ private struct NativeSecureCheckoutView: UIViewControllerRepresentable {
     }
 }
 
-private struct NativeSecureCheckoutContainer: View {
+struct NativeSecureCheckoutContainer: View {
     let presentation: NativeSecureCheckoutSheet
     let theme: StudioTheme
     let onClose: () -> Void
@@ -2278,7 +2278,7 @@ struct ClientPlansLiveScreen: View {
 }
 
 /// Asks before a member cancels a booking or a plan. Wording matches the Android app (NativeCancellationCopy).
-private struct NativeCancelConfirmationModifier: ViewModifier {
+struct NativeCancelConfirmationModifier: ViewModifier {
     @Binding var booking: NativeBookingCard?
     @Binding var plan: NativeBookingCard?
     let onCancelBooking: (NativeBookingCard) -> Void

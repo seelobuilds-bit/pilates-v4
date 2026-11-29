@@ -72,6 +72,7 @@ public struct SwiftUIAppShell: View {
     private let theme: StudioTheme
     private let typography: StudioTypography
     private let features: FeatureAvailability
+    private let memberApp: NativeMemberAppSettings
     private let context: NativeAuthenticatedContext?
     private let sessionUser: MobileSessionUser?
     private let appMetadata: BrandingFoundation.AppMetadata?
@@ -108,6 +109,7 @@ public struct SwiftUIAppShell: View {
             teacherInboxEnabled: true,
             teacherReportsEnabled: true
         ),
+        memberApp: NativeMemberAppSettings = .off,
         sessionUser: MobileSessionUser? = nil,
         appMetadata: BrandingFoundation.AppMetadata? = nil,
         appLinks: AppLinks? = nil,
@@ -120,6 +122,7 @@ public struct SwiftUIAppShell: View {
         self.typography = typography
         self.context = context
         self.features = features
+        self.memberApp = memberApp
         self.sessionUser = sessionUser
         self.appMetadata = appMetadata
         self.appLinks = appLinks
@@ -133,6 +136,38 @@ public struct SwiftUIAppShell: View {
     }
 
     public var body: some View {
+        // The new member look: only for members, only when the studio's switch is on.
+        if role == .client, memberApp.newLook, let context, let bookings = clientStores.bookings, let plans = clientStores.plans {
+            VStack(spacing: 0) {
+                if let viewSwitch, viewSwitch.isViewingAs {
+                    NativeViewingAsBanner(state: viewSwitch, theme: theme, typography: typography)
+                }
+                MemberAppShell(
+                    context: context,
+                    theme: theme,
+                    typography: typography,
+                    features: features,
+                    settings: memberApp,
+                    sessionUser: sessionUser,
+                    appMetadata: appMetadata,
+                    appLinks: appLinks,
+                    viewSwitch: viewSwitch,
+                    bookings: bookings,
+                    plans: plans,
+                    vault: clientStores.vault,
+                    inbox: clientStores.inbox,
+                    onSignOut: onSignOut
+                )
+            }
+            .background(Color(studioHex: theme.canvasColorHex).ignoresSafeArea())
+            .onAppear { clientStores.prefetch() }
+        } else {
+            classicBody
+        }
+    }
+
+    @ViewBuilder
+    private var classicBody: some View {
         let workspace = RoleWorkspaceFactory.make(role: role, features: features)
         let metadata = RoleTabMetadataFactory.metadata(for: workspace)
 

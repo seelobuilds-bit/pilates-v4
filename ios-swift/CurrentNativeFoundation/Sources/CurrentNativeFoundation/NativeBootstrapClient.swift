@@ -83,6 +83,12 @@ public protocol NativeBootstrapClientProtocol: Sendable {
     func register(baseURL: URL, request: NativeRegistrationRequest, studioSubdomain: String) async throws -> NativeLoginResponse
     func requestPasswordReset(baseURL: URL, email: String, studioSubdomain: String) async throws
     func fetchCurrentSession(baseURL: URL, bearerToken: String) async throws -> MobileSessionUser
+    func fetchMemberAppSettings(baseURL: URL, bearerToken: String) async throws -> NativeMemberAppSettings
+}
+
+public extension NativeBootstrapClientProtocol {
+    /// Test doubles and older clients: the new member look stays off.
+    func fetchMemberAppSettings(baseURL: URL, bearerToken: String) async throws -> NativeMemberAppSettings { .off }
 }
 
 public struct NativeBootstrapClient: NativeBootstrapClientProtocol, Sendable {
@@ -114,6 +120,17 @@ public struct NativeBootstrapClient: NativeBootstrapClientProtocol, Sendable {
         let (data, response) = try await session.data(for: request)
         try validate(response: response, data: data)
         return try decoder.decode(AuthenticatedStudioBootstrap.self, from: data)
+    }
+
+    public func fetchMemberAppSettings(baseURL: URL, bearerToken: String) async throws -> NativeMemberAppSettings {
+        let requestURL = baseURL.appending(path: "/api/mobile/bootstrap")
+        var request = URLRequest(url: requestURL)
+        request.httpMethod = "GET"
+        request.setValue("Bearer \(bearerToken)", forHTTPHeaderField: "Authorization")
+
+        let (data, response) = try await session.data(for: request)
+        try validate(response: response, data: data)
+        return try decoder.decode(NativeMemberAppEnvelope.self, from: data).memberApp ?? .off
     }
 
     public func login(baseURL: URL, email: String, password: String, studioSubdomain: String) async throws -> NativeLoginResponse {
