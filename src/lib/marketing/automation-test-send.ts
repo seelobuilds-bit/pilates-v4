@@ -83,6 +83,13 @@ export function buildAutomationTestVars(input: {
     packExpiryDate: dateLabel(new Date(now.getTime() + 21 * DAY_IN_MS), timeZone),
     // Never a real member's link, and none is made for the person testing.
     referralLink: buildAutomationTestLinkUrl(input.baseUrl, "referral"),
+    // "Fill quiet classes": a made-up regular's usual Thursday class, which has room.
+    classWeekday: "Thursday",
+    classDay: "Thursday",
+    spotsLeft: "3 spots",
+    timesBooked: "5",
+    // The studio's own booking page: a test never links to a real member's class booking.
+    classBookingLink: input.bookingLink,
   }
 
   // A real send creates a signing link only when a form is linked; so does the test.

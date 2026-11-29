@@ -78,6 +78,10 @@ Apply to staging, then production, BEFORE merging the auto stories release. Addi
 Apply to staging, then production, BEFORE merging the vault video folders release. Additive and safe to run twice.
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_vault_video_watch_percent.sql` - one `VaultProgress.watchedPercent` column (integer, default 0) and an index on `VaultProgress.lessonId`. Every vault progress read selects the column (member folders, ticks, the owner's Watching tab, the "Videos watched" group rules), so apply it before the code deploys.
 
+## Pending: Fill quiet classes automation (29 November 2026)
+Apply to staging, then production, BEFORE merging the balance push release. Additive and safe to run twice. Run with `psql -f` (ADD VALUE and CREATE INDEX CONCURRENTLY can't run inside a transaction).
+- `/Users/charlie/Development/pilates-v4/prisma/sql/add_fill_quiet_classes_automation.sql` - new `AutomationTrigger` value `FILL_QUIET_CLASSES`, one nullable `Automation.fillClassSettings` JSONB column and the `AutomationJob_classSessionId_trigger_idx` index. Every automation query reads the column, so apply it before the code deploys. Nothing sends until CURRENT turns on `marketing.fillQuietClasses` for a studio and the studio switches its automation on.
+
 ## Applied to production
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_wave2_client_notes_and_cancellation_window.sql`
 - `/Users/charlie/Development/pilates-v4/prisma/sql/add_wave3_booking_flow_config.sql`

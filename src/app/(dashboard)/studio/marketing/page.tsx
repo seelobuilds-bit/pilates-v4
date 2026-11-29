@@ -17,6 +17,7 @@ import { describeSwitchOnAudience } from "@/lib/marketing/automation-status"
 import { AutomationStatusChip, AutomationSwitchOnDialog } from "@/components/studio/automation-status-controls"
 import { OffersHub } from "@/components/studio/offers/offers-hub"
 import { AppAnnouncements } from "@/components/studio/app-announcements"
+import { useFillQuietClassesAvailable } from "@/components/studio/fill-quiet-classes-settings"
 import {
   Mail,
   MessageSquare,
@@ -49,6 +50,8 @@ interface Automation {
   status: "DRAFT" | "ACTIVE" | "PAUSED" | "ARCHIVED"
   triggerDays?: number | null
   reminderHours?: number | null
+  creditsThreshold?: number | null
+  fillClassSettings?: unknown
   totalSent: number
   totalOpened: number
   totalClicked?: number
@@ -251,10 +254,22 @@ const defaultAutomationTemplates = [
     description: "Offer a membership to people who came through a friend or affiliate link, until they buy one",
     emailEnabled: true,
     smsEnabled: false
+  },
+  {
+    icon: Users,
+    iconBg: "bg-violet-50",
+    title: "Fill Quiet Classes",
+    trigger: "FILL_QUIET_CLASSES",
+    href: "/studio/marketing/automations/new?recipe=fill-quiet-classes",
+    description: "When a class is running low, email the people who usually come to it, with a button to book it",
+    emailEnabled: true,
+    smsEnabled: false
   }
 ]
 
 export default function MarketingPage() {
+  // "Fill quiet classes" is only suggested once CURRENT has switched it on for the studio.
+  const fillQuietClassesAvailable = useFillQuietClassesAvailable()
   const [automations, setAutomations] = useState<Automation[]>([])
   const [campaigns, setCampaigns] = useState<Campaign[]>([])
   const [segments, setSegments] = useState<SegmentSummary[]>([])
@@ -515,6 +530,7 @@ export default function MarketingPage() {
       case "BOOKING_CANCELLED": return "Booking Cancelled"
       case "MEMBERSHIP_EXPIRING": return "Membership Expiring"
       case "CREDITS_LOW": return "Class Pack Running Low"
+      case "FILL_QUIET_CLASSES": return "Fill Quiet Classes"
       default: return trigger
     }
   }
@@ -653,6 +669,8 @@ export default function MarketingPage() {
                     trigger: pendingSwitchOn.trigger,
                     triggerDays: pendingSwitchOn.triggerDays,
                     reminderHours: pendingSwitchOn.reminderHours,
+                    creditsThreshold: pendingSwitchOn.creditsThreshold,
+                    fillClassSettings: pendingSwitchOn.fillClassSettings,
                     hasSegments: Boolean(pendingSwitchOn.segments?.length || pendingSwitchOn.segment),
                   })
                 : ""
@@ -727,7 +745,9 @@ export default function MarketingPage() {
                               )}
                             </p>
                             <p className={`mt-1 text-xs ${automation.stopOnBooking || automation.stopOnReply ? "text-emerald-600" : "text-gray-500"}`}>
-                              Stop behavior: {getStopBehaviorLabel(automation.stopOnBooking, automation.stopOnReply)}
+                              {automation.trigger === "FILL_QUIET_CLASSES"
+                                ? "Never sent to someone already booked, or once the class is full"
+                                : <>Stop behavior: {getStopBehaviorLabel(automation.stopOnBooking, automation.stopOnReply)}</>}
                             </p>
                           </div>
                         </div>
@@ -765,7 +785,9 @@ export default function MarketingPage() {
                 <div className="mt-6 pt-6 border-t border-gray-100">
                   <p className="text-sm font-medium text-gray-500 mb-3">Suggested Automations:</p>
                   <div className="space-y-3">
-                    {defaultAutomationTemplates.map((template, idx) => {
+                    {defaultAutomationTemplates
+                      .filter((template) => template.trigger !== "FILL_QUIET_CLASSES" || fillQuietClassesAvailable === true)
+                      .map((template, idx) => {
                       const Icon = template.icon
                       return (
                         <Link

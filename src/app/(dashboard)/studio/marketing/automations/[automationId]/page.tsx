@@ -49,6 +49,12 @@ import {
   getAutomationUrlVariableTokens,
   getAutomationVariableTokens,
 } from "@/lib/marketing/automation-variables"
+import {
+  FILL_QUIET_CLASSES_DEFAULTS,
+  normalizeFillQuietClassesSettings,
+  type FillQuietClassesSettings,
+} from "@/lib/marketing/fill-quiet-classes"
+import { FillQuietClassesSettingsPanel, useFillQuietClassesAvailable } from "@/components/studio/fill-quiet-classes-settings"
 
 type StepForm = {
   id: string
@@ -120,11 +126,13 @@ type AutomationResponse = {
     | "SIGNUP_NO_BOOKING"
     | "SEGMENT_JOINED"
     | "CREDITS_LOW"
+    | "FILL_QUIET_CLASSES"
   status: "DRAFT" | "ACTIVE" | "PAUSED" | "ARCHIVED"
   triggerDays: number | null
   reminderHours: number | null
   reviewRequestFrequency?: number | null
   creditsThreshold?: number | null
+  fillClassSettings?: unknown
   locationId: string | null
   segmentId?: string | null
   segment?: {
@@ -181,6 +189,7 @@ const TRIGGERS = [
   { value: "BIRTHDAY", label: "Birthday" },
   { value: "MEMBERSHIP_EXPIRING", label: "Membership Expiring" },
   { value: "CREDITS_LOW", label: "Class Pack Running Low" },
+  { value: "FILL_QUIET_CLASSES", label: "Fill Quiet Classes" },
 ] as const
 
 function getDefaultStep(index = 0): StepForm {
@@ -211,6 +220,9 @@ export default function AutomationConfigPage() {
   const [reminderHours, setReminderHours] = useState(24)
   const [reviewRequestFrequency, setReviewRequestFrequency] = useState(5)
   const [creditsThreshold, setCreditsThreshold] = useState(1)
+  const [fillClassSettings, setFillClassSettings] = useState<FillQuietClassesSettings>(FILL_QUIET_CLASSES_DEFAULTS)
+  const fillAvailable = useFillQuietClassesAvailable()
+  const isFillTrigger = trigger === "FILL_QUIET_CLASSES"
   const offerLinks = useSpecialOfferLinks()
   const personalReferralLink = usePersonalReferralLinkAvailable()
   const [stopOnBooking, setStopOnBooking] = useState(true)
@@ -311,6 +323,7 @@ export default function AutomationConfigPage() {
         setReminderHours(automation.reminderHours ?? 24)
         setReviewRequestFrequency((automation as AutomationResponse & { reviewRequestFrequency?: number | null }).reviewRequestFrequency ?? 5)
         setCreditsThreshold(automation.creditsThreshold ?? 1)
+        setFillClassSettings(normalizeFillQuietClassesSettings(automation.fillClassSettings))
         setStopOnBooking(Boolean(automation.stopOnBooking))
         setStopOnReply(Boolean(automation.stopOnReply))
         setRepeatOnRejoin(Boolean((automation as AutomationResponse & { repeatOnRejoin?: boolean }).repeatOnRejoin))
@@ -433,10 +446,16 @@ export default function AutomationConfigPage() {
   )
   const hasUnsupportedVariables = [...unsupportedVariablesByStep.values()].some((keys) => keys.length > 0)
   const needsSegment = trigger === "SEGMENT_JOINED" && segmentIds.length === 0
+  const fillNeedsOneEmail = isFillTrigger && (steps.length !== 1 || steps[0]?.channel !== "EMAIL")
+  // "Fill quiet classes" is only offered once CURRENT has switched it on (or when this automation already is one).
+  const triggerOptions = TRIGGERS.filter(
+    (option) => option.value !== "FILL_QUIET_CLASSES" || fillAvailable === true || isFillTrigger
+  )
 
   const canSave =
     name.trim().length > 0 &&
     steps.length > 0 &&
+    !fillNeedsOneEmail &&
     !hasUnsupportedVariables &&
     !needsSegment &&
     steps.every((step) => {
@@ -474,6 +493,7 @@ export default function AutomationConfigPage() {
     reminderHours: trigger === "CLASS_REMINDER" ? reminderHours : undefined,
     reviewRequestFrequency: trigger === "REVIEW_REQUEST" ? reviewRequestFrequency : undefined,
     creditsThreshold: trigger === "CREDITS_LOW" ? creditsThreshold : undefined,
+    fillClassSettings: isFillTrigger ? fillClassSettings : undefined,
     locationId: locationId === "all" ? null : locationId,
       segmentIds,
       formTemplateId: formTemplateId === "none" ? null : formTemplateId,
@@ -544,7 +564,8 @@ export default function AutomationConfigPage() {
         body: JSON.stringify({ action: "activate" }),
       })
       if (!res.ok) {
-        setError("Your changes were saved, but the automation could not be switched on. Try again.")
+        const data = await res.json().catch(() => null)
+        setError(data?.error || "Your changes were saved, but the automation could not be switched on. Try again.")
         return
       }
       setStatus("ACTIVE")
@@ -640,6 +661,7 @@ export default function AutomationConfigPage() {
             triggerDays: triggerDaysValue,
             reminderHours,
             creditsThreshold,
+            fillClassSettings,
             hasSegments: segmentIds.length > 0,
           })}
           busy={switching}
@@ -680,7 +702,7 @@ export default function AutomationConfigPage() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {TRIGGERS.map((option) => (
+                    {triggerOptions.map((option) => (
                       <SelectItem key={option.value} value={option.value}>
                         {option.label}
                       </SelectItem>
@@ -840,6 +862,15 @@ export default function AutomationConfigPage() {
               </div>
             )}
 
+            {isFillTrigger && (
+              <FillQuietClassesSettingsPanel
+                value={fillClassSettings}
+                onChange={setFillClassSettings}
+                locationId={locationId === "all" ? null : locationId}
+                segmentIds={segmentIds}
+              />
+            )}
+
             {trigger === "REVIEW_REQUEST" && (
               <div className="space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-4">
                 <div>
@@ -898,6 +929,7 @@ export default function AutomationConfigPage() {
               </p>
             </div>
 
+            {!isFillTrigger && (
             <div className="space-y-3 rounded-lg border border-emerald-200 bg-emerald-50 p-4">
               <div className="flex items-center justify-between gap-3">
                 <div>
@@ -930,17 +962,20 @@ export default function AutomationConfigPage() {
                 <Switch checked={stopOnReply} onCheckedChange={setStopOnReply} />
               </div>
             </div>
+            )}
           </CardContent>
         </Card>
 
         <Card className="border-0 shadow-sm">
           <CardContent className="space-y-5 p-6">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <h2 className="text-lg font-semibold text-gray-900">Sequence Steps</h2>
-              <Button type="button" variant="outline" onClick={addStep} className="w-full sm:w-auto">
-                <Plus className="mr-2 h-4 w-4" />
-                Add Step
-              </Button>
+              <h2 className="text-lg font-semibold text-gray-900">{isFillTrigger ? "Email" : "Sequence Steps"}</h2>
+              {isFillTrigger ? null : (
+                <Button type="button" variant="outline" onClick={addStep} className="w-full sm:w-auto">
+                  <Plus className="mr-2 h-4 w-4" />
+                  Add Step
+                </Button>
+              )}
             </div>
 
             <div className="space-y-4">
@@ -960,6 +995,13 @@ export default function AutomationConfigPage() {
                     </Button>
                   </div>
 
+                  {isFillTrigger ? (
+                    <p className="text-xs text-gray-500">
+                      Sends as soon as a class running low is found, between 9am and 9pm. The button opens that
+                      class&apos;s booking straight away.
+                    </p>
+                  ) : (
+                  <>
                   <div className="grid gap-4 md:grid-cols-5">
                     <div className="space-y-2 md:col-span-2">
                       <Label>Channel</Label>
@@ -1023,6 +1065,8 @@ export default function AutomationConfigPage() {
                   <p className="mt-2 text-xs text-gray-500">
                     Choose a delay greater than 0. This step sends {formatDelayLabel(step.delayValue, step.delayUnit)} after trigger.
                   </p>
+                  </>
+                  )}
 
                   <div className="mt-4">
                     <MarketingMessageComposer
