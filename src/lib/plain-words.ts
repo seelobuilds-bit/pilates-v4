@@ -633,11 +633,12 @@ const ERROR_CODE_WORDS: Record<string, string> = {
 }
 
 const TECHNICAL_ERROR_PATTERNS: Array<[RegExp, string]> = [
+  [/abort|signal is aborted|the operation was aborted/i, "This took too long to load. Please try again."],
   [/failed to fetch|networkerror|network request failed|load failed/i, ERROR_CODE_WORDS.NETWORK_ERROR],
   [/^unauthori[sz]ed$|not authenticated|jwt|token (expired|invalid)/i, ERROR_CODE_WORDS.UNAUTHORIZED],
   [/^forbidden$/i, ERROR_CODE_WORDS.FORBIDDEN],
   [/^not found$/i, ERROR_CODE_WORDS.NOT_FOUND],
-  [/internal server error|^server error$|unexpected token|is not valid json|prisma|p20\d\d|econn|etimedout|timed? ?out/i, ERROR_CODE_WORDS.INTERNAL_SERVER_ERROR],
+  [/internal server error|^server error$|unexpected token|is not valid json|prisma|p20\d\d|econn|etimedout|timed? ?out|^failed to load [a-z ]+ \(\d{3}\)$/i, ERROR_CODE_WORDS.INTERNAL_SERVER_ERROR],
   [/too many requests|rate limit/i, ERROR_CODE_WORDS.RATE_LIMITED],
 ]
 
@@ -750,6 +751,14 @@ export function shortLinkLabel(url: string, maxLength = 40) {
   } catch {
     return url.length > maxLength ? `${url.slice(0, maxLength - 1)}…` : url
   }
+}
+
+/** "13 Nov 2026". Without a time zone it uses the viewer's own (fine for a day on a profile). */
+export function formatShortDate(value: Date | string | null | undefined, timeZone?: string) {
+  if (!value) return ""
+  const date = typeof value === "string" ? new Date(value) : value
+  if (Number.isNaN(date.getTime())) return ""
+  return new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "short", year: "numeric" }).format(date)
 }
 
 /** "6:30pm" in the studio's time zone. Same style as the text messages. */

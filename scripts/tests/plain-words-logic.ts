@@ -220,6 +220,8 @@ assert.equal(friendlyErrorMessage("HTTP 500", "Couldn't save."), "Couldn't save.
 assert.equal(friendlyErrorMessage("This class is full. Join the waiting list instead."), "This class is full. Join the waiting list instead.")
 assert.equal(friendlyErrorMessage(null), "Something went wrong. Please try again.")
 assert.equal(friendlyErrorMessage({ message: "Please choose a date." }), "Please choose a date.")
+assert.equal(friendlyErrorMessage(new Error("signal is aborted without reason")), "This took too long to load. Please try again.")
+assert.equal(friendlyErrorMessage(new Error("Failed to load reports (504)")), "Something went wrong on our side. Please try again in a moment.")
 assert.equal(isTechnicalErrorText("CLASS_FULL"), true)
 assert.equal(isTechnicalErrorText("That class is full."), false)
 
@@ -230,6 +232,11 @@ assert.equal(formatFriendlyDateTime("2026-07-02T08:05:00Z", "Europe/Dublin"), "T
 assert.equal(formatFriendlyDateTime(null, "Europe/Dublin"), "")
 assert.equal(formatFriendlyDateTime("not a date", "Europe/Dublin"), "")
 assert.equal(formatFriendlyDate(evening, "Europe/London"), "Wednesday 2 December")
+{
+  const { formatShortDate } = require("../../src/lib/plain-words") as typeof import("../../src/lib/plain-words")
+  assert.equal(formatShortDate("2026-11-13T10:00:00Z", "Europe/Dublin"), "13 Nov 2026")
+  assert.equal(formatShortDate(null), "")
+}
 
 // --- links -----------------------------------------------------------------
 assert.equal(

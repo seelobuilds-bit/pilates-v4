@@ -72,7 +72,7 @@ import {
 } from "@/lib/booking-plan-status-display"
 import { buildShades, resolveStudioPrimaryColor } from "@/lib/brand-color"
 import { resolveMembershipPauseStatus } from "@/lib/membership-pause-state"
-import { describeBillingProblem, describeInterval, describePaymentProvider, describeStatus, formatFriendlyDateTime, friendlyErrorMessage, humanizeCode } from "@/lib/plain-words"
+import { describeBillingProblem, describeInterval, describePaymentProvider, describeStatus, formatFriendlyDateTime, formatShortDate, friendlyErrorMessage, humanizeCode } from "@/lib/plain-words"
 
 interface Client {
   id: string
@@ -1471,7 +1471,7 @@ export default function ClientDetailPage({
               <h1 className="text-xl sm:text-2xl font-bold text-gray-900">
                 {client.firstName} {client.lastName}
               </h1>
-              <p className="text-gray-500">Client since {new Date(client.createdAt).toLocaleDateString()}</p>
+              <p className="text-gray-500">Client since {formatShortDate(client.createdAt)}</p>
             </div>
           </div>
           <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto lg:justify-end">
@@ -2680,7 +2680,7 @@ export default function ClientDetailPage({
                       <p className="text-sm font-medium text-gray-900">Marketing consent</p>
                       <p className="text-xs text-gray-500">
                         {client.marketingConsentUpdatedAt
-                          ? `Updated ${new Date(client.marketingConsentUpdatedAt).toLocaleDateString()}`
+                          ? `Updated ${formatShortDate(client.marketingConsentUpdatedAt)}`
                           : "No consent recorded"}
                       </p>
                     </div>
@@ -2705,7 +2705,7 @@ export default function ClientDetailPage({
                     <Calendar className="h-5 w-5 text-gray-400" />
                     <div>
                       <p className="text-sm text-gray-500">Member Since</p>
-                      <p className="font-medium text-gray-900">{new Date(client.createdAt).toLocaleDateString()}</p>
+                      <p className="font-medium text-gray-900">{formatShortDate(client.createdAt)}</p>
                     </div>
                   </div>
                 </div>
