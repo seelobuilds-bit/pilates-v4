@@ -1,0 +1,119 @@
+import assert from "node:assert/strict"
+import { existsSync, readFileSync } from "node:fs"
+import {
+  navLinkPath,
+  studioLinkGroups,
+  studioMenuFooterLinks,
+  studioMenuGroups,
+} from "../../src/components/layout/nav-config"
+import { getStudioFeatureDefinition } from "../../src/lib/studio-features/registry"
+import { defaultStudioFeatureValues } from "../../src/lib/studio-features/values"
+
+// The new owner menu and home page (balance push, 29 Nov 2026) sit behind one switch, off by
+// default. With it off nothing changes for any studio; with it on no page is lost from the menu.
+
+// --- The switch ---------------------------------------------------------------------------------
+const feature = getStudioFeatureDefinition("dashboard.simpleMenu")
+assert.ok(feature, "the switch is registered")
+assert.equal(feature.type, "boolean")
+assert.equal(feature.default, false, "off unless CURRENT switches it on for a studio")
+assert.equal(defaultStudioFeatureValues()["dashboard.simpleMenu"], false)
+
+// --- Today's menu is untouched ------------------------------------------------------------------
+assert.deepEqual(
+  studioLinkGroups.map((group) => [group.title, group.links.map((link) => `${link.label}|${link.href}`)]),
+  [
+    ["Overview", ["Dashboard|/studio", "Inbox|/studio/inbox", "Reports|/studio/reports", "Task Tracker|/studio/task-tracker"]],
+    ["Operations", ["Schedule|/studio/schedule", "Classes|/studio/classes", "Class Flows|/studio/class-flows", "Locations|/studio/locations"]],
+    ["People", ["Clients|/studio/clients", "Teachers|/studio/teachers", "Community|/studio/community"]],
+    [
+      "Commerce",
+      [
+        "Payments|/studio/payments",
+        "Accounting|/studio/accounting",
+        "Invoices|/studio/invoices",
+        "Employees|/studio/employees",
+        "Time Off|/studio/employees/time-off",
+        "Store|/studio/store",
+      ],
+    ],
+    ["Growth", ["Marketing|/studio/marketing", "Leaderboards|/studio/leaderboards"]],
+    ["Content", ["The Vault|/studio/vault"]],
+    ["Settings", ["Settings|/studio/settings"]],
+  ],
+  "the menu studios have today keeps its groups, labels, order and addresses"
+)
+assert.ok(studioLinkGroups.every((group) => !group.hint && !group.collapsedByDefault), "and no new-menu extras")
+
+// --- The new menu loses nothing -----------------------------------------------------------------
+const classicHrefs = studioLinkGroups.flatMap((group) => group.links.map((link) => link.href))
+const newLinks = [...studioMenuGroups.flatMap((group) => group.links), ...studioMenuFooterLinks]
+const newHrefs = newLinks.map((link) => link.href)
+assert.equal(new Set(newHrefs).size, newHrefs.length, "no page appears twice in the new menu")
+for (const href of classicHrefs) assert.ok(newHrefs.includes(href), `${href} is still in the new menu`)
+assert.deepEqual(
+  newHrefs.filter((href) => !classicHrefs.includes(href)).sort(),
+  ["/studio/booking-flow", "/studio/marketing?tab=offers"],
+  "the only additions are Memberships & packs and Offers & codes"
+)
+assert.deepEqual(
+  studioMenuGroups.map((group) => group.title),
+  ["Today", "Classes & events", "Memberships & offers", "Clients", "Marketing", "Money", "Team"],
+  "grouped around a studio's day"
+)
+assert.deepEqual(studioMenuFooterLinks.map((link) => link.href), ["/studio/task-tracker", "/studio/settings"], "Settings never folds away")
+assert.equal(new Set(newLinks.map((link) => link.label)).size, newLinks.length, "every label is different")
+
+// Links only: every address is a page that exists today.
+assert.equal(navLinkPath("/studio/marketing?tab=offers"), "/studio/marketing")
+assert.equal(navLinkPath("/studio/classes"), "/studio/classes")
+for (const href of newHrefs) {
+  const path = navLinkPath(href).replace(/^\/studio\/?/, "")
+  const file = `src/app/(dashboard)/studio/${path ? `${path}/` : ""}page.tsx`
+  assert.ok(existsSync(file), `${href} opens an existing page (${file})`)
+}
+// Classes and ways of paying are told apart in the menu itself.
+const classesGroup = studioMenuGroups.find((group) => group.title === "Classes & events")
+const payGroup = studioMenuGroups.find((group) => group.title === "Memberships & offers")
+assert.ok(classesGroup?.hint && payGroup?.hint, "both groups say in plain words what they are")
+assert.ok(!payGroup?.links.some((link) => link.href === "/studio/classes"))
+assert.ok(!classesGroup?.links.some((link) => link.href === "/studio/booking-flow"))
+
+// --- Who gets it --------------------------------------------------------------------------------
+const shell = readFileSync("src/lib/studio-shell-context.ts", "utf8")
+assert.match(
+  shell,
+  /role === "OWNER" && !isDemoSession\s*\? isStudioFeatureOn\(studioId, "dashboard\.simpleMenu"\)\.catch\(\(\) => false\)/,
+  "owners only, never the demo, and off if the switch cannot be read"
+)
+assert.match(shell, /simpleMenuEnabled: false,/, "off by default")
+
+const sidebar = readFileSync("src/components/layout/sidebar.tsx", "utf8")
+assert.match(sidebar, /const useNewMenu = role === "OWNER" && moduleAccess\.simpleMenuEnabled === true/, "the sidebar needs an explicit yes")
+assert.match(sidebar, /filterStudioLinkGroupsByModules\(useNewMenu \? studioMenuGroups : studioLinkGroups, moduleAccess\)/, "otherwise today's groups")
+assert.match(sidebar, /simpleMenuEnabled: data\?\.simpleMenuEnabled === true/, "off unless the server says on")
+assert.match(sidebar, /\{isStudioOwner && !useNewMenu && !isCompact && \(/, "Full / Working View stays for studios on today's menu")
+assert.match(sidebar, /if \(link\.href\.startsWith\("\/studio\/marketing\?"\)\) return moduleAccess\.marketingEnabled/, "Offers & codes hides with Marketing")
+// Icons in one colour: grey, and the studio's colour for the page you are on.
+assert.match(sidebar, /<Icon className=\{cn\("h-5 w-5 shrink-0", isActive \? "text-violet-600" : "text-gray-400"\)\} \/>/)
+
+const demo = readFileSync("src/app/demo/layout-client.tsx", "utf8")
+assert.doesNotMatch(demo, /studioMenuGroups/, "the public demo keeps today's menu")
+
+const home = readFileSync("src/app/(dashboard)/studio/page.tsx", "utf8")
+assert.match(home, /isStudioFeatureOn\(studioId, "dashboard\.simpleMenu"\)\.catch\(\(\) => false\)/)
+assert.match(home, /if \(simpleHome\) \{\s*return <DashboardHome data=\{dashboardData\} linkPrefix="\/studio" \/>/, "the new home only with the switch on")
+assert.match(home, /return <DashboardView data=\{dashboardData\} linkPrefix="\/studio" \/>/, "today's home otherwise")
+
+// --- One colour ---------------------------------------------------------------------------------
+// On the new home page colour is for meaning only (red for a cancelled booking); section icons are
+// all the studio's own colour, which the dashboard's brand styles swap in for the violet classes.
+const newHome = readFileSync("src/components/studio/DashboardHome.tsx", "utf8")
+assert.doesNotMatch(newHome, /\b(?:bg|text|border|from|to)-(?:emerald|green|blue|sky|teal|amber|yellow|orange|purple|pink|indigo)-\d/, "no rainbow icons")
+const iconTile = readFileSync("src/components/ui/icon-tile.tsx", "utf8")
+assert.match(iconTile, /bg-violet-50 text-violet-600/, "one tile colour, set in one place")
+// The two looks keep their own saved layouts, so switching a studio over (or back) loses nothing.
+assert.match(newHome, /storageKeyPrefix: "studio-home-layout-v1"/)
+assert.match(readFileSync("src/components/studio/use-dashboard-controls.ts", "utf8"), /const STORAGE_KEY_PREFIX = "studio-dashboard-layout-v1"/)
+
+console.log(`PASS: new menu behind dashboard.simpleMenu (off by default); ${newHrefs.length} links, none lost, every address exists; home icons one colour`)
