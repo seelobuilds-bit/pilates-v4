@@ -42,7 +42,7 @@ import {
   weekStartKeyFromOffset,
   type CopiedScheduleClass,
 } from "@/lib/schedule-view-memory"
-import { Calendar, CalendarDays, Check, LayoutGrid, Plus, SlidersHorizontal, X, Users, RefreshCw, Ban, CheckSquare, Square, Trash2, UserCog, Loader2, List, Search, MoreHorizontal, Eye, Pencil, XCircle, AlertTriangle, Copy, ClipboardPaste, CopyPlus, Sparkles } from "lucide-react"
+import { Calendar, CalendarDays, Check, ChevronLeft, Plus, SlidersHorizontal, X, Users, RefreshCw, Ban, CheckSquare, Square, Trash2, UserCog, Loader2, List, Search, MoreHorizontal, Eye, Pencil, XCircle, AlertTriangle, Copy, ClipboardPaste, CopyPlus, Sparkles } from "lucide-react"
 import { BulkClassCancelDialog, ClassCancelDialog } from "@/components/schedule/class-cancel-dialog"
 import { TimetableEndingBanner } from "@/components/schedule/timetable-ending-banner"
 import {
@@ -141,11 +141,11 @@ interface ClassSwapRequest {
   }
 }
 
-// "timetable" is the Day view's hour-by-hour timeline spread across the week (one column per day);
-// "day" is that timeline for one day, one column per location.
-type ScheduleView = "week" | "timetable" | "day" | "list"
+// "day" is the hour-by-hour timeline across the week (one column per day). Pressing a day's heading
+// zooms into that one day (one column per location) until "Whole week" is pressed.
+type ScheduleView = "week" | "day" | "list"
 
-/** Week timetable: each class goes in its day's column (Monday = "0"). */
+/** Day view across the week: each class goes in its day's column (Monday = "0"). */
 const timetableColumnOf = (cls: { startTime: string; timezone?: string | null; location?: { timezone?: string | null } | null }) =>
   String(classWeekdayIndex(cls))
 
@@ -265,6 +265,8 @@ export default function SchedulePage() {
   const [filterClassType, setFilterClassType] = useState<string>("all")
   const [showBlockedTimes, setShowBlockedTimes] = useState<boolean>(true)
   const [viewMode, setViewMode] = useState<ScheduleView>("week")
+  // Day view: false shows the whole week as a timeline; true zooms into the day at dayIndex.
+  const [dayZoom, setDayZoom] = useState(false)
   const [dayIndex, setDayIndex] = useState(() => getMondayFirstDayIndex(new Date().getDay()))
   const [searchQuery, setSearchQuery] = useState("")
   const [timeScope, setTimeScope] = useState<"upcoming" | "past">("upcoming")
@@ -299,8 +301,10 @@ export default function SchedulePage() {
   useEffect(() => {
     setCopiedClass(readCopiedScheduleClass())
     const rememberedView = readStored(VIEW_STORAGE_KEY)
-    if (rememberedView === "week" || rememberedView === "timetable" || rememberedView === "day" || rememberedView === "list") {
+    if (rememberedView === "week" || rememberedView === "day" || rememberedView === "list") {
       setViewMode(rememberedView)
+    } else if (rememberedView === "timetable") {
+      setViewMode("day")
     }
     let cancelled = false
     fetch("/api/studio/schedule/view-settings", { cache: "no-store" })
@@ -334,7 +338,15 @@ export default function SchedulePage() {
 
   const changeView = (nextView: ScheduleView) => {
     setViewMode(nextView)
+    setDayZoom(false)
     writeStored(VIEW_STORAGE_KEY, nextView)
+  }
+
+  const openOneDay = (index: number) => {
+    setDayIndex(index)
+    setViewMode("day")
+    setDayZoom(true)
+    writeStored(VIEW_STORAGE_KEY, "day")
   }
 
   const changeLocation = (locationId: string) => {
@@ -707,7 +719,7 @@ export default function SchedulePage() {
   const weeklyFillSummary = getFillSummary(filteredClasses)
   const dayClasses = classesByDay[dayIndex] || []
   const dayDate = weekDates[dayIndex]
-  const showsOneDay = viewMode === "day"
+  const showsOneDay = viewMode === "day" && dayZoom
   const visibleClasses = viewMode === "list" ? listFilteredClasses : showsOneDay ? dayClasses : filteredClasses
 
   const clearFilters = () => {
@@ -1367,7 +1379,6 @@ export default function SchedulePage() {
             className="sm:w-auto max-sm:[&_svg]:hidden"
             options={[
               { value: "week", label: "Week", icon: <Calendar /> },
-              { value: "timetable", label: "Timetable", icon: <LayoutGrid /> },
               { value: "day", label: "Day", icon: <CalendarDays /> },
               { value: "list", label: "List", icon: <List /> },
             ]}
@@ -1512,7 +1523,7 @@ export default function SchedulePage() {
                   </>
                 ) : null}
                 {hasActiveFilters ? <span className="text-gray-400"> · filtered</span> : null}
-                {viewMode === "timetable" && showLocationOnCards ? (
+                {viewMode === "day" && !dayZoom && showLocationOnCards ? (
                   <span className="text-gray-400"> · pick a studio above to see each class in full</span>
                 ) : null}
               </p>
@@ -1541,14 +1552,11 @@ export default function SchedulePage() {
                   renderClass={(cls, density) => renderClassCard(cls, density)}
                   renderBlocked={renderBlockedTime}
                   renderDayAction={renderDayAction}
-                  onOpenDay={(index) => {
-                    setDayIndex(index)
-                    changeView("day")
-                  }}
+                  onOpenDay={openOneDay}
                 />
               )}
 
-              {viewMode === "timetable" && (
+              {viewMode === "day" && !dayZoom && (
                 <DayTimeline
                   classes={filteredClasses}
                   columns={weekDates.map((date, index) => ({ id: String(index), name: formatLocalDate(date, { weekday: "short", day: "numeric" }), dot: null }))}
@@ -1561,18 +1569,23 @@ export default function SchedulePage() {
                   timeZone={dayTimeZone}
                   minColumnWidth={128}
                   columnActionLabel="Open"
-                  onColumnClick={(id) => {
-                    setDayIndex(Number(id))
-                    changeView("day")
-                  }}
+                  onColumnClick={(id) => openOneDay(Number(id))}
                   renderCard={(cls, size, _wide, lanes) =>
                     showLocationOnCards && lanes > 2 ? renderTimelineMini(cls) : renderTimelineCard(cls, size, false, showLocationOnCards)
                   }
                 />
               )}
 
-              {viewMode === "day" && (
+              {viewMode === "day" && dayZoom && (
                 <div className="space-y-3">
+                  <button
+                    type="button"
+                    onClick={() => setDayZoom(false)}
+                    className="inline-flex h-8 items-center gap-1 rounded-md border border-gray-300 bg-white px-2.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50"
+                  >
+                    <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                    Whole week
+                  </button>
                   {(blockedByDay[dayIndex] || []).length > 0 && (
                     <div className="flex flex-wrap gap-2">
                       {(blockedByDay[dayIndex] || []).map((bt) => (
