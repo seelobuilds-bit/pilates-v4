@@ -26,16 +26,16 @@ import {
   reservePaymentRefundAttempt,
   syncPaymentBackedClientPlan,
 } from "@/lib/payment-refund-service"
-import { dateLocaleFor } from "@/lib/date-locale"
+import { formatLocalDateTime } from "@/lib/date-locale"
 
 function formatStartTime(value: Date) {
-  return new Intl.DateTimeFormat(dateLocaleFor(), {
+  return formatLocalDateTime(value, {
     month: "short",
     day: "numeric",
     hour: "numeric",
     minute: "2-digit",
     hour12: true,
-  }).format(value)
+  })
 }
 
 function bookingConfirmationRollbackOperationKey(paymentId: string) {
