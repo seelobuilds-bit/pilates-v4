@@ -445,6 +445,9 @@ jobs:
       - name: Marketing upgrade (A/B tests, pack running low, intro rule, offer links, review links)
         run: pnpm test:marketing:upgrade-2026-09-29
 
+      - name: Fill quiet classes (regulars of the same class and time, who is left out, one email per class)
+        run: pnpm test:marketing:fill-quiet-classes
+
       - name: Sales after email regression
         run: pnpm test:marketing:email-sales
 
