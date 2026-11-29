@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils"
 import { linkifyText, shortenLinksInText } from "@/lib/linkify"
 
 // Shows message text with every web address as a short clickable link: a friendly label
-// ("balancestudios.ie › book"), the full address on hover, opening in a new tab. Only http and
+// ("examplestudio.ie › book"), the full address on hover, opening in a new tab. Only http and
 // https addresses become links. The text itself is never changed, only how it is shown.
 // Rules: src/lib/linkify.ts. Safe to use anywhere plain text from customers or staff is shown.
 

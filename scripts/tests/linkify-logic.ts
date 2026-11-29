@@ -15,10 +15,10 @@ for (const sample of [
   "",
   "No links here at all.",
   "Set up your account: https://www.thecurrent.app/reformed/account/setup?token=abc123def456ghi789&email=a%40b.ie",
-  "See www.balancestudios.ie/book, then reply.",
+  "See www.examplestudio.ie/book, then reply.",
   "(details at https://example.com/a_(b))",
   "Two: https://a.ie/x and http://b.com/y.",
-  "Click [Book now](https://balancestudios.ie/book?x=1) please",
+  "Click [Book now](https://examplestudio.ie/book?x=1) please",
   "javascript:alert(1) and data:text/html,hi",
 ]) {
   assert.equal(join(sample), sample, `round trip: ${sample}`)
@@ -27,9 +27,9 @@ assert.deepEqual(linkifyText(null), [])
 assert.deepEqual(linkifyText(undefined), [])
 
 // --- Friendly labels -------------------------------------------------------------------------
-assert.equal(describeLink("https://www.balancestudios.ie/book?utm_source=x"), "balancestudios.ie › book")
-assert.equal(describeLink("https://balancestudios.ie/"), "balancestudios.ie")
-assert.equal(describeLink("https://balancestudios.ie/classes/reformer-beginners"), "balancestudios.ie › classes", "the first part of the path")
+assert.equal(describeLink("https://www.examplestudio.ie/book?utm_source=x"), "examplestudio.ie › book")
+assert.equal(describeLink("https://examplestudio.ie/"), "examplestudio.ie")
+assert.equal(describeLink("https://examplestudio.ie/classes/reformer-beginners"), "examplestudio.ie › classes", "the first part of the path")
 // CURRENT's own pages get plain names.
 assert.equal(describeLink("https://www.thecurrent.app/reformed/account/setup?token=abc123def456ghi789"), "Account set-up link")
 assert.equal(describeLink("https://www.thecurrent.app/balance/book/class/cmhz3k9v40000abcdxyz12345?link=x"), "Booking link")
@@ -50,16 +50,16 @@ assert.equal(toSafeHref("data:text/html,hi"), null)
 assert.equal(toSafeHref("ftp://files.example.com"), null)
 assert.equal(toSafeHref("https://user:pass@example.com"), null, "addresses with a login in them are not linked")
 assert.equal(toSafeHref("https://localhost"), null, "needs a real domain")
-assert.equal(toSafeHref("www.balancestudios.ie"), "https://www.balancestudios.ie/", "www. addresses open over https")
+assert.equal(toSafeHref("www.examplestudio.ie"), "https://www.examplestudio.ie/", "www. addresses open over https")
 assert.equal(links("javascript:alert(1) and data:text/html,hi").length, 0)
 assert.equal(links("[Click](javascript:alert(1))").length, 0, "a markdown link must be http(s)")
 
 // --- Punctuation around an address -----------------------------------------------------------
 {
-  const [link] = links("See www.balancestudios.ie/book, then reply.")
+  const [link] = links("See www.examplestudio.ie/book, then reply.")
   assert.ok(link && link.kind === "link")
-  assert.equal(link.text, "www.balancestudios.ie/book")
-  assert.equal(link.href, "https://www.balancestudios.ie/book")
+  assert.equal(link.text, "www.examplestudio.ie/book")
+  assert.equal(link.href, "https://www.examplestudio.ie/book")
 }
 {
   const found = links("Two: https://a.ie/x and http://b.com/y.")
@@ -74,10 +74,10 @@ assert.equal(links("[Click](javascript:alert(1))").length, 0, "a markdown link m
 
 // --- [label](address) ------------------------------------------------------------------------
 {
-  const [link] = links("Click [Book now](https://balancestudios.ie/book?x=1) please")
+  const [link] = links("Click [Book now](https://examplestudio.ie/book?x=1) please")
   assert.ok(link && link.kind === "link")
   assert.equal(link.label, "Book now")
-  assert.equal(link.href, "https://balancestudios.ie/book?x=1")
+  assert.equal(link.href, "https://examplestudio.ie/book?x=1")
 }
 
 // --- One-line previews -----------------------------------------------------------------------

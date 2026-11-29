@@ -1,5 +1,5 @@
 // Shows web addresses in a member's messages as short labels ("Booking link",
-// "balancestudios.ie › book") instead of the full address. The same rules as the web inbox
+// "examplestudio.ie › book") instead of the full address. The same rules as the web inbox
 // (src/lib/linkify.ts at the repo root, which this app cannot import) and the iPhone app
 // (MemberLinkify.swift). Nothing here changes the stored message: it only decides how it is shown.
 
@@ -87,7 +87,7 @@ function shorten(text: string, max: number) {
   return text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`
 }
 
-/** "balancestudios.ie › book" for https://www.balancestudios.ie/book?utm_source=x. */
+/** "examplestudio.ie › book" for https://www.examplestudio.ie/book?utm_source=x. */
 export function describeLink(href: string): string {
   const parsed = parseAddress(href)
   if (!parsed) return shorten(href, MAX_LABEL_LENGTH)

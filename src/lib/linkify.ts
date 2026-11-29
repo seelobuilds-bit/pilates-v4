@@ -81,7 +81,7 @@ function looksLikeCode(part: string) {
 }
 
 /**
- * "balancestudios.ie › book" for https://www.balancestudios.ie/book?utm_source=x. The host
+ * "examplestudio.ie › book" for https://www.examplestudio.ie/book?utm_source=x. The host
  * without "www.", then the first part of the path when it reads as a word. Query strings and ids are left out.
  */
 export function describeLink(href: string): string {
