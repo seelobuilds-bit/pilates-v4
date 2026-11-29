@@ -1504,7 +1504,7 @@ function ClientInbox({ subdomain, primaryColor }: { subdomain: string; primaryCo
                     />
                   </p>
                   <p className={`text-xs mt-2 ${msg.direction === "INBOUND" ? "text-white/65" : "text-gray-400"}`}>
-                    {formatLocalDateTime(new Date(msg.createdAt))}
+                    {formatLocalDateTime(new Date(msg.createdAt), { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" })}
                   </p>
                 </div>
               </div>

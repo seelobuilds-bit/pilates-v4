@@ -928,7 +928,7 @@ export default function TeacherInboxPage() {
                             msg.direction === 'OUTBOUND' ? 'text-white/70' : 'text-gray-400'
                           }`}>
                             {msg.channel === 'EMAIL' ? <Mail className="h-3 w-3" /> : <MessageSquare className="h-3 w-3" />}
-                            <span>{formatLocalDateTime(new Date(msg.sentAt || msg.createdAt))}</span>
+                            <span>{formatLocalDateTime(new Date(msg.sentAt || msg.createdAt), { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" })}</span>
                             {msg.fromName && <span>• {msg.fromName}</span>}
                             {msg.direction === 'OUTBOUND' && msg.status === 'SENT' && <Check className="h-3 w-3" />}
                           </div>
@@ -1382,7 +1382,7 @@ export default function TeacherInboxPage() {
                           />
                         </p>
                         <p className={`text-xs mt-1 ${msg.direction === 'OUTBOUND' ? 'text-white/70' : 'text-gray-400'}`}>
-                          {formatLocalDateTime(new Date(msg.createdAt))}
+                          {formatLocalDateTime(new Date(msg.createdAt), { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" })}
                         </p>
                       </div>
                     </div>
@@ -1403,6 +1403,8 @@ export default function TeacherInboxPage() {
                       onClick={handleSendSocialMessage}
                       disabled={!newSocialMessage.trim() || sending}
                       className="bg-pink-600 hover:bg-pink-700"
+                      aria-label="Send"
+                      title="Send"
                     >
                       {sending ? (
                         <Loader2 className="h-4 w-4 animate-spin" />
@@ -1519,6 +1521,8 @@ const InboxMessageComposer = memo(function InboxMessageComposer({
         <Button
           onClick={handleSend}
           disabled={!message.trim() || sending || disabled}
+          aria-label="Send"
+          title="Send"
           className={`self-end shrink-0 ${
             composeType === "email"
               ? "bg-blue-600 hover:bg-blue-700"
