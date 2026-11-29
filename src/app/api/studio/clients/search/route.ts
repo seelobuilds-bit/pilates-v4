@@ -14,16 +14,28 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ clients: [] })
   }
 
+  // The inbox can message anyone on the studio's list, including archived customers and guests,
+  // as it could when it loaded the whole list up front. Booking pickers keep to active members.
+  const everyone = request.nextUrl.searchParams.get("include") === "all"
+  // "Sarah Lynch": first name then surname.
+  const [firstWord, ...restWords] = search.split(/\s+/)
+  const surname = restWords.join(" ")
+
   try {
     const clients = await db.client.findMany({
       where: {
         studioId: session.user.studioId,
-        isActive: true,
-        isGuest: false,
+        ...(everyone ? {} : { isActive: true, isGuest: false }),
         OR: [
           { firstName: { contains: search, mode: "insensitive" } },
           { lastName: { contains: search, mode: "insensitive" } },
           { email: { contains: search, mode: "insensitive" } },
+          ...(surname
+            ? [{
+                firstName: { contains: firstWord, mode: "insensitive" as const },
+                lastName: { contains: surname, mode: "insensitive" as const },
+              }]
+            : []),
         ],
       },
       select: {

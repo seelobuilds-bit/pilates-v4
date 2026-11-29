@@ -6,7 +6,8 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Badge } from "@/components/ui/badge"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Tabs, TabsContent } from "@/components/ui/tabs"
+import { SegmentedControl } from "@/components/ui/segmented-control"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import {
@@ -240,6 +241,7 @@ export default function ClassFlowsAdminView({
   const [linkedTeacherRequestId, setLinkedTeacherRequestId] = useState<string | null>(null)
   const [pendingApprovalRequest, setPendingApprovalRequest] = useState<TrainingRequest | null>(null)
   const [selectedCategory, setSelectedCategory] = useState<string>("")
+  const [pageTab, setPageTab] = useState<"content" | "training">("content")
   const [previewContent, setPreviewContent] = useState<
     (Content & { categoryId?: string; categoryName?: string; categoryIcon?: string | null; categoryColor?: string | null }) | null
   >(null)
@@ -877,18 +879,17 @@ export default function ClassFlowsAdminView({
         <StatTile label="Requests waiting" value={pendingTeacherRequests} icon={<Inbox />} highlight={pendingTeacherRequests > 0} />
       </div>
 
-      <Tabs defaultValue="content" className="space-y-5">
-        <TabsList className="h-auto w-fit max-w-full justify-start gap-1 overflow-x-auto p-1">
-          <TabsTrigger value="content" className="shrink-0">Library</TabsTrigger>
-          <TabsTrigger value="training" className="shrink-0 gap-2">
-            Requests
-            {pendingTeacherRequests > 0 ? (
-              <span className="rounded-full bg-violet-600 px-1.5 py-px text-[11px] font-semibold leading-4 text-white">
-                {pendingTeacherRequests}
-              </span>
-            ) : null}
-          </TabsTrigger>
-        </TabsList>
+      <Tabs value={pageTab} onValueChange={(value) => setPageTab(value as "content" | "training")} className="space-y-5">
+        <SegmentedControl
+          look="tabs"
+          label="Class flows section"
+          value={pageTab}
+          onChange={setPageTab}
+          options={[
+            { value: "content", label: "Library" },
+            { value: "training", label: "Requests", count: pendingTeacherRequests > 0 ? pendingTeacherRequests : undefined },
+          ]}
+        />
 
         {/* Library */}
         <TabsContent value="content" className="mt-0">

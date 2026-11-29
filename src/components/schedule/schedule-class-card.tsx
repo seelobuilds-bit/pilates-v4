@@ -275,6 +275,8 @@ export type ScheduleClassCardProps = {
   onCopy?: (event: React.MouseEvent) => void
   /** Extra controls in the top-right corner (for example a menu). */
   corner?: ReactNode
+  /** An instructor's own schedule: the second line names the location instead of the instructor. */
+  locationInsteadOfInstructor?: boolean
 }
 
 export function ScheduleClassCard({
@@ -288,6 +290,7 @@ export function ScheduleClassCard({
   copied = false,
   onCopy,
   corner,
+  locationInsteadOfInstructor = false,
 }: ScheduleClassCardProps) {
   const roomy = density === "roomy"
   const fillRate = getFillRate(cls)
@@ -368,6 +371,12 @@ export function ScheduleClassCard({
       </p>
 
       {/* Instructor, and where when several locations are on screen (the dot matches the location tabs) */}
+      {locationInsteadOfInstructor ? (
+        <p className={`mt-0.5 flex min-w-0 items-center gap-1 text-gray-500 ${small}`} title={cls.location.name}>
+          {showLocation ? <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${locationDotClass}`} aria-hidden="true" /> : null}
+          <span className="truncate">{cls.location.name}</span>
+        </p>
+      ) : (
       <p className={`mt-0.5 flex min-w-0 items-center gap-1 text-gray-500 ${small}`} title={showLocation ? `${teacherName} · ${cls.location.name}` : teacherName}>
         {showLocation ? <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${locationDotClass}`} aria-hidden="true" /> : null}
         <span className="truncate">{teacherName}</span>
@@ -378,6 +387,7 @@ export function ScheduleClassCard({
           </>
         ) : null}
       </p>
+      )}
 
       {/* Who's booked (initials) and how full */}
       <div className={`flex min-h-[24px] items-center justify-between gap-2 ${roomy ? "mt-2" : "mt-1.5"}`}>

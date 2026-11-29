@@ -81,9 +81,32 @@ export function normalizeIntroOfferEligibility(value: unknown): IntroOfferEligib
   return value === "new_customers_only" ? "new_customers_only" : DEFAULT_INTRO_OFFER_ELIGIBILITY
 }
 
+/**
+ * Which studio photos the members' booking pages show (only while the studio's own look,
+ * `booking.studioBranding`, is on). All shown by default, as before this setting existed.
+ */
+export type BookingPhotoDisplay = {
+  events: boolean
+  locations: boolean
+  classTypes: boolean
+}
+
+export const DEFAULT_BOOKING_PHOTO_DISPLAY: BookingPhotoDisplay = { events: true, locations: true, classTypes: true }
+
+export function normalizeBookingPhotoDisplay(value: unknown): BookingPhotoDisplay {
+  const source = isRecord(value) ? value : {}
+  return {
+    events: typeof source.events === "boolean" ? source.events : DEFAULT_BOOKING_PHOTO_DISPLAY.events,
+    locations: typeof source.locations === "boolean" ? source.locations : DEFAULT_BOOKING_PHOTO_DISPLAY.locations,
+    classTypes: typeof source.classTypes === "boolean" ? source.classTypes : DEFAULT_BOOKING_PHOTO_DISPLAY.classTypes,
+  }
+}
+
 export type StudioNormalBookingFlow = {
   /** Studio-wide only (see IntroOfferEligibility); class and location flows don't carry it. */
   introOfferEligibility?: IntroOfferEligibility
+  /** Studio-wide only: which photos the members' booking pages show. */
+  photoDisplay?: BookingPhotoDisplay
   enabledModes: BookingFlowMode[]
   defaultMode: BookingFlowMode
   defaultSelection: BookingFlowDefaultSelection
@@ -153,6 +176,7 @@ export type ClassBookingFlowOverride = {
 export const DEFAULT_STUDIO_BOOKING_FLOW_CONFIG: StudioBookingFlowConfig = {
   normal: {
     introOfferEligibility: "not_bought_before",
+    photoDisplay: { ...DEFAULT_BOOKING_PHOTO_DISPLAY },
     enabledModes: ["single", "recurring", "pack"],
     defaultMode: "single",
     defaultSelection: {
@@ -827,6 +851,7 @@ export function parseStudioBookingFlowConfig(value: unknown): StudioBookingFlowC
   return {
     normal: {
       introOfferEligibility: normalizeIntroOfferEligibility(normalSource.introOfferEligibility),
+      photoDisplay: normalizeBookingPhotoDisplay(normalSource.photoDisplay),
       enabledModes,
       defaultMode: legacy.defaultMode,
       defaultSelection,
@@ -1351,6 +1376,23 @@ export function applyClientBookingEligibility(
     },
     introOffers: [],
   }
+}
+
+/** Which photos the members' booking pages show, from the studio's saved booking flow settings. */
+export function getBookingPhotoDisplay(config: unknown): BookingPhotoDisplay {
+  return parseStudioBookingFlowConfig(config).normal.photoDisplay || DEFAULT_BOOKING_PHOTO_DISPLAY
+}
+
+/**
+ * A class's photo, or null when the studio chose no photos for it: an event follows the
+ * "upcoming events" choice, any other class the "class types" choice.
+ */
+export function bookingClassPhoto(
+  imageUrl: string | null | undefined,
+  display: BookingPhotoDisplay,
+  isEvent: boolean
+): string | null {
+  return (isEvent ? display.events : display.classTypes) ? imageUrl ?? null : null
 }
 
 /** The studio's intro offer rule, from its saved booking flow settings. */
