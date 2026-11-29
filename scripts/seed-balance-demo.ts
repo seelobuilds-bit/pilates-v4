@@ -987,8 +987,15 @@ async function main() {
 
   const clientsByHome = new Map<LocationKey, SeedClient[]>()
   for (const client of clients) clientsByHome.set(client.home, [...(clientsByHome.get(client.home) || []), client])
+  // Mat, Barre & Yoga regulars book those classes; everyone else books Reformer.
   const mbyByHome = new Map<LocationKey, SeedClient[]>()
-  for (const client of clients) if (client.mby) mbyByHome.set(client.home, [...(mbyByHome.get(client.home) || []), client])
+  const reformerByHome = new Map<LocationKey, SeedClient[]>()
+  for (const client of clients) {
+    const byHome = client.mby ? mbyByHome : reformerByHome
+    byHome.set(client.home, [...(byHome.get(client.home) || []), client])
+  }
+  const reformerClients = clients.filter((client) => !client.mby)
+  const mbyClients = clients.filter((client) => client.mby)
 
   // ----- Sessions, bookings, drop-in payments, waiting lists -----
   const sessionRows: Prisma.ClassSessionCreateManyInput[] = []
@@ -997,6 +1004,26 @@ async function main() {
   const waitlistRows: Prisma.WaitlistCreateManyInput[] = []
   const lastBooked = new Map<string, number>()
   const demoMemberUpcoming: string[] = []
+  // Every booked place; how each was paid for is worked out after the timetable is filled.
+  type Seat = {
+    clientId: string
+    booking: Prisma.BookingCreateManyInput & { id: string }
+    startTime: Date
+    bookedAt: Date
+    status: BookingStatus
+    cancelledAt: Date | null
+    locationId: string
+    locationName: string
+    price: number
+    className: string
+    // Events that can't be paid with credits.
+    cashOnly: boolean
+  }
+  const seatsByClient = new Map<string, Seat[]>()
+  const addSeat = (seat: Seat) => {
+    bookingRows.push(seat.booking)
+    seatsByClient.set(seat.clientId, [...(seatsByClient.get(seat.clientId) || []), seat])
+  }
   let pastSeats = 0
   let pastBooked = 0
 
@@ -1103,13 +1130,14 @@ async function main() {
     else if (daysAhead < 3) target = Math.round(plan.capacity * clamp(0.55 + rng() * 0.45 + (popular ? 0.12 : 0) - (quiet ? 0.2 : 0), 0.2, 1))
     else if (daysAhead < 10) target = Math.round(plan.capacity * clamp(0.35 + rng() * 0.45 + (popular ? 0.15 : 0) - (quiet ? 0.2 : 0), 0.1, 1))
     else if (daysAhead < 21) target = Math.round(plan.capacity * clamp(0.08 + rng() * 0.32 + (popular ? 0.1 : 0), 0, 0.8))
-    else target = Math.round(plan.capacity * rng() * 0.1)
+    // Members can book 21 days ahead, so nothing further out is booked yet (pop-ups excepted).
+    else target = 0
     target = clamp(target, 0, plan.capacity)
 
     const isMby = MBY_KEYS.has(plan.classKey as ClassKey)
-    const homePool = (isMby ? mbyByHome.get(plan.location) : clientsByHome.get(plan.location)) || clients
+    const homePool = (isMby ? mbyByHome.get(plan.location) : reformerByHome.get(plan.location)) || (isMby ? mbyClients : reformerClients)
     // Whoever hasn't been in for longest is likeliest to book next, so regulars stay regular.
-    const pool = shuffle([...shuffle(homePool).slice(0, 60), ...shuffle(clients).slice(0, 12)]).sort(
+    const pool = shuffle([...shuffle(homePool).slice(0, 60), ...shuffle(isMby ? mbyClients : reformerClients).slice(0, 12)]).sort(
       (a, b) => (lastBooked.get(a.id) || 0) - (lastBooked.get(b.id) || 0) + (rng() - 0.5) * 5 * DAY_MS
     )
     const chosen: SeedClient[] = []
@@ -1134,43 +1162,32 @@ async function main() {
       let status: BookingStatus = BookingStatus.CONFIRMED
       if (isPast) status = roll < 0.9 ? BookingStatus.COMPLETED : roll < 0.94 ? BookingStatus.NO_SHOW : BookingStatus.CANCELLED
       else if (roll < 0.04) status = BookingStatus.CANCELLED
-      const bookedAt = isPast
-        ? new Date(startTime.getTime() - (6 + rng() * 140) * HOUR_MS)
-        : new Date(Math.min(startTime.getTime() - (6 + rng() * 140) * HOUR_MS, now.getTime() - (2 + rng() * 16 * 24) * HOUR_MS))
-      let paymentId: string | null = null
-      let paidAmount: number | null = null
-      const paysCash = (client.profile === "casual" || (plan.isEvent && !EVENTS.find((e) => `event:${e.key}` === plan.classKey)?.creditsCanPay)) && status !== BookingStatus.CANCELLED
-      if (paysCash) {
-        paymentId = id("bal_payment")
-        paidAmount = price
-        paymentRows.push({
-          id: paymentId,
+      // Most people book a few days ahead, some up to three weeks.
+      const lead = (6 + rng() * rng() * 20 * 24) * HOUR_MS
+      const bookedAt = new Date(Math.min(startTime.getTime() - lead, now.getTime() - (1 + rng() * 47) * HOUR_MS))
+      const cancelledAt = status === BookingStatus.CANCELLED ? new Date(Math.min(startTime.getTime() - 30 * HOUR_MS, now.getTime())) : null
+      addSeat({
+        clientId: client.id,
+        booking: {
+          id: id("bal_booking"),
           studioId,
           clientId: client.id,
-          amount: Math.round(price * 100),
-          currency: "eur",
-          status: PaymentStatus.SUCCEEDED,
-          origin: PaymentOrigin.BOOKING,
-          description: `Booking: ${classType.name} (${plan.location})`,
-          locationId: location.id,
-          netAmount: Math.round(price * 100 * 0.983) - 25,
-          stripeFee: Math.round(price * 100 * 0.017) + 25,
+          classSessionId: sessionId,
+          status,
+          cancelledAt,
+          cancellationReason: status === BookingStatus.CANCELLED ? "Cancelled by client" : null,
           createdAt: bookedAt,
           updatedAt: bookedAt,
-        })
-      }
-      bookingRows.push({
-        id: id("bal_booking"),
-        studioId,
-        clientId: client.id,
-        classSessionId: sessionId,
+        },
+        startTime,
+        bookedAt,
         status,
-        paidAmount,
-        paymentId,
-        cancelledAt: status === BookingStatus.CANCELLED ? new Date(Math.min(startTime.getTime() - 30 * HOUR_MS, now.getTime())) : null,
-        cancellationReason: status === BookingStatus.CANCELLED ? "Cancelled by client" : null,
-        createdAt: bookedAt,
-        updatedAt: bookedAt,
+        cancelledAt,
+        locationId: location.id,
+        locationName: plan.location,
+        price,
+        className: classType.name,
+        cashOnly: plan.isEvent && !EVENTS.find((e) => `event:${e.key}` === plan.classKey)?.creditsCanPay,
       })
       lastBooked.set(client.id, startTime.getTime())
     }
@@ -1190,21 +1207,29 @@ async function main() {
       const wantFuture = !isPast && daysAhead > 3 && daysAhead < 10 && demoMemberUpcoming.length < 2 && plan.hour >= 17 && !bookedDays.has(plan.isoDay)
       if (wantPast || wantFuture) {
         const bookedAt = new Date(Math.min(startTime.getTime() - 2 * DAY_MS, now.getTime() - HOUR_MS))
-        bookingRows.push({
-          id: id("bal_booking"),
-          studioId,
+        const status = wantPast ? BookingStatus.COMPLETED : BookingStatus.CONFIRMED
+        addSeat({
           clientId: demoMember.id,
-          classSessionId: sessionId,
-          status: wantPast ? BookingStatus.COMPLETED : BookingStatus.CONFIRMED,
-          createdAt: bookedAt,
-          updatedAt: bookedAt,
+          booking: { id: id("bal_booking"), studioId, clientId: demoMember.id, classSessionId: sessionId, status, createdAt: bookedAt, updatedAt: bookedAt },
+          startTime,
+          bookedAt,
+          status,
+          cancelledAt: null,
+          locationId: location.id,
+          locationName: plan.location,
+          price,
+          className: classType.name,
+          cashOnly: false,
         })
         if (wantFuture) demoMemberUpcoming.push(`${plan.isoDay} ${plan.hour}:${String(startTime.getUTCMinutes()).padStart(2, "0")} ${classType.name}`)
       }
     }
   }
 
-  // ----- Product sales (packs, memberships, intro offers) and live entitlements -----
+  // ----- How every place was paid for -----
+  // As the real app records it: a pack, intro or membership credit (a grant plus a "booking" debit on the
+  // credit history, with a returned credit for in-time cancellations), or a paid drop-in on the booking itself.
+  // Packs are bought when the last one runs out; members are on the plan that fits how often they come.
   const grantRows: Prisma.ClientCreditGrantCreateManyInput[] = []
   const ledgerRows: Prisma.ClientCreditLedgerCreateManyInput[] = []
   const planRows: Prisma.ClientBookingPlanCreateManyInput[] = []
@@ -1231,30 +1256,50 @@ async function main() {
     })
     return paymentId
   }
-  const addGrant = (input: {
+  const nextMonthOf = (p: { y: number; m: number }) => (p.m === 12 ? { y: p.y + 1, m: 1 } : { y: p.y, m: p.m + 1 })
+  // Pack sales the discount codes can point at later.
+  const packSales: Array<{ paymentIndex: number; clientId: string; at: Date; price: number; label: string; packSize: number }> = []
+
+  type Grant = { row: Prisma.ClientCreditGrantCreateManyInput & { id: string }; remaining: number; startsAt: Date; expiresAt: Date }
+  type LedgerEvent = {
+    at: Date
+    order: number
+    delta: number
+    reason: string
+    grant?: Grant
+    metadata?: Prisma.InputJsonValue
+    bookingId?: string | null
+    paymentId?: string | null
+    planId?: string | null
+    locationId: string | null
+  }
+  const eventsByClient = new Map<string, LedgerEvent[]>()
+  const pushEvent = (clientId: string, event: LedgerEvent) => eventsByClient.set(clientId, [...(eventsByClient.get(clientId) || []), event])
+  const newGrant = (input: {
     clientId: string
+    kind: ClientCreditGrantKind
     title: string
     total: number
-    remaining: number
     startsAt: Date
-    expiresAt: Date | null
+    expiresAt: Date
     amountPaid: number
     paymentId: string
-    kind?: ClientCreditGrantKind
     // Home studio, for Reports per studio. Ignored for spending: balance credits work at every studio.
-    locationId?: string | null
-  }) => {
-    const grantId = id("bal_grant")
-    grantRows.push({
-      id: grantId,
+    locationId: string | null
+    planId?: string | null
+    reason: string
+  }): Grant => {
+    const row = {
+      id: id("bal_grant"),
       studioId,
       clientId: input.clientId,
-      kind: input.kind || ClientCreditGrantKind.PACK,
-      locationId: input.locationId || null,
-      status: input.remaining > 0 ? "ACTIVE" : "USED",
+      kind: input.kind,
+      locationId: input.locationId,
+      clientBookingPlanId: input.planId || null,
+      status: "ACTIVE" as const,
       title: input.title,
       totalCredits: input.total,
-      remainingCredits: input.remaining,
+      remainingCredits: input.total,
       startsAt: input.startsAt,
       grantedAt: input.startsAt,
       expiresAt: input.expiresAt,
@@ -1264,53 +1309,181 @@ async function main() {
       source: "stripe",
       createdAt: input.startsAt,
       updatedAt: input.startsAt,
+    }
+    grantRows.push(row)
+    const grant: Grant = { row, remaining: input.total, startsAt: input.startsAt, expiresAt: input.expiresAt }
+    pushEvent(input.clientId, {
+      at: input.startsAt,
+      order: 0,
+      delta: input.total,
+      reason: input.reason,
+      grant,
+      paymentId: input.paymentId,
+      planId: input.planId || null,
+      locationId: input.locationId,
     })
-    if (input.remaining > 0) {
-      const balance = (creditBalance.get(input.clientId) || 0) + input.remaining
-      creditBalance.set(input.clientId, balance)
-      ledgerRows.push({
-        id: id("bal_ledger"),
-        studioId,
-        clientId: input.clientId,
-        delta: input.remaining,
-        balanceAfter: balance,
-        reason: "pack_purchase",
-        source: "stripe",
-        paymentId: input.paymentId,
-        clientCreditGrantId: grantId,
-        createdAt: input.startsAt,
-      })
+    return grant
+  }
+  const usable = (grant: Grant | null | undefined, seat: Seat): grant is Grant =>
+    !!grant && grant.remaining > 0 && grant.startsAt.getTime() <= seat.bookedAt.getTime() + 2 * DAY_MS && grant.expiresAt.getTime() > seat.startTime.getTime()
+  const useGrant = (seat: Seat, grant: Grant, planId: string | null = null) => {
+    seat.booking.cashPaidAmountMinor = 0
+    const at = new Date(Math.max(seat.bookedAt.getTime(), grant.startsAt.getTime()))
+    const base = { grant, bookingId: seat.booking.id as string, planId, locationId: seat.locationId }
+    pushEvent(seat.clientId, { ...base, at, order: 1, delta: -1, reason: "booking" })
+    if (seat.status === BookingStatus.CANCELLED && seat.cancelledAt) {
+      // Cancelled in time: the credit goes back.
+      pushEvent(seat.clientId, { ...base, at: seat.cancelledAt, order: 1, delta: 1, reason: "booking_credit_debit_reversal" })
+    } else {
+      grant.remaining -= 1
     }
   }
-  const randomTimeBetween = (start: Date, end: Date) => new Date(start.getTime() + rng() * Math.max(0, end.getTime() - start.getTime()))
-  const nextMonthOf = (p: { y: number; m: number }) => (p.m === 12 ? { y: p.y + 1, m: 1 } : { y: p.y, m: p.m + 1 })
-  // Pack sales the discount codes can point at later.
-  const packSales: Array<{ paymentIndex: number; clientId: string; at: Date; price: number; label: string; packSize: number }> = []
+  const dropIn = (seat: Seat) => {
+    if (seat.status === BookingStatus.CANCELLED) return
+    const paymentId = salePayment(seat.clientId, seat.price, `Booking: ${seat.className} (${seat.locationName})`, PaymentOrigin.BOOKING, seat.bookedAt, seat.locationId)
+    seat.booking.paymentId = paymentId
+    seat.booking.paidAmount = seat.price
+    seat.booking.cashPaidAmountMinor = Math.round(seat.price * 100)
+  }
+  const buyPack = (client: SeedClient, at: Date, offer: (typeof REFORMER_PACKS)[number]) => {
+    const paymentId = salePayment(client.id, offer.fixedPrice, `Package: ${offer.label} (${client.home})`, PaymentOrigin.CREDIT_PURCHASE, at, homeLocationId(client.home))
+    packSales.push({ paymentIndex: paymentRows.length - 1, clientId: client.id, at, price: offer.fixedPrice, label: offer.label, packSize: offer.packSize })
+    return newGrant({
+      clientId: client.id,
+      kind: ClientCreditGrantKind.PACK,
+      title: offer.label,
+      total: offer.packSize,
+      startsAt: at,
+      expiresAt: new Date(at.getTime() + offer.expiresAfterDays * DAY_MS),
+      amountPaid: offer.fixedPrice,
+      paymentId,
+      locationId: homeLocationId(client.home),
+      reason: "pack_purchase",
+    })
+  }
+  const buyIntro = (client: SeedClient) => {
+    const intro = client.mby ? MBY_INTRO[0] : REFORMER_INTRO[0]
+    const at = new Date(client.joined.getTime() + HOUR_MS)
+    const paymentId = salePayment(client.id, intro.fixedPrice, `Package: ${intro.label} (${client.home})`, PaymentOrigin.CREDIT_PURCHASE, at, homeLocationId(client.home))
+    return newGrant({
+      clientId: client.id,
+      kind: ClientCreditGrantKind.PACK,
+      title: intro.label,
+      total: intro.packSize,
+      startsAt: at,
+      expiresAt: new Date(at.getTime() + intro.expiresAfterDays * DAY_MS),
+      amountPaid: intro.fixedPrice,
+      paymentId,
+      locationId: homeLocationId(client.home),
+      reason: "pack_purchase",
+    })
+  }
 
-  for (const client of clients) {
-    const since = new Date(Math.max(historyStart.getTime(), client.joined.getTime()))
+  const allClients = [...clients, demoMember]
+  for (const client of allClients) {
+    const isDemo = client.id === demoMember.id
+    const seats = (seatsByClient.get(client.id) || []).sort((a, b) => a.startTime.getTime() - b.startTime.getTime())
+    const cashSeats = seats.filter((seat) => seat.cashOnly)
+    for (const seat of cashSeats) dropIn(seat)
+    const creditSeats = seats.filter((seat) => !seat.cashOnly)
+    // New clients start on the intro offer (most of them).
+    const intro = !isDemo && client.joined.getTime() > historyStart.getTime() && rng() < 0.85 ? buyIntro(client) : null
+
     if (client.profile === "member") {
+      const planId = id("bal_plan")
       const offers = client.mby ? MBY_MEMBERSHIPS : REFORMER_MEMBERSHIPS
-      const offer = client.mby ? weighted(offers, [0.6, 0.4]) : weighted(offers, [0.38, 0.34, 0.14, 0.14])
-      // Renewal day of month from their join date; monthly payments across the whole history.
-      const renewDay = clamp(dublinParts(client.joined).d, 1, 28)
-      let cursor = { y: firstDay.y, m: firstDay.m }
-      let lastCharge: Date | null = null
-      for (let k = 0; k < 8; k += 1) {
-        const at = dublin(cursor.y, cursor.m, renewDay, 7, 5)
-        if (at.getTime() >= since.getTime() && at.getTime() <= now.getTime()) {
-          salePayment(client.id, offer.fixedPrice!, `Membership: ${offer.label}`, PaymentOrigin.MEMBERSHIP, at, homeLocationId(client.home))
-          lastCharge = at
-        }
-        cursor = nextMonthOf(cursor)
+      // Members who came in on the intro offer join two to four weeks later.
+      const membershipStart = intro ? new Date(client.joined.getTime() + (14 + rng() * 14) * DAY_MS) : client.joined
+      const usageFrom = Math.max(membershipStart.getTime(), historyStart.getTime())
+      const usedPerMonth =
+        (creditSeats.filter((s) => s.status !== BookingStatus.CANCELLED && s.startTime.getTime() >= usageFrom && s.startTime.getTime() <= now.getTime()).length /
+          Math.max(0.5, (now.getTime() - usageFrom) / (30 * DAY_MS)))
+      let tier = offers.findIndex((offer) => offer.creditsPerInterval >= usedPerMonth * 1.15)
+      if (tier < 0) tier = offers.length - 1
+      if (rng() < 0.25 && tier < offers.length - 1) tier += 1
+      // Some regulars just want Unlimited.
+      if (!client.mby && usedPerMonth >= 5 && rng() < 0.2) tier = offers.length - 1
+      const offer = isDemo ? REFORMER_MEMBERSHIPS[1] : offers[tier]
+      const cancelled = !isDemo && rng() < 0.06
+      const cancelledAt = cancelled ? new Date(now.getTime() - (5 + rng() * 60) * DAY_MS) : null
+      const renewDay = isDemo ? 5 : clamp(dublinParts(membershipStart).d, 1, 28)
+      // Billing months from the start of the history (or the day they joined) up to today.
+      const from = dublinParts(new Date(Math.max(membershipStart.getTime(), historyStart.getTime())))
+      let cursor = { y: from.y, m: from.m }
+      if (dublin(cursor.y, cursor.m, renewDay, 7, 5).getTime() > Math.max(membershipStart.getTime(), historyStart.getTime()) + 27 * DAY_MS) {
+        cursor = cursor.m === 1 ? { y: cursor.y - 1, m: 12 } : { y: cursor.y, m: cursor.m - 1 }
       }
-      const cancelled = rng() < 0.06
-      const intervalStart = lastCharge || since
-      const startParts = dublinParts(intervalStart)
-      const next = nextMonthOf(startParts)
-      const intervalEnd = dublin(next.y, next.m, clamp(startParts.d, 1, 28), 7, 5)
+      const cycles: Array<{ start: Date; end: Date; grant: Grant }> = []
+      let first = true
+      for (;;) {
+        const start = dublin(cursor.y, cursor.m, renewDay, 7, 5)
+        if (start.getTime() > now.getTime()) break
+        const next = nextMonthOf(cursor)
+        const end = dublin(next.y, next.m, renewDay, 7, 5)
+        if (start.getTime() >= membershipStart.getTime() - 27 * DAY_MS && (!cancelledAt || start.getTime() < cancelledAt.getTime())) {
+          const at = new Date(Math.max(start.getTime(), membershipStart.getTime()))
+          const paymentId = salePayment(client.id, offer.fixedPrice, `Membership: ${offer.label}`, PaymentOrigin.MEMBERSHIP, at, homeLocationId(client.home))
+          const grant = newGrant({
+            clientId: client.id,
+            kind: ClientCreditGrantKind.MEMBERSHIP,
+            title: offer.label,
+            total: offer.creditsPerInterval,
+            startsAt: at,
+            expiresAt: end,
+            amountPaid: offer.fixedPrice,
+            paymentId,
+            locationId: homeLocationId(client.home),
+            planId,
+            reason: first ? "membership_initial_grant" : "membership_renewal",
+          })
+          first = false
+          cycles.push({ start: at, end, grant })
+        }
+        cursor = next
+      }
+      // The demo member also bought a 10-class pack three weeks ago.
+      let extraPack: Grant | null = isDemo ? buyPack(client, new Date(now.getTime() - 19 * DAY_MS), REFORMER_PACKS[2]) : null
+      for (const seat of creditSeats) {
+        const t = seat.startTime.getTime()
+        const last = cycles[cycles.length - 1]
+        if (last && !cancelledAt && t >= last.end.getTime()) {
+          // Booked into next month: held against next month's credits, as the app does.
+          const nextEnd = nextMonthOf(dublinParts(last.end))
+          seat.booking.cashPaidAmountMinor = 0
+          pushEvent(client.id, {
+            at: seat.bookedAt,
+            order: 1,
+            delta: 0,
+            reason: "membership_future_booking",
+            bookingId: seat.booking.id,
+            planId,
+            locationId: seat.locationId,
+            metadata: {
+              kind: "future_membership_booking",
+              planTitle: offer.label,
+              intervalStart: last.end.toISOString(),
+              intervalEnd: dublin(nextEnd.y, nextEnd.m, renewDay, 7, 5).toISOString(),
+              reservedAt: seat.bookedAt.toISOString(),
+            },
+          })
+          continue
+        }
+        const cycle = cycles.find((c) => c.start.getTime() <= t && t < c.end.getTime())
+        if (cycle && usable(cycle.grant, seat)) useGrant(seat, cycle.grant, planId)
+        else if (usable(intro, seat)) useGrant(seat, intro)
+        else if (usable(extraPack, seat)) useGrant(seat, extraPack)
+        else if (!cycle && !cancelledAt && t < membershipStart.getTime()) dropIn(seat)
+        else if (rng() < 0.5 && !cancelledAt) {
+          // Ran out this month: some top up with a pack, the rest pay for the class.
+          extraPack = buyPack(client, new Date(seat.bookedAt.getTime() - (1 + rng() * 24) * HOUR_MS), client.mby ? MBY_PACKS[0] : REFORMER_PACKS[0])
+          useGrant(seat, extraPack)
+        } else dropIn(seat)
+      }
+      const current = cycles[cycles.length - 1]
+      const intervalStart = current?.start || membershipStart
+      const intervalEnd = current?.end || new Date(membershipStart.getTime() + 30 * DAY_MS)
       planRows.push({
-        id: id("bal_plan"),
+        id: planId,
         studioId,
         clientId: client.id,
         kind: "MEMBERSHIP",
@@ -1319,126 +1492,79 @@ async function main() {
         description: offer.description,
         autoRenew: !cancelled,
         creditsPerInterval: offer.creditsPerInterval,
-        creditsUsedInInterval: clamp(Math.floor(rng() * offer.creditsPerInterval * 0.6), 0, offer.creditsPerInterval),
-        pricePerCycle: offer.fixedPrice!,
+        creditsUsedInInterval: current ? current.grant.row.totalCredits - current.grant.remaining : 0,
+        pricePerCycle: offer.fixedPrice,
         currency: "eur",
         billingInterval: "month",
         billingIntervalCount: 1,
-        startDate: client.joined,
+        startDate: membershipStart,
         currentIntervalStart: intervalStart,
         currentIntervalEnd: intervalEnd,
         nextChargeAt: cancelled ? null : intervalEnd,
         stripeProcessor: "PRIMARY",
-        lastRenewedAt: lastCharge,
-        cancelledAt: cancelled ? randomTimeBetween(since, now) : null,
+        lastRenewedAt: current?.start || null,
+        cancelledAt,
         metadata: { offerId: offer.id, demo: MARKER } as Prisma.InputJsonValue,
-        createdAt: client.joined,
+        createdAt: membershipStart,
         updatedAt: intervalStart,
       })
     } else if (client.profile === "pack") {
-      // Pack clients buy again roughly every 5-7 weeks while they keep coming.
-      const end = client.lapsedAt || now
-      let at = new Date(since.getTime() + rng() * 20 * DAY_MS)
-      const purchases: Date[] = []
-      while (at.getTime() < end.getTime()) {
-        purchases.push(at)
-        at = new Date(at.getTime() + (35 + rng() * 15) * DAY_MS)
+      let pack: Grant | null = null
+      for (const seat of creditSeats) {
+        if (usable(intro, seat)) useGrant(seat, intro)
+        else if (usable(pack, seat)) useGrant(seat, pack)
+        else {
+          const offer = client.mby ? weighted(MBY_PACKS, [0.55, 0.45]) : weighted(REFORMER_PACKS, [0.14, 0.4, 0.36, 0.1])
+          const at = new Date(Math.max(client.joined.getTime() + HOUR_MS, seat.bookedAt.getTime() - (1 + rng() * 47) * HOUR_MS))
+          pack = buyPack(client, at, offer)
+          useGrant(seat, pack)
+        }
       }
-      purchases.forEach((purchaseAt, k) => {
-        const offer = client.mby
-          ? pick(MBY_PACKS)
-          : weighted(REFORMER_PACKS, [0.12, 0.38, 0.38, 0.12])
-        const label = `Package: ${offer.label} (${client.home})`
-        const paymentId = salePayment(client.id, offer.fixedPrice!, label, PaymentOrigin.CREDIT_PURCHASE, purchaseAt, homeLocationId(client.home))
-        packSales.push({ paymentIndex: paymentRows.length - 1, clientId: client.id, at: purchaseAt, price: offer.fixedPrice!, label: offer.label, packSize: offer.packSize })
-        const latest = k === purchases.length - 1
-        const remaining = latest && !client.lapsedAt ? Math.max(0, offer.packSize - 1 - Math.floor(rng() * offer.packSize * 0.7)) : 0
-        addGrant({
-          clientId: client.id,
-          title: offer.label,
-          total: offer.packSize,
-          remaining,
-          startsAt: purchaseAt,
-          expiresAt: new Date(purchaseAt.getTime() + offer.expiresAfterDays * DAY_MS),
-          amountPaid: offer.fixedPrice!,
-          paymentId,
-          locationId: homeLocationId(client.home),
-        })
-      })
-    }
-    if (client.joined.getTime() > historyStart.getTime() && rng() < 0.85) {
-      // New clients start on the intro offer.
-      const intro = client.mby ? MBY_INTRO[0] : REFORMER_INTRO[0]
-      const at = new Date(client.joined.getTime() + HOUR_MS)
-      const paymentId = salePayment(client.id, intro.fixedPrice, `Package: ${intro.label} (${client.home})`, PaymentOrigin.CREDIT_PURCHASE, at, homeLocationId(client.home))
-      addGrant({
-        clientId: client.id,
-        title: intro.label,
-        total: intro.packSize,
-        remaining: client.joined.getTime() > now.getTime() - 30 * DAY_MS ? Math.floor(rng() * 3) : 0,
-        startsAt: at,
-        expiresAt: new Date(at.getTime() + intro.expiresAfterDays * DAY_MS),
-        amountPaid: intro.fixedPrice,
-        paymentId,
-        locationId: homeLocationId(client.home),
-      })
+    } else {
+      for (const seat of creditSeats) {
+        if (usable(intro, seat)) useGrant(seat, intro)
+        else dropIn(seat)
+      }
     }
   }
 
-  // Demo member: 8-a-month membership (renewed on the 5th) plus a 10-class pack with 7 left.
-  {
-    const renewal = dublin(today.y, today.m, 5, 7, 5)
-    const intervalStart =
-      renewal.getTime() <= now.getTime() ? renewal : dublin(today.m === 1 ? today.y - 1 : today.y, today.m === 1 ? 12 : today.m - 1, 5, 7, 5)
-    const startParts = dublinParts(intervalStart)
-    const next = nextMonthOf(startParts)
-    const intervalEnd = dublin(next.y, next.m, 5, 7, 5)
-    for (let back = 5; back >= 0; back -= 1) {
-      const parts = { y: startParts.y, m: startParts.m - back }
-      while (parts.m < 1) {
-        parts.m += 12
-        parts.y -= 1
-      }
-      salePayment(demoMember.id, 155, "Membership: 8 Reformer classes a month", PaymentOrigin.MEMBERSHIP, dublin(parts.y, parts.m, 5, 7, 5), homeLocationId("Clane"))
+  // Credits left in past months run out; then each person's credit history with running totals.
+  for (const grant of grantRows) {
+    const g = grant as Prisma.ClientCreditGrantCreateManyInput & { id: string }
+    const events = eventsByClient.get(g.clientId) || []
+    const record = events.find((event) => event.grant?.row.id === g.id)!.grant!
+    if (record.remaining > 0 && record.expiresAt.getTime() <= now.getTime()) {
+      pushEvent(g.clientId, { at: record.expiresAt, order: 2, delta: -record.remaining, reason: "credit_expiry", grant: record, locationId: g.locationId || null })
+      g.status = "EXPIRED"
+      g.remainingCredits = 0
+    } else {
+      g.remainingCredits = record.remaining
+      g.status = record.remaining > 0 ? "ACTIVE" : "USED"
     }
-    planRows.push({
-      id: id("bal_plan"),
-      studioId,
-      clientId: demoMember.id,
-      kind: "MEMBERSHIP",
-      status: "active",
-      title: "8 Reformer classes a month",
-      description: REFORMER_MEMBERSHIPS[1].description,
-      autoRenew: true,
-      creditsPerInterval: 8,
-      creditsUsedInInterval: 0,
-      pricePerCycle: 155,
-      currency: "eur",
-      billingInterval: "month",
-      billingIntervalCount: 1,
-      startDate: demoMember.joined,
-      currentIntervalStart: intervalStart,
-      currentIntervalEnd: intervalEnd,
-      nextChargeAt: intervalEnd,
-      stripeProcessor: "PRIMARY",
-      lastRenewedAt: intervalStart,
-      metadata: { offerId: "monthly-8", demo: MARKER } as Prisma.InputJsonValue,
-      createdAt: demoMember.joined,
-      updatedAt: intervalStart,
-    })
-    const packAt = new Date(now.getTime() - 19 * DAY_MS)
-    const paymentId = salePayment(demoMember.id, 215, "Package: 10 Reformer Classes (Clane)", PaymentOrigin.CREDIT_PURCHASE, packAt, homeLocationId("Clane"))
-    addGrant({
-      clientId: demoMember.id,
-      title: "10 Reformer Classes",
-      total: 10,
-      remaining: 7,
-      startsAt: packAt,
-      expiresAt: new Date(packAt.getTime() + 183 * DAY_MS),
-      amountPaid: 215,
-      paymentId,
-      locationId: homeLocationId("Clane"),
-    })
+  }
+  for (const [clientId, events] of eventsByClient) {
+    events.sort((a, b) => a.at.getTime() - b.at.getTime() || a.order - b.order)
+    let balance = 0
+    for (const event of events) {
+      balance += event.delta
+      ledgerRows.push({
+        id: id("bal_ledger"),
+        studioId,
+        clientId,
+        delta: event.delta,
+        balanceAfter: balance,
+        reason: event.reason,
+        source: "stripe",
+        paymentId: event.paymentId || null,
+        bookingId: event.bookingId || null,
+        clientBookingPlanId: event.planId || null,
+        clientCreditGrantId: event.grant?.row.id || null,
+        metadata: event.metadata,
+        locationId: event.locationId,
+        createdAt: event.at,
+      })
+    }
+    if (balance > 0) creditBalance.set(clientId, balance)
   }
 
   // ----- Discount codes (the code redemptions change the matching pack sales) -----
@@ -1494,6 +1620,7 @@ async function main() {
   ]
   const redemptionRows: Prisma.PromotionRedemptionCreateManyInput[] = []
   const promotionRows: Array<{ id: string; code: string }> = []
+  const discountedPayments = new Set<string>()
   for (const def of promotionDefs) {
     const promotion = await prisma.promotion.create({
       data: {
@@ -1522,6 +1649,8 @@ async function main() {
     for (const sale of packSales) {
       if (sale.at < def.startsAt || sale.at > windowEnd || usedBy.has(sale.clientId) || rng() > def.share) continue
       if (def.code === "BLACKFRIDAY" && sale.packSize < 6) continue
+      if (discountedPayments.has(paymentRows[sale.paymentIndex].id as string)) continue
+      discountedPayments.add(paymentRows[sale.paymentIndex].id as string)
       if (def.maxRedemptions && usedBy.size >= def.maxRedemptions) break
       usedBy.add(sale.clientId)
       const subtotalMinor = Math.round(sale.price * 100)

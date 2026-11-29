@@ -50,7 +50,9 @@ picture breaks until the script is updated.
 - 46 instructors: Kelly herself (founder, teaches Clane's 9:30 on weekdays and Saturday) and 45 invented names.
 - About 1,300 members with invented Irish names, @balance.test addresses and invented phone numbers.
 - 26 weeks of classes, bookings (about 75% full) and sales, timetable to the end of February 2027.
-  Sales come to roughly EUR 150-160k a month, in line with her business.
+  Sales come to roughly EUR 150-180k a month, in line with her business. Every place is paid the way the app
+  records it: a pack, intro or membership credit (with its credit-history line), a next-month membership hold,
+  or a paid drop-in. Packs are bought when the last one runs out; members are on the plan that fits their visits.
 - 10 inbox conversations, 4 discount codes (with uses), 2 offer links, 4 QR codes, refer a friend.
 - Running costs in Accounting: rent, rates, power, cleaning and Reformer finance per studio; insurance,
   ads, accountant and music licence for the business; a few one-off bills.
