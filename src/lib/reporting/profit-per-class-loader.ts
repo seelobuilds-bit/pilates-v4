@@ -10,6 +10,7 @@ import {
   buildProfitPerClassReport,
   buildRunningCostPool,
   classLengthHours,
+  creditUnitValue,
   keptShareOfPayment,
   localDayOf,
   runningCostRates,
@@ -20,6 +21,7 @@ import {
   type ProfitTeacherPayRate,
   type ProfitWageProfile,
 } from "./profit-per-class"
+import { convertReportCurrency } from "./currency-conversion"
 import { resolveStudioReportRangeFromSearchParams } from "./studio-report-request"
 import { resolveStudioReportTimeZone } from "./studio-report-timezone"
 
@@ -69,14 +71,17 @@ export async function loadProfitPerClassReport(args: {
     if (cached?.promise) return cached.promise
   }
 
-  const promise = loadUncached({ ...args, timeZone, startDate, reportEndDate, requestedCurrency })
+  const promise: Promise<ProfitPerClassResponse> = loadUncached({ ...args, timeZone, startDate, reportEndDate, requestedCurrency })
     .then((data) => {
-      pruneCache()
-      cache.set(key, { expiresAt: Date.now() + PROFIT_CACHE_TTL_MS, data })
+      // A fresh load may have replaced this one meanwhile; only the latest load writes.
+      if (cache.get(key)?.promise === promise) {
+        pruneCache()
+        cache.set(key, { expiresAt: Date.now() + PROFIT_CACHE_TTL_MS, data })
+      }
       return data
     })
     .catch((error) => {
-      cache.delete(key)
+      if (cache.get(key)?.promise === promise) cache.delete(key)
       throw error
     })
   cache.set(key, { expiresAt: now + PROFIT_CACHE_TTL_MS, promise })
@@ -99,20 +104,58 @@ function parseClassTypeRates(value: string | null): Record<string, number> | nul
   }
 }
 
-function succeededRefundMinor(refunds: ReadonlyArray<{ amountMinor: number; status: string }>) {
+type RefundRow = { amountMinor: number; status: string; bookingId?: string | null }
+
+function succeededRefundMinor(refunds: ReadonlyArray<RefundRow>) {
   return refunds.reduce((sum, refund) => (refund.status === "SUCCEEDED" ? sum + refund.amountMinor : sum), 0)
 }
 
-/** Payment.amount is in cents (minor units). */
-function paymentKeptShare(payment: { amount: number; status: string; refunds: ReadonlyArray<{ amountMinor: number; status: string }> } | null) {
+/** Payment.amount is in cents (minor units). Refunds tied to a booking come off that booking only. */
+function paymentKeptShare(payment: { amount: number; status: string; refunds: ReadonlyArray<RefundRow> } | null) {
   if (!payment) return 1
-  return keptShareOfPayment({ amount: payment.amount, status: payment.status, refundedAmount: succeededRefundMinor(payment.refunds) })
+  return keptShareOfPayment({
+    amount: payment.amount,
+    status: payment.status,
+    refundedAmount: succeededRefundMinor(payment.refunds),
+    bookingTiedRefundedAmount: succeededRefundMinor(payment.refunds.filter((refund) => Boolean(refund.bookingId))),
+  })
 }
+
+const PAYMENT_SELECT = {
+  amount: true,
+  currency: true,
+  status: true,
+  refunds: { select: { amountMinor: true, status: true, bookingId: true } },
+  creditGrants: { select: { id: true } },
+} as const
 
 function originalBookingIdOf(metadata: unknown): string | null {
   if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return null
   const value = (metadata as Record<string, unknown>).originalBookingId
   return typeof value === "string" && value.length > 0 ? value : null
+}
+
+/** Credits each booking used from each grant: debits, less credits given back by a reversal. */
+function netCreditUsesByBooking(
+  rows: ReadonlyArray<{ bookingId: string | null; delta: number; reason: string; clientCreditGrantId: string | null }>
+) {
+  const usesByBooking = new Map<string, Map<string, number>>()
+  for (const row of rows) {
+    if (!row.bookingId || !row.clientCreditGrantId) continue
+    if (row.delta >= 0 && row.reason !== BOOKING_CREDIT_DEBIT_REVERSAL_REASON) continue
+    const uses = usesByBooking.get(row.bookingId) ?? new Map<string, number>()
+    uses.set(row.clientCreditGrantId, (uses.get(row.clientCreditGrantId) ?? 0) - row.delta)
+    usesByBooking.set(row.bookingId, uses)
+  }
+  return usesByBooking
+}
+
+function loadGrantRows(studioId: string, ids: string[]) {
+  if (ids.length === 0) return Promise.resolve([])
+  return db.clientCreditGrant.findMany({
+    where: { id: { in: ids }, studioId },
+    select: { id: true, kind: true, status: true, totalCredits: true, amountPaid: true, currency: true, metadata: true, payment: { select: PAYMENT_SELECT } },
+  })
 }
 
 function isoDate(value: Date) {
@@ -202,7 +245,7 @@ async function loadUncached(args: {
               status: true,
               cashPaidAmountMinor: true,
               paidAmount: true,
-              payment: { select: { amount: true, currency: true, status: true, refunds: { select: { amountMinor: true, status: true } } } },
+              payment: { select: PAYMENT_SELECT },
               refunds: { select: { amountMinor: true, status: true } },
             },
           }),
@@ -211,7 +254,7 @@ async function loadUncached(args: {
         ? Promise.resolve([])
         : db.clientCreditLedger.findMany({
             where: { studioId, booking: bookingWhere, clientCreditGrantId: { not: null } },
-            select: { bookingId: true, delta: true, reason: true, clientCreditGrantId: true },
+            select: { bookingId: true, delta: true, reason: true, clientCreditGrantId: true, clientCreditGrant: { select: { kind: true } } },
           }),
     () =>
       db.staffWageProfile.findMany({
@@ -261,86 +304,69 @@ async function loadUncached(args: {
   ])
 
   // Credits each booking used, net of credits given back, per grant.
-  const usesByBooking = new Map<string, Map<string, number>>()
-  const cancellationCreditBookings = new Set<string>()
-  for (const row of ledgerRows) {
-    if (!row.bookingId || !row.clientCreditGrantId) continue
-    let credits = 0
-    if (row.delta < 0) credits = -row.delta
-    else if (row.reason === BOOKING_CREDIT_DEBIT_REVERSAL_REASON) credits = -row.delta
-    else {
-      // A positive row on a booking that isn't a reversal is a credit given for it (a
-      // cancellation credit); its value moves to the class where that credit is used.
-      cancellationCreditBookings.add(row.bookingId)
-      continue
-    }
-    const uses = usesByBooking.get(row.bookingId) ?? new Map<string, number>()
-    uses.set(row.clientCreditGrantId, (uses.get(row.clientCreditGrantId) ?? 0) + credits)
-    usesByBooking.set(row.bookingId, uses)
+  const usesByBooking = netCreditUsesByBooking(ledgerRows)
+  // A cancellation credit given for a booking: its value moves to the class where it is used.
+  const cancellationCreditBookings = new Set(
+    ledgerRows
+      .filter((row) => row.bookingId && row.delta > 0 && row.reason !== BOOKING_CREDIT_DEBIT_REVERSAL_REASON && row.clientCreditGrant?.kind === "REFUND")
+      .map((row) => row.bookingId as string)
+  )
+  // Older pack-and-book checkouts: no exact seat cash, and the payment bought credits. The class
+  // counts as one credit from that pack (when it spent none), never the pack price.
+  const legacyBenefitBookings = new Set<string>()
+  for (const row of bookingRows) {
+    const paymentGrants = row.payment?.creditGrants ?? []
+    if (row.cashPaidAmountMinor !== null || paymentGrants.length === 0) continue
+    legacyBenefitBookings.add(row.id)
+    const spent = [...(usesByBooking.get(row.id)?.values() ?? [])].some((credits) => credits > 0)
+    if (!spent && row.status !== "CANCELLED") usesByBooking.set(row.id, new Map([[paymentGrants[0].id, 1]]))
   }
 
-  const grantIds = [...new Set([...usesByBooking.values()].flatMap((uses) => [...uses.keys()]))]
-  const grantRows =
-    grantIds.length === 0
+  const usedGrantIds = [...new Set([...usesByBooking.values()].flatMap((uses) => [...uses.keys()]))]
+  const grantRows = await loadGrantRows(studioId, usedGrantIds)
+  const originalBookingIds = [
+    ...new Set(grantRows.filter((grant) => grant.kind === "REFUND").map((grant) => originalBookingIdOf(grant.metadata)).filter((id): id is string => Boolean(id))),
+  ]
+  const originalBookings =
+    originalBookingIds.length === 0
       ? []
-      : await db.clientCreditGrant.findMany({
-          where: { id: { in: grantIds }, studioId },
+      : await db.booking.findMany({
+          where: { id: { in: originalBookingIds }, studioId },
           select: {
             id: true,
-            kind: true,
-            status: true,
-            totalCredits: true,
-            amountPaid: true,
-            currency: true,
-            metadata: true,
-            payment: { select: { amount: true, currency: true, status: true, refunds: { select: { amountMinor: true, status: true } } } },
+            cashPaidAmountMinor: true,
+            paidAmount: true,
+            payment: { select: PAYMENT_SELECT },
+            creditLedger: { where: { clientCreditGrantId: { not: null } }, select: { bookingId: true, delta: true, reason: true, clientCreditGrantId: true } },
           },
         })
-  const membershipGrantIds = grantRows.filter((grant) => grant.kind === "MEMBERSHIP").map((grant) => grant.id)
-  const originalBookingIds = [...new Set(grantRows.filter((grant) => grant.kind === "REFUND").map((grant) => originalBookingIdOf(grant.metadata)).filter((id): id is string => Boolean(id)))]
+  const originalUses = new Map(originalBookings.map((booking) => [booking.id, netCreditUsesByBooking(booking.creditLedger).get(booking.id) ?? new Map<string, number>()]))
+  const knownGrantIds = new Set(grantRows.map((grant) => grant.id))
+  const extraGrantIds = [...new Set([...originalUses.values()].flatMap((uses) => [...uses.keys()]))].filter((id) => !knownGrantIds.has(id))
+  const allGrantRows = extraGrantIds.length === 0 ? grantRows : [...grantRows, ...(await loadGrantRows(studioId, extraGrantIds))]
 
-  const [membershipLedger, originalBookings] = await runDbQueries([
-    () =>
-      membershipGrantIds.length === 0
-        ? Promise.resolve([])
-        : db.clientCreditLedger.findMany({
-            where: {
-              studioId,
-              clientCreditGrantId: { in: membershipGrantIds },
-              bookingId: { not: null },
-              OR: [{ delta: { lt: 0 } }, { reason: BOOKING_CREDIT_DEBIT_REVERSAL_REASON }],
-            },
-            select: { clientCreditGrantId: true, delta: true },
-          }),
-    () =>
-      originalBookingIds.length === 0
-        ? Promise.resolve([])
-        : db.booking.findMany({
-            where: { id: { in: originalBookingIds }, studioId },
-            select: {
-              id: true,
-              cashPaidAmountMinor: true,
-              paidAmount: true,
-              payment: { select: { amount: true, currency: true, status: true, refunds: { select: { amountMinor: true, status: true } } } },
-            },
-          }),
-  ])
-
+  const membershipGrantIds = allGrantRows.filter((grant) => grant.kind === "MEMBERSHIP").map((grant) => grant.id)
+  const membershipLedger =
+    membershipGrantIds.length === 0
+      ? []
+      : await db.clientCreditLedger.findMany({
+          where: {
+            studioId,
+            clientCreditGrantId: { in: membershipGrantIds },
+            bookingId: { not: null },
+            OR: [{ delta: { lt: 0 } }, { reason: BOOKING_CREDIT_DEBIT_REVERSAL_REASON }],
+          },
+          select: { clientCreditGrantId: true, delta: true },
+        })
   const bookedWithMembership = new Map<string, number>()
   for (const row of membershipLedger) {
     if (!row.clientCreditGrantId) continue
     bookedWithMembership.set(row.clientCreditGrantId, (bookedWithMembership.get(row.clientCreditGrantId) ?? 0) - row.delta)
   }
-  const originalById = new Map(originalBookings.map((booking) => [booking.id, booking]))
 
   const grants = new Map<string, ProfitCreditGrant>()
-  for (const grant of grantRows) {
-    const original = grant.kind === "REFUND" ? originalById.get(originalBookingIdOf(grant.metadata) ?? "") : undefined
-    const originalCash = original?.payment
-      ? original.cashPaidAmountMinor !== null
-        ? Math.max(0, original.cashPaidAmountMinor) / 100
-        : Math.max(0, original.paidAmount ?? 0)
-      : 0
+  for (const grant of allGrantRows) {
+    const paymentGrantCount = Math.max(1, grant.payment?.creditGrants.length ?? 1)
     grants.set(grant.id, {
       id: grant.id,
       kind: grant.kind,
@@ -349,15 +375,38 @@ async function loadUncached(args: {
       amountPaid:
         grant.amountPaid !== null && grant.amountPaid !== undefined
           ? grant.amountPaid
-          : // No price on the grant but bought on its own payment: the payment's amount.
+          : // No price on the grant: its share of the payment that bought it (cents to euro).
             grant.payment
-            ? grant.payment.amount / 100
+            ? grant.payment.amount / 100 / paymentGrantCount
             : null,
       currency: grant.currency || grant.payment?.currency || null,
       keptShare: paymentKeptShare(grant.payment),
       classesBookedWithIt: bookedWithMembership.get(grant.id) ?? 0,
-      replacedPlaceValue: original ? { amount: originalCash, currency: original.payment?.currency || grant.currency || currency } : null,
     })
+  }
+  // Cancellation credits carry the value of the place they replaced: its cash, or the credits it used.
+  const originalById = new Map(originalBookings.map((booking) => [booking.id, booking]))
+  for (const grant of allGrantRows) {
+    if (grant.kind !== "REFUND") continue
+    const original = originalById.get(originalBookingIdOf(grant.metadata) ?? "")
+    const entry = grants.get(grant.id)
+    if (!original || !entry) continue
+    const legacy = original.cashPaidAmountMinor === null && (original.payment?.creditGrants.length ?? 0) > 0
+    const cash =
+      original.payment && !legacy
+        ? original.cashPaidAmountMinor !== null
+          ? Math.max(0, original.cashPaidAmountMinor) / 100
+          : Math.max(0, original.paidAmount ?? 0)
+        : 0
+    let value = convertReportCurrency(cash * paymentKeptShare(original.payment), original.payment?.currency || currency, currency)
+    if (value <= 0) {
+      for (const [grantId, credits] of originalUses.get(original.id) ?? []) {
+        const used = grants.get(grantId)
+        if (!used || used.kind === "REFUND" || credits <= 0) continue
+        value += convertReportCurrency(credits * creditUnitValue(used), used.currency || currency, currency)
+      }
+    }
+    entry.replacedPlaceValue = { amount: value, currency }
   }
 
   const bookings: ProfitBooking[] = bookingRows.map((row) => ({
@@ -372,6 +421,7 @@ async function loadUncached(args: {
     bookingRefundedMinor: succeededRefundMinor(row.refunds),
     creditUses: [...(usesByBooking.get(row.id) ?? new Map<string, number>()).entries()].map(([grantId, credits]) => ({ grantId, credits })),
     cancellationCreditIssued: cancellationCreditBookings.has(row.id),
+    legacyBenefitPayment: legacyBenefitBookings.has(row.id),
   }))
 
   const otherHoursByProfile = new Map<string, number>()

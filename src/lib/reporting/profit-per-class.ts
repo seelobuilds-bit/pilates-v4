@@ -17,18 +17,22 @@ import { normalizeCurrencyCode } from "../currency-minor-units"
 //   - A cancellation credit (given back when someone cancels a drop-in in time) carries the
 //     original drop-in price to the class it is used for.
 //   - Free places, staff top-ups and refunded payments count as €0.
-//   - A cancelled booking only counts when the studio kept the money (a late cancel).
+//   - A cancelled booking only counts when the studio kept the money (a late cancel). When a
+//     cancellation credit was given for it, its money moves with that credit instead.
+//   - Older "buy a pack and book" checkouts linked the whole pack payment to the first class;
+//     that class counts as one credit from the pack, not the pack price.
 // - Instructor pay, per class: their pay in Accounting > Wages when they have one (per class, or
 //   hourly x class length, plus employer costs); otherwise the pay rate on their instructor page
 //   (per class, per hour, per person who came, or a percentage of the money in).
 //   Salaried staff count in running costs instead.
 // - Running costs: what is entered in Accounting for the dates in the report: regular costs
 //   (rent and so on) spread evenly by day, one-off costs on the day paid, salaried staff and hours
-//   not spent teaching. Wages entered as costs, tax and loan payments are left out, so instructor
-//   pay isn't counted twice. Costs for one location are shared across that location's class
+//   not spent teaching, and loan or finance repayments (Reformer finance). Wages entered as costs
+//   are left out, so instructor pay isn't counted twice, and so are tax payments (VAT is already
+//   inside the money in). Costs for one location are shared across that location's class
 //   hours; costs for the whole studio across every location's class hours.
 
-export const EXCLUDED_RUNNING_COST_CATEGORIES = new Set(["WAGES", "TAX", "LOAN"])
+export const EXCLUDED_RUNNING_COST_CATEGORIES = new Set(["WAGES", "TAX"])
 
 /** How each grant kind is valued. Memberships share their price across the classes booked. */
 export type CreditGrantKind = "PACK" | "MEMBERSHIP" | "GIFT" | "IMPORT" | "MANUAL" | "REFUND" | "LEGACY" | string
@@ -64,6 +68,12 @@ export type ProfitBooking = {
   creditUses: Array<{ grantId: string; credits: number }>
   /** A cancellation credit was given for this booking (so its money moved to that credit). */
   cancellationCreditIssued: boolean
+  /**
+   * Older pack-and-book checkout: no exact seat cash, and the payment bought credits. Its
+   * paidAmount holds pack money, so the booking's cash counts as nothing (the loader counts one
+   * credit from that pack instead when the booking spent none).
+   */
+  legacyBenefitPayment?: boolean
 }
 
 export type ProfitSession = {
@@ -144,13 +154,22 @@ function convert(amount: number, from: string | null | undefined, to: string) {
 // ---------------------------------------------------------------------------------------------
 // Money in
 
-/** Share of a payment kept after succeeded refunds, 0..1 (amounts in the same unit). */
-export function keptShareOfPayment(input: { amount: number; status: string; refundedAmount: number }) {
+/**
+ * Share of a payment kept after refunds that aren't tied to one booking, 0..1 (amounts in the
+ * same unit). Refunds tied to a booking come off that booking alone (bookingCashValue), so they
+ * are taken out of the payment first: one place refunded from a two-place checkout leaves the
+ * other place whole.
+ */
+export function keptShareOfPayment(input: { amount: number; status: string; refundedAmount: number; bookingTiedRefundedAmount?: number }) {
   if (input.status === "REFUNDED") return 0
   if (input.status !== "SUCCEEDED" && input.status !== "PARTIALLY_REFUNDED") return 0
   const amount = positive(input.amount)
   if (amount <= 0) return 1
-  return Math.min(1, Math.max(0, (amount - positive(input.refundedAmount)) / amount))
+  const tied = Math.min(amount, positive(input.bookingTiedRefundedAmount))
+  const base = amount - tied
+  if (base <= 0) return 0
+  const untied = Math.max(0, positive(input.refundedAmount) - tied)
+  return Math.min(1, Math.max(0, (base - untied) / base))
 }
 
 /** What one credit from a grant is worth, in the grant's currency (major units). */
@@ -176,8 +195,10 @@ export function grantValueCurrency(grant: ProfitCreditGrant, fallback: string) {
 }
 
 /** The cash a booking paid for its own place, after refunds, in the payment currency (major units). */
-export function bookingCashValue(booking: Pick<ProfitBooking, "cashPaidAmountMinor" | "paidAmount" | "payment" | "bookingRefundedMinor">) {
-  if (!booking.payment) return 0
+export function bookingCashValue(
+  booking: Pick<ProfitBooking, "cashPaidAmountMinor" | "paidAmount" | "payment" | "bookingRefundedMinor" | "legacyBenefitPayment">
+) {
+  if (!booking.payment || booking.legacyBenefitPayment) return 0
   const gross =
     booking.cashPaidAmountMinor !== null && booking.cashPaidAmountMinor !== undefined
       ? positive(booking.cashPaidAmountMinor) / 100
@@ -196,6 +217,8 @@ export function bookingMoneyIn(
   grants: ReadonlyMap<string, ProfitCreditGrant>,
   currency: string
 ): number {
+  // Cancelled in time and given a cancellation credit: the money moved to that credit.
+  if (booking.status === "CANCELLED" && booking.cancellationCreditIssued) return 0
   let total = 0
   for (const use of booking.creditUses) {
     if (use.credits <= 0) continue
@@ -203,10 +226,7 @@ export function bookingMoneyIn(
     if (!grant) continue
     total += convert(use.credits * creditUnitValue(grant), grantValueCurrency(grant, currency), currency)
   }
-  const cancelled = booking.status === "CANCELLED"
-  if (!(cancelled && booking.cancellationCreditIssued)) {
-    total += convert(bookingCashValue(booking), booking.payment?.currency, currency)
-  }
+  total += convert(bookingCashValue(booking), booking.payment?.currency, currency)
   return total
 }
 

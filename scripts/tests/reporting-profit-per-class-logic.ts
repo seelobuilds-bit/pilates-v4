@@ -82,6 +82,9 @@ assert.equal(keptShareOfPayment({ amount: 3200, status: "SUCCEEDED", refundedAmo
 assert.equal(keptShareOfPayment({ amount: 3200, status: "PARTIALLY_REFUNDED", refundedAmount: 800 }), 0.75)
 assert.equal(keptShareOfPayment({ amount: 3200, status: "REFUNDED", refundedAmount: 3200 }), 0)
 assert.equal(keptShareOfPayment({ amount: 3200, status: "PENDING", refundedAmount: 0 }), 0, "an unpaid checkout brings nothing in")
+// Two €10 places in one checkout, one refunded on its own: the other place keeps all its money.
+assert.equal(keptShareOfPayment({ amount: 2000, status: "PARTIALLY_REFUNDED", refundedAmount: 1000, bookingTiedRefundedAmount: 1000 }), 1)
+assert.equal(keptShareOfPayment({ amount: 2000, status: "PARTIALLY_REFUNDED", refundedAmount: 1500, bookingTiedRefundedAmount: 1000 }), 0.5)
 
 // --- What one credit is worth
 close(creditUnitValue(grant({})), 15, "a 10-class pack for €150 is €15 a class")
@@ -104,6 +107,11 @@ close(bookingCashValue({ cashPaidAmountMinor: null, paidAmount: 32, payment: pai
 close(bookingCashValue({ cashPaidAmountMinor: null, paidAmount: 32, payment: { ...paid, keptShare: 0.5 }, bookingRefundedMinor: 0 }), 16)
 assert.equal(bookingCashValue({ cashPaidAmountMinor: 0, paidAmount: 32, payment: paid, bookingRefundedMinor: 0 }), 0, "paid by credit")
 assert.equal(bookingCashValue({ cashPaidAmountMinor: null, paidAmount: 32, payment: null, bookingRefundedMinor: 0 }), 0, "no payment at all")
+assert.equal(
+  bookingCashValue({ cashPaidAmountMinor: null, paidAmount: 150, payment: paid, bookingRefundedMinor: 0, legacyBenefitPayment: true }),
+  0,
+  "an older pack-and-book checkout never puts the pack price on one class"
+)
 
 // --- Money in per booking
 const grants = new Map<string, ProfitCreditGrant>([
@@ -123,6 +131,11 @@ assert.equal(
   0
 )
 close(bookingMoneyIn(booking({ status: "CANCELLED", paidAmount: 32, payment: paid }), grants, "eur"), 32, "late cancel of a drop-in, money kept")
+assert.equal(
+  bookingMoneyIn(booking({ status: "CANCELLED", creditUses: [{ grantId: "pack", credits: 1 }], cancellationCreditIssued: true }), grants, "eur"),
+  0,
+  "older in-time cancel: the pack debit stays but a cancellation credit carries the money on"
+)
 
 // --- Instructor pay
 const fifty = session()
@@ -190,6 +203,7 @@ const pool = buildRunningCostPool({
     rent,
     { ...rent, category: "WAGES", locationId: null }, // left out: instructor pay is counted per class
     { ...rent, category: "SOFTWARE", amountMinor: 36_500, locationId: null },
+    { ...rent, category: "LOAN", amountMinor: 73_000, locationId: "bray" }, // Reformer finance counts
   ],
   paidCosts: [
     { category: "EQUIPMENT", amountMinor: 50_000, currency: "eur", date: "2026-11-10", recurringCostId: null, locationId: null },
@@ -200,15 +214,17 @@ const pool = buildRunningCostPool({
   wageProfiles: [],
 })
 close(pool.byLocation.get("clane") ?? 0, 3600)
+close(pool.byLocation.get("bray") ?? 0, 720, "€730 a month of Reformer finance over 30 days")
 close(pool.studioWide, 360 + 500, "software spread by day + equipment bought in the dates")
 assert.equal(pool.anythingEntered, true)
 
 const rates = runningCostRates(pool, new Map([["clane", 30], ["bray", 10]]))
 close(rates.perHour("clane"), 860 / 40 + 3600 / 30)
-close(rates.perHour("bray"), 860 / 40)
+close(rates.perHour("bray"), 860 / 40 + 720 / 10)
 assert.equal(rates.unshared, 0)
 const ratesNoClaneClasses = runningCostRates(pool, new Map([["bray", 10]]))
 close(ratesNoClaneClasses.unshared, 3600, "a location's costs with no classes there can't be shared out")
+close(ratesNoClaneClasses.perHour("bray"), 860 / 10 + 720 / 10)
 
 // --- Whole report: two classes, one losing money
 const lines = buildClassLines({

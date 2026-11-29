@@ -468,8 +468,8 @@ export function ProfitPerClassCard({
                   <li>Free places count as nothing. A cancelled booking only counts if you kept the money.</li>
                   <li>Instructor pay: their pay in Accounting, otherwise the pay rate on their instructor page.</li>
                   <li>
-                    Running costs: your costs in Accounting for these dates, shared out by class hour at each location. Wages entered as costs, tax and
-                    loan payments are left out so pay isn&apos;t counted twice.
+                    Running costs: your costs in Accounting for these dates (rent, bills, finance and so on), shared out by class hour at each location.
+                    Wages entered as costs are left out so pay isn&apos;t counted twice, and so are tax payments.
                   </li>
                   <li>Classes cancelled by the studio aren&apos;t counted. Amounts include VAT.</li>
                 </ul>
