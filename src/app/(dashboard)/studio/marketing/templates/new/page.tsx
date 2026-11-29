@@ -16,6 +16,7 @@ import {
   type MarketingPreviewBranding,
 } from "@/lib/marketing-message-preview"
 import { ArrowLeft, FileText, Loader2, Save } from "lucide-react"
+import { friendlyErrorMessage } from "@/lib/plain-words"
 
 type TemplateType = "EMAIL" | "SMS"
 
@@ -103,7 +104,7 @@ export default function NewTemplatePage() {
       }
       router.push(`/studio/marketing/templates/${data.template.id}`)
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save template")
+      setError(friendlyErrorMessage(err, "Failed to save template"))
     } finally {
       setSaving(false)
     }

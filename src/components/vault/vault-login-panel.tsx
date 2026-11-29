@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { storeClientToken } from "@/lib/client-browser-session"
+import { friendlyErrorMessage } from "@/lib/plain-words"
 
 /**
  * Free vault videos need a member login (Charlie, 26 Oct 2026). Many members have never set a
@@ -50,7 +51,7 @@ export function VaultLoginPanel({
       storeClientToken(subdomain, data.token)
       onLoggedIn()
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Logging in didn't work. Please try again.")
+      setError(friendlyErrorMessage(err, "Logging in didn't work. Please try again."))
     } finally {
       setLoading(false)
     }

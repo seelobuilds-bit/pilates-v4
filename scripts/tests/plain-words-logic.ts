@@ -278,4 +278,24 @@ assert.equal(describeCancellationType("NO_REFUND"), "Cancelled too late for a re
   assert.match(text.body, /^Book: www\.thecurrent\.app\/reformed\/book\n\nComplete Health form: www\.thecurrent\.app\/forms\/abc/)
 }
 
+// --- grouping for reports --------------------------------------------------
+{
+  const { cancellationReasonGroup, describeStaffRole } = require("../../src/lib/plain-words") as typeof import("../../src/lib/plain-words")
+  assert.equal(cancellationReasonGroup("Client cancelled via mobile (FREE); hoursUntilClass=22.2"), "Member cancelled in time")
+  assert.equal(cancellationReasonGroup("Client cancelled (NO_REFUND); hoursUntilClass=2"), "Member cancelled too late")
+  assert.equal(cancellationReasonGroup("Client cancelled (LATE); hoursUntilClass=2"), "Member cancelled too late")
+  assert.equal(cancellationReasonGroup("Client cancellation finalized after the payment provider confirmed the refund; amountMinor=100"), "Member cancelled and was refunded")
+  assert.equal(cancellationReasonGroup("Staff removed client from class; source=teacher_schedule"), "Removed by the studio or a teacher")
+  assert.equal(cancellationReasonGroup("Class cancelled by studio; reason=Snow"), "Studio cancelled the class")
+  assert.equal(cancellationReasonGroup("Membership renewal did not complete; future membership booking released. x"), "Membership payment problem")
+  assert.equal(cancellationReasonGroup("Card on file payment failed"), "Payment didn't go through")
+  assert.equal(cancellationReasonGroup("Sick"), "Sick")
+  assert.equal(cancellationReasonGroup(null), "No reason recorded")
+  assert.equal(describeStaffRole("HQ_ADMIN"), "a Current team admin")
+  assert.equal(describeStaffRole("OWNER"), "a studio owner")
+  assert.equal(describeStaffRole("SALES_AGENT"), "a Current sales team member")
+  assert.equal(describeStaffRole("TEACHER"), "a teacher")
+  assert.equal(describeStaffRole("ASSISTANT_MANAGER"), "an assistant manager")
+}
+
 console.log("plain-words logic ok")

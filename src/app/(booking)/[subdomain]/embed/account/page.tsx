@@ -40,6 +40,7 @@ import {
   XCircle,
   Loader2,
 } from "lucide-react"
+import { friendlyErrorMessage } from "@/lib/plain-words"
 
 interface StudioData {
   name: string
@@ -363,7 +364,7 @@ export default function EmbedAccountPage() {
       })
       await fetchClientAndBookings(data.token)
     } catch (error) {
-      setAuthError(error instanceof Error ? error.message : "Authentication failed")
+      setAuthError(friendlyErrorMessage(error, "Authentication failed"))
     } finally {
       setAuthLoading(false)
     }
@@ -467,7 +468,7 @@ export default function EmbedAccountPage() {
 
       await fetchClientAndBookings()
     } catch (error) {
-      alert(error instanceof Error ? error.message : "Failed to leave waitlist")
+      alert(friendlyErrorMessage(error, "Failed to leave waitlist"))
     }
   }
 

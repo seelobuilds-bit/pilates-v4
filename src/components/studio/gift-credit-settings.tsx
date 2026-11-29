@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { DEFAULT_GIFT_CREDIT_CONFIG, type GiftCreditConfig } from "@/lib/gift-credit-config"
+import { friendlyErrorMessage } from "@/lib/plain-words"
 
 type GiftRow = {
   id: string
@@ -50,7 +51,7 @@ export function GiftCreditSettings() {
 
   useEffect(() => {
     load()
-      .catch((error) => setMessage(error instanceof Error ? error.message : "Could not load gifts"))
+      .catch((error) => setMessage(friendlyErrorMessage(error, "Could not load gifts")))
       .finally(() => setLoading(false))
   }, [])
 
@@ -68,7 +69,7 @@ export function GiftCreditSettings() {
       setConfig(data.config)
       setMessage("Gift settings saved.")
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Could not save gift settings")
+      setMessage(friendlyErrorMessage(error, "Could not save gift settings"))
     } finally {
       setSaving(false)
     }
@@ -88,7 +89,7 @@ export function GiftCreditSettings() {
       setMessage("Gift email resent.")
       await load()
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Could not resend gift")
+      setMessage(friendlyErrorMessage(error, "Could not resend gift"))
     } finally {
       setResendingId(null)
     }

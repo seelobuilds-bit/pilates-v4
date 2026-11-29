@@ -37,6 +37,7 @@ import {
   Copy,
   Users
 } from "lucide-react"
+import { friendlyErrorMessage } from "@/lib/plain-words"
 
 interface Product {
   id: string
@@ -359,7 +360,7 @@ export default function StudioStorePage() {
       await fetchData()
     } catch (err) {
       console.error("Failed to create custom product:", err)
-      alert(err instanceof Error ? err.message : "Failed to create custom product")
+      alert(friendlyErrorMessage(err, "Failed to create custom product"))
     }
     setSavingCustomProduct(false)
   }
@@ -392,7 +393,7 @@ export default function StudioStorePage() {
       )
     } catch (err) {
       console.error("Failed to update embed product:", err)
-      alert(err instanceof Error ? err.message : "Failed to update booking add-on")
+      alert(friendlyErrorMessage(err, "Failed to update booking add-on"))
     }
     setSavingEmbedProductId(null)
   }
@@ -482,7 +483,7 @@ export default function StudioStorePage() {
       )
     } catch (err) {
       console.error("Failed to update inventory:", err)
-      alert(err instanceof Error ? err.message : "Failed to update inventory")
+      alert(friendlyErrorMessage(err, "Failed to update inventory"))
       await fetchData()
     }
     setSavingInventoryProductId(null)
@@ -596,7 +597,7 @@ export default function StudioStorePage() {
       )
     } catch (err) {
       console.error("Failed to update order status:", err)
-      alert(err instanceof Error ? err.message : "Failed to update fulfillment status")
+      alert(friendlyErrorMessage(err, "Failed to update fulfillment status"))
     }
     setSavingOrderId(null)
   }

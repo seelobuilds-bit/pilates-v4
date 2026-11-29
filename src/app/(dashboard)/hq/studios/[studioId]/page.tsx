@@ -56,6 +56,7 @@ import {
   type StudioFeatureVisibilityConfig,
   type StudioFeatureVisibilityField,
 } from "@/lib/studio-feature-visibility"
+import { friendlyErrorMessage } from "@/lib/plain-words"
 
 interface Studio {
   id: string
@@ -326,7 +327,7 @@ export default function StudioDetailPage({
 
       window.location.assign(typeof data.redirectTo === "string" ? data.redirectTo : "/studio")
     } catch (error) {
-      setSupportAccessError(error instanceof Error ? error.message : "Could not start studio support access")
+      setSupportAccessError(friendlyErrorMessage(error, "Could not start studio support access"))
     } finally {
       setStartingSupportAccess(false)
     }
@@ -366,7 +367,7 @@ export default function StudioDetailPage({
       setManifestPreview(data)
     } catch (error) {
       console.error("Error fetching onboarding manifest:", error)
-      setManifestError(error instanceof Error ? error.message : "Failed to load onboarding manifest")
+      setManifestError(friendlyErrorMessage(error, "Failed to load onboarding manifest"))
     } finally {
       setManifestLoading(false)
     }
@@ -530,7 +531,7 @@ export default function StudioDetailPage({
       setEmailMessage({ type: "success", text: "Communication settings saved successfully!" })
     } catch (error) {
       console.error("Error saving settings:", error)
-      const message = error instanceof Error ? error.message : "Failed to save settings"
+      const message = friendlyErrorMessage(error, "Failed to save settings")
       setEmailMessage({ type: "error", text: message })
     } finally {
       setSaving(false)
@@ -667,7 +668,7 @@ export default function StudioDetailPage({
       setStudio(updatedStudio)
     } catch (error) {
       console.error("Error saving feature visibility:", error)
-      alert(error instanceof Error ? error.message : "Failed to save feature visibility")
+      alert(friendlyErrorMessage(error, "Failed to save feature visibility"))
     } finally {
       setSavingFeatureVisibility(false)
     }
@@ -720,7 +721,7 @@ export default function StudioDetailPage({
       await fetchOnboardingManifest()
     } catch (error) {
       console.error("Error saving payment access:", error)
-      alert(error instanceof Error ? error.message : "Failed to save payment access")
+      alert(friendlyErrorMessage(error, "Failed to save payment access"))
     } finally {
       setSavingPaymentAccess(false)
     }
@@ -758,7 +759,7 @@ export default function StudioDetailPage({
       )
     } catch (error) {
       console.error("Error updating backup Stripe:", error)
-      alert(error instanceof Error ? error.message : "Failed to update backup Stripe")
+      alert(friendlyErrorMessage(error, "Failed to update backup Stripe"))
     } finally {
       setTogglingBackupStripe(false)
     }

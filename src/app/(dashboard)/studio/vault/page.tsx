@@ -31,6 +31,7 @@ import {
   Unlock,
   Users,
 } from "lucide-react"
+import { friendlyErrorMessage } from "@/lib/plain-words"
 
 // Courses as the Subscription tab needs them: which ones the Vault subscription covers.
 interface Course {
@@ -136,7 +137,7 @@ export default function StudioVaultPage() {
       setNewFolder((prev) => ({ ...prev, thumbnailUrl: data.url }))
     } catch (error) {
       console.error("Cover upload failed:", error)
-      setCreateError(error instanceof Error ? error.message : "The picture didn't upload. Please try again.")
+      setCreateError(friendlyErrorMessage(error, "The picture didn't upload. Please try again."))
     } finally {
       setUploadingThumbnail(false)
     }
@@ -215,7 +216,7 @@ export default function StudioVaultPage() {
       if (!res.ok || !data?.folderId) throw new Error(data?.error || "The folder wasn't created. Please try again.")
       router.push(`/studio/vault/${data.folderId}`)
     } catch (err) {
-      setCreateError(err instanceof Error ? err.message : "The folder wasn't created. Please try again.")
+      setCreateError(friendlyErrorMessage(err, "The folder wasn't created. Please try again."))
       setCreating(false)
     }
   }

@@ -48,6 +48,7 @@ import {
   Loader2,
   Tag
 } from "lucide-react"
+import { friendlyErrorMessage } from "@/lib/plain-words"
 
 interface Template {
   id: string
@@ -378,7 +379,7 @@ export default function NewCampaignPage() {
         createdCampaigns.length > 0
           ? " The campaign was saved, but delivery did not fully queue. Open Campaigns to check its status before trying again."
           : ""
-      alert(`${error instanceof Error ? error.message : "Failed to create campaign"}${savedMessage}`)
+      alert(`${friendlyErrorMessage(error, "Failed to create campaign")}${savedMessage}`)
     } finally {
       setSaving(false)
     }
@@ -439,7 +440,7 @@ export default function NewCampaignPage() {
       }
       setTestSendStatus(`${channel === "EMAIL" ? (version === "B" ? "Version B email" : "Email") : "SMS"} test sent to ${recipient}.`)
     } catch (error) {
-      setTestSendStatus(error instanceof Error ? error.message : "Failed to send test")
+      setTestSendStatus(friendlyErrorMessage(error, "Failed to send test"))
     } finally {
       setTestSending(null)
     }

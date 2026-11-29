@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { CalendarDays, CheckCircle2, Clock3, Loader2, RefreshCcw, XCircle } from "lucide-react"
+import { friendlyErrorMessage } from "@/lib/plain-words"
 
 type RequestStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED"
 type RequestType = "HOLIDAY" | "SICK" | "UNPAID" | "OTHER"
@@ -265,7 +266,7 @@ export default function StudioEmployeesTimeOffPage() {
       await submitDecision(requestId, "REJECT", { adminNotes })
       await loadData(false)
     } catch (error) {
-      window.alert(error instanceof Error ? error.message : "Failed to reject request")
+      window.alert(friendlyErrorMessage(error, "Failed to reject request"))
     }
   }
 
@@ -290,7 +291,7 @@ export default function StudioEmployeesTimeOffPage() {
       setReassignmentMap({})
     } catch (error) {
       setReassignDialogOpen(false)
-      window.alert(error instanceof Error ? error.message : "Failed to load reassignment data")
+      window.alert(friendlyErrorMessage(error, "Failed to load reassignment data"))
     } finally {
       setReassignLoading(false)
     }
@@ -307,7 +308,7 @@ export default function StudioEmployeesTimeOffPage() {
         await submitDecision(requestRow.id, "APPROVE", { adminNotes })
         await loadData(false)
       } catch (error) {
-        window.alert(error instanceof Error ? error.message : "Failed to approve request")
+        window.alert(friendlyErrorMessage(error, "Failed to approve request"))
       }
       return
     }
@@ -343,7 +344,7 @@ export default function StudioEmployeesTimeOffPage() {
       setReassignmentMode("approve")
       await loadData(false)
     } catch (error) {
-      window.alert(error instanceof Error ? error.message : "Failed to approve request")
+      window.alert(friendlyErrorMessage(error, "Failed to approve request"))
     }
   }
 
@@ -362,7 +363,7 @@ export default function StudioEmployeesTimeOffPage() {
       setReassignmentMode("approve")
       await loadData(false)
     } catch (error) {
-      window.alert(error instanceof Error ? error.message : "Failed to approve request")
+      window.alert(friendlyErrorMessage(error, "Failed to approve request"))
     }
   }
 

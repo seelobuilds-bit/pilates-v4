@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { COMMON_TIMEZONE_OPTIONS } from "@/lib/timezone"
+import { friendlyErrorMessage } from "@/lib/plain-words"
 
 export default function NewLocationPage() {
   const router = useRouter()
@@ -46,7 +47,7 @@ export default function NewLocationPage() {
       router.push("/studio/locations")
       router.refresh()
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create location")
+      setError(friendlyErrorMessage(err, "Failed to create location"))
       setLoading(false)
     }
   }

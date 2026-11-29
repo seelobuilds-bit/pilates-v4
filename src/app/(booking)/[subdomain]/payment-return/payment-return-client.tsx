@@ -20,6 +20,7 @@ import {
   stripePaymentReturnDestination,
   type StripePaymentReturnKind,
 } from "@/lib/stripe-payment-return"
+import { friendlyErrorMessage } from "@/lib/plain-words"
 
 type ConfirmationState =
   | { status: "confirming" }
@@ -127,9 +128,7 @@ export function PaymentReturnClient({ subdomain }: { subdomain: string }) {
         setState({
           status: "failed",
           message:
-            error instanceof Error
-              ? error.message
-              : "The payment could not be confirmed after returning.",
+            friendlyErrorMessage(error, "The payment could not be confirmed after returning."),
         })
       }
     }

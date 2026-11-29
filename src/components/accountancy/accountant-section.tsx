@@ -10,6 +10,7 @@ import { type SendMode, SendButtons } from "./accountant/send-buttons"
 import { SendHistory } from "./accountant/send-history"
 import { SendingStatus } from "./accountant/sending-status"
 import { ACCOUNTANCY_API, type AccountancySectionProps } from "./types"
+import { friendlyErrorMessage } from "@/lib/plain-words"
 
 // Reports > Accountancy > Accountant. The monthly email to your accountant: last month's figures,
 // statements, spreadsheets and receipts, on the day you choose. Off until the owner switches it on.
@@ -80,7 +81,7 @@ export function AccountantSection({ businesses }: AccountancySectionProps) {
         if (!response.ok) throw new Error(await readError(response, "Your accountant settings could not be loaded."))
         apply((await response.json()) as AccountantTabData, keepDraft)
       } catch (error) {
-        if (!keepDraft) setLoadError(error instanceof Error ? error.message : "Your accountant settings could not be loaded.")
+        if (!keepDraft) setLoadError(friendlyErrorMessage(error, "Your accountant settings could not be loaded."))
       }
     },
     [apply]
@@ -107,7 +108,7 @@ export function AccountantSection({ businesses }: AccountancySectionProps) {
       apply(await put(toSaved(draft), "Your changes could not be saved."))
       setSaveMessage({ tone: "ok", text: "Saved." })
     } catch (error) {
-      setSaveMessage({ tone: "error", text: error instanceof Error ? error.message : "Your changes could not be saved." })
+      setSaveMessage({ tone: "error", text: friendlyErrorMessage(error, "Your changes could not be saved.") })
     } finally {
       setSaving(false)
     }
@@ -122,7 +123,7 @@ export function AccountantSection({ businesses }: AccountancySectionProps) {
       setSaveMessage({ tone: "ok", text: isEnabled ? "Switched on." : "Switched off. Nothing will be sent to your accountant." })
       return true
     } catch (error) {
-      setSaveMessage({ tone: "error", text: error instanceof Error ? error.message : "That didn't work. Please try again." })
+      setSaveMessage({ tone: "error", text: friendlyErrorMessage(error, "That didn't work. Please try again.") })
       return false
     } finally {
       setSwitching(false)
@@ -144,7 +145,7 @@ export function AccountantSection({ businesses }: AccountancySectionProps) {
       setSendMessage({ tone: "ok", text: mode === "test" ? `Test sent to ${to ?? "you"}.` : `Sent to ${to ?? "your accountant"}.` })
       return true
     } catch (error) {
-      setSendMessage({ tone: "error", text: error instanceof Error ? error.message : "The email could not be sent." })
+      setSendMessage({ tone: "error", text: friendlyErrorMessage(error, "The email could not be sent.") })
       return false
     } finally {
       setSending(null)

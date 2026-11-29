@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { friendlyErrorMessage } from "@/lib/plain-words"
 
 type ProviderAccountRecord = {
   id: string
@@ -270,7 +271,7 @@ export default function PaymentsPage() {
       if (!response.ok) throw new Error(data.error || "Unable to load the payment report.")
       setReport(data)
     } catch (error) {
-      setReportError(error instanceof Error ? error.message : "Unable to load the payment report.")
+      setReportError(friendlyErrorMessage(error, "Unable to load the payment report."))
     } finally {
       setReportLoading(false)
     }

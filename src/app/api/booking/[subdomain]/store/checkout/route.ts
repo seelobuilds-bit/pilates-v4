@@ -15,7 +15,7 @@ import {
 } from "@/lib/stripe-payment-processor"
 import { buildStockReservations, reserveVariantStock, restoreVariantStock } from "@/lib/store/inventory-reservations"
 import { paymentLocationScopeKey } from "@/lib/payments/payment-routing"
-import { providerRouteCutoverDecision, ProviderRouteCutoverError } from "@/lib/payments/provider-route-cutover"
+import { providerRouteCutoverDecision, ProviderRouteCutoverError, providerRouteCutoverPublicMessage } from "@/lib/payments/provider-route-cutover"
 import {
   getProviderCheckoutService,
   paymentProviderRuntimeEnvironment,
@@ -348,7 +348,7 @@ export async function POST(
     } catch (error) {
       if (error instanceof ProviderRouteCutoverError) {
         return NextResponse.json(
-          { error: error.message, code: error.code },
+          { error: providerRouteCutoverPublicMessage(error), code: error.code },
           { status: 409 }
         )
       }

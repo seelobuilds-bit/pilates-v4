@@ -277,6 +277,111 @@ export function describeCancellationReason(
   return /[.!?]$/.test(cleaned) ? cleaned : `${cleaned}.`
 }
 
+/**
+ * A short heading for grouping cancellations in reports ("Why clients leave"):
+ * every member cancellation inside the cut-off lands in one row, not one row each.
+ */
+export function cancellationReasonGroup(reason: string | null | undefined) {
+  const text = (reason || "").trim()
+  if (!text) return "No reason recorded"
+  const lead = parseAuditText(text).lead
+  const client = lead.match(/^client cancelled(?: via mobile)? \((FREE|LATE|NO_REFUND)\)/i)
+  if (client) return client[1].toUpperCase() === "FREE" ? "Member cancelled in time" : "Member cancelled too late"
+  if (/^client cancellation finali[sz]ed/i.test(lead)) return "Member cancelled and was refunded"
+  if (/^staff removed client from class/i.test(lead)) return "Removed by the studio or a teacher"
+  if (/^class cancelled by studio/i.test(lead)) return "Studio cancelled the class"
+  if (/^membership (renewal|payment)/i.test(lead)) return "Membership payment problem"
+  if (/card|payment|checkout|refund/i.test(lead)) return "Payment didn't go through"
+  return describeCancellationReason(text)?.replace(/\.$/, "") || "No reason recorded"
+}
+
+// ---------------------------------------------------------------------------
+// Membership and pack renewal problems (stored as billingFailureMessage)
+// ---------------------------------------------------------------------------
+
+const BILLING_PROBLEM_WORDS: Array<[RegExp, { staff: string; member: string }]> = [
+  [/quarantined|could not be proven safe/i, {
+    staff: "Automatic renewal is on hold because we couldn't confirm when it's due. Nothing was charged. Check the dates, then restart it.",
+    member: "Your automatic renewal is on hold. Nothing was charged. The studio will be in touch.",
+  }],
+  [/requires action|requires_action|requires_payment_method|authentication/i, {
+    staff: "The member's bank wants them to confirm the payment, or the card needs replacing. Ask them to update their card in their account.",
+    member: "Your bank needs you to confirm this payment, or your card needs replacing. Please update your card.",
+  }],
+  [/retry windows have passed|permitted renewal attempts|retry_cap/i, {
+    staff: "Renewal is paused: the card was declined on every try. Ask the member to update their card.",
+    member: "Your renewal is paused because your card was declined. Please update your card.",
+  }],
+  [/declined|card was declined|insufficient funds|expired card/i, {
+    staff: "The card was declined. Ask the member to update their card.",
+    member: "Your card was declined. Please update your card.",
+  }],
+  [/credit settlement is in progress/i, {
+    staff: "Payment received. The credits are being added.",
+    member: "Payment received. Your credits are being added.",
+  }],
+  [/refill payment is being verified/i, {
+    staff: "Checking the pack refill payment.",
+    member: "We're checking your pack refill payment.",
+  }],
+  [/backup stripe purchases are one-time|never renew automatically/i, {
+    staff: "This was a one-off purchase, so it doesn't renew on its own.",
+    member: "This was a one-off purchase, so it doesn't renew on its own.",
+  }],
+  [/member updated their payment method\. studio review/i, {
+    staff: "The member added a new card. Check the membership, then restart billing.",
+    member: "Thanks, your new card is saved. The studio will restart your renewal.",
+  }],
+  [/can no longer be used|payment method needs attention/i, {
+    staff: "The saved card can't be used any more. Ask the member to add a new one.",
+    member: "Your saved card can't be used any more. Please add a new one.",
+  }],
+]
+
+/**
+ * A membership or pack's stored billing problem in plain words. Always returns text
+ * when there was a message (the apps treat "has a message" as "needs attention").
+ */
+export function describeBillingProblem(message: string | null | undefined, audience: "staff" | "member" = "staff") {
+  const text = (message || "").trim()
+  if (!text) return message ?? null
+  for (const [pattern, words] of BILLING_PROBLEM_WORDS) {
+    if (pattern.test(text)) return words[audience]
+  }
+  const cleaned = text
+    .replace(/\s*Safety reason:[^.]*\.?/gi, "")
+    .replace(/\s*\(([a-z]+_[a-z_]+)\)/g, "")
+    .replace(/\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/g, (code) => humanizeCode(code).toLowerCase())
+    .replace(/\s+/g, " ")
+    .trim()
+  return cleaned || (audience === "member" ? "There's a problem with this payment. Please contact the studio." : "There's a problem with this payment.")
+}
+
+// ---------------------------------------------------------------------------
+// Payment companies
+// ---------------------------------------------------------------------------
+
+const PAYMENT_PROVIDER_WORDS: Record<string, string> = {
+  STRIPE: "Stripe",
+  SUMUP: "SumUp",
+  PAYPAL: "PayPal",
+  PAYPAL_BRAINTREE: "PayPal",
+  BRAINTREE: "PayPal",
+  CHECKOUT_COM: "Checkout.com",
+  MOLLIE: "Mollie",
+  ADYEN: "Adyen",
+  SQUARE: "Square",
+  GOCARDLESS: "GoCardless",
+  MANUAL: "Recorded by the studio",
+  CASH: "Cash",
+}
+
+export function describePaymentProvider(provider: string | null | undefined) {
+  const key = (provider || "").trim().toUpperCase()
+  if (!key) return ""
+  return PAYMENT_PROVIDER_WORDS[key] || humanizeCode(key)
+}
+
 // ---------------------------------------------------------------------------
 // Status words
 // ---------------------------------------------------------------------------
@@ -309,6 +414,10 @@ const PAYMENT_STATUS_WORDS: Record<string, string> = {
   DISPUTED: "Disputed by the customer",
   EXPIRED: "Not finished in time",
   VOID: "Cancelled",
+  VERIFYING: "Checking with the card company",
+  CHARGED: "Paid",
+  NOT_CHARGED: "Not charged",
+  UNKNOWN: "Not sure yet",
 }
 
 const REFUND_STATUS_WORDS: Record<string, string> = {
@@ -340,7 +449,10 @@ const MEMBERSHIP_STATUS_WORDS: Record<string, string> = {
   ENDED: "Ended",
   EXPIRED: "Ended",
   PENDING: "Starting soon",
+  PENDING_PAYMENT: "Waiting for payment",
+  MANUAL_REVIEW: "Needs checking by the studio",
   SCHEDULED_CANCEL: "Ends at the end of this period",
+  REFUNDED: "Refunded",
 }
 
 const WAITLIST_STATUS_WORDS: Record<string, string> = {
@@ -375,7 +487,36 @@ const MESSAGE_STATUS_WORDS: Record<string, string> = {
   COMPLETED: "Finished",
 }
 
-export type StatusKind = "booking" | "payment" | "refund" | "membership" | "waitlist" | "message"
+const ORDER_STATUS_WORDS: Record<string, string> = {
+  PENDING: "Waiting for payment",
+  PROCESSING: "Being prepared",
+  PAID: "Paid",
+  CONFIRMED: "Confirmed",
+  READY: "Ready to collect",
+  READY_FOR_PICKUP: "Ready to collect",
+  SHIPPED: "Sent",
+  DELIVERED: "Delivered",
+  COLLECTED: "Collected",
+  COMPLETED: "Done",
+  CANCELLED: "Cancelled",
+  REFUNDED: "Refunded",
+}
+
+const REQUEST_STATUS_WORDS: Record<string, string> = {
+  PENDING: "Waiting for a reply",
+  REQUESTED: "Waiting for a reply",
+  APPROVED: "Approved",
+  ACCEPTED: "Accepted",
+  DECLINED: "Declined",
+  REJECTED: "Declined",
+  DENIED: "Declined",
+  CANCELLED: "Cancelled",
+  SCHEDULED: "Booked in",
+  COMPLETED: "Done",
+  IN_PROGRESS: "In progress",
+}
+
+export type StatusKind = "booking" | "payment" | "refund" | "membership" | "waitlist" | "message" | "order" | "request"
 
 const STATUS_WORDS: Record<StatusKind, Record<string, string>> = {
   booking: BOOKING_STATUS_WORDS,
@@ -384,6 +525,25 @@ const STATUS_WORDS: Record<StatusKind, Record<string, string>> = {
   membership: MEMBERSHIP_STATUS_WORDS,
   waitlist: WAITLIST_STATUS_WORDS,
   message: MESSAGE_STATUS_WORDS,
+  order: ORDER_STATUS_WORDS,
+  request: REQUEST_STATUS_WORDS,
+}
+
+const INTERVAL_WORDS: Record<string, string> = {
+  DAY: "Daily",
+  WEEK: "Weekly",
+  MONTH: "Monthly",
+  QUARTER: "Every 3 months",
+  YEAR: "Yearly",
+  ANNUAL: "Yearly",
+  ONE_TIME: "One-off",
+}
+
+/** "month" -> "Monthly". */
+export function describeInterval(interval: string | null | undefined) {
+  const key = (interval || "").trim().toUpperCase().replace(/LY$/, "")
+  if (!key) return ""
+  return INTERVAL_WORDS[key] || INTERVAL_WORDS[(interval || "").trim().toUpperCase()] || humanizeCode(interval)
 }
 
 /** "PAST_DUE" (membership) -> "Payment overdue". Unknown codes fall back to humanizeCode. */
@@ -524,8 +684,8 @@ export function friendlyErrorMessage(
 // Dates and links
 // ---------------------------------------------------------------------------
 
-/** "Tue 2 Dec, 6:30pm" in the studio's time zone. */
-export function formatFriendlyDateTime(value: Date | string | null | undefined, timeZone: string) {
+/** "Tue 2 Dec, 6:30pm" in the studio's time zone ("Tue 2 Dec 2025, 6:30pm" with withYear). */
+export function formatFriendlyDateTime(value: Date | string | null | undefined, timeZone?: string, options: { withYear?: boolean } = {}) {
   if (!value) return ""
   const date = typeof value === "string" ? new Date(value) : value
   if (Number.isNaN(date.getTime())) return ""
@@ -534,13 +694,15 @@ export function formatFriendlyDateTime(value: Date | string | null | undefined, 
     weekday: "short",
     day: "numeric",
     month: "short",
+    ...(options.withYear ? { year: "numeric" as const } : {}),
     hour: "numeric",
     minute: "2-digit",
     hour12: true,
   }).formatToParts(date)
   const get = (type: string) => parts.find((part) => part.type === type)?.value || ""
   const dayPeriod = get("dayPeriod").replace(/\./g, "").replace(/\s/g, "").toLowerCase()
-  return `${get("weekday")} ${get("day")} ${get("month")}, ${get("hour")}:${get("minute")}${dayPeriod}`
+  const year = options.withYear ? ` ${get("year")}` : ""
+  return `${get("weekday")} ${get("day")} ${get("month")}${year}, ${get("hour")}:${get("minute")}${dayPeriod}`
 }
 
 /** "Tuesday 2 December" in the studio's time zone. */

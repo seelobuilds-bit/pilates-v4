@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { cancelClientBookingPlan } from "@/lib/client-booking-plans"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
-import { ProviderBookingPlanSubscriptionCancellationError } from "@/lib/payments/provider-booking-plan-subscription-cancellation"
+import { ProviderBookingPlanSubscriptionCancellationError, bookingPlanCancellationPublicMessage } from "@/lib/payments/provider-booking-plan-subscription-cancellation"
 
 export async function POST(
   request: NextRequest,
@@ -37,7 +37,7 @@ export async function POST(
     if (error instanceof ProviderBookingPlanSubscriptionCancellationError) {
       return NextResponse.json(
         {
-          error: error.message,
+          error: bookingPlanCancellationPublicMessage(error, "member"),
           code: error.code,
           manualReviewRequired:
             error.code !== "PROVIDER_BOOKING_PLAN_NOT_FOUND",
