@@ -1898,7 +1898,8 @@ enum NativeLiveMapper {
                 actionLabel: "Cancel",
                 actionKind: .cancel,
                 startsAt: parseISODate($0.startTime),
-                endsAt: parseISODate($0.endTime)
+                endsAt: parseISODate($0.endTime),
+                photoURL: classPhotoURL($0.classType.imageUrl)
             )
         }
         let availableCards = available.items.filter { $0.bookingId == nil || $0.bookingStatus == "CANCELLED" || $0.bookingStatus == "NO_SHOW" }.map {
@@ -1941,7 +1942,8 @@ enum NativeLiveMapper {
                 remainingSpots: $0.remainingSpots ?? max(0, $0.capacity - $0.bookedCount),
                 startsAt: parseISODate($0.startTime),
                 endsAt: parseISODate($0.endTime),
-                isOnWaitlist: isWaiting
+                isOnWaitlist: isWaiting,
+                photoURL: classPhotoURL($0.classType.imageUrl)
             )
         }
         let availableOffers = (catalog?.bookingCatalog ?? available.bookingCatalog ?? []).map { entry in
@@ -2713,6 +2715,12 @@ enum NativeLiveMapper {
         }
 
         return ("Done", .calm)
+    }
+
+    /// A class photo address that is safe to load: https only.
+    static func classPhotoURL(_ raw: String?) -> URL? {
+        guard let raw, let url = URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)), url.scheme?.lowercased() == "https" else { return nil }
+        return url
     }
 
     static func parseISODate(_ iso: String) -> Date? {

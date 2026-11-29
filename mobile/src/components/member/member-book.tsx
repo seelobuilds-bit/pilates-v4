@@ -7,7 +7,7 @@ import { useAuth } from "@/src/context/auth-context"
 import type { MobileScheduleItem } from "@/src/types/mobile"
 import { ClassPill, classActionWord } from "./class-sheet"
 import { creditsText, durationMinutes, hasStarted, longDay, sameDay, shortDay, spotsAreLow, spotsText, startOfDay, teacherFirstName, timeLabel } from "./member-format"
-import { haptic, memberAppSettings, memberShadow, memberTabBarSpace, memberType, photoFor, useMemberTheme, type MemberTheme } from "./member-theme"
+import { haptic, memberAppSettings, memberShadow, memberTabBarSpace, memberType, classPhoto, useMemberTheme, type MemberTheme } from "./member-theme"
 import { InlineError, MemberSheet, RadioRow, Thumb } from "./member-ui"
 import { useMemberBooking } from "./use-member-booking"
 
@@ -106,7 +106,7 @@ export function MemberBook() {
         {!!error && <View style={{ marginHorizontal: 16, marginTop: 10 }}><InlineError message={error} theme={theme} /></View>}
         <View style={{ gap: 10, paddingHorizontal: 16, paddingTop: 10 }}>
           {loading && classes.length === 0 ? <ActivityIndicator color={theme.deep} style={{ paddingVertical: 30 }} /> : null}
-          {classes.map((item) => <ClassRow key={item.id} item={item} photo={photoFor(photos, item.id)} theme={theme} threshold={bookingSettings?.lowAvailabilityThreshold} showLocation={!effectiveLocation && locations.length > 1} onPress={() => open(item)} />)}
+          {classes.map((item) => <ClassRow key={item.id} item={item} photo={classPhoto(item, photos)} theme={theme} threshold={bookingSettings?.lowAvailabilityThreshold} showLocation={!effectiveLocation && locations.length > 1} onPress={() => open(item)} />)}
           {!loading && !!available && classes.length === 0 && <View style={[styles.empty, { backgroundColor: theme.surface }, memberShadow.card]}>
             <Text style={{ color: theme.text, fontSize: 20, fontWeight: "800", letterSpacing: -0.4 }}>No classes this day</Text>
             <Text style={{ color: theme.muted, fontSize: 15, fontWeight: "500" }}>{nextDayWithClasses ? "There are classes coming up soon." : "Try another day."}</Text>

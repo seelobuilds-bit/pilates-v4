@@ -285,6 +285,8 @@ export interface MobileScheduleItem {
     id: string
     name: string
     price: number
+    /** The class's own photo: members only, and only while the studio's branding switch is on. */
+    imageUrl?: string | null
   }
   teacher: {
     id: string

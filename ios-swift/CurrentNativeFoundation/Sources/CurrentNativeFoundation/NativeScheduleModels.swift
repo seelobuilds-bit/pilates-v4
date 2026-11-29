@@ -75,6 +75,8 @@ public struct NativeBookingCard: Equatable, Sendable, Identifiable {
     public let startsAt: Date?
     public let endsAt: Date?
     public let isOnWaitlist: Bool
+    /// The class's own photo (https only), when the studio has given the class one.
+    public let photoURL: URL?
 
     public init(
         id: String,
@@ -98,7 +100,8 @@ public struct NativeBookingCard: Equatable, Sendable, Identifiable {
         cancelConfirmationMessage: String? = nil,
         startsAt: Date? = nil,
         endsAt: Date? = nil,
-        isOnWaitlist: Bool = false
+        isOnWaitlist: Bool = false,
+        photoURL: URL? = nil
     ) {
         self.id = id
         self.sessionId = sessionId
@@ -122,6 +125,7 @@ public struct NativeBookingCard: Equatable, Sendable, Identifiable {
         self.startsAt = startsAt
         self.endsAt = endsAt
         self.isOnWaitlist = isOnWaitlist
+        self.photoURL = photoURL
     }
 }
 

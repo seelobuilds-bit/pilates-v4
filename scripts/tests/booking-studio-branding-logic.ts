@@ -133,6 +133,16 @@ for (const route of ["src/app/api/studio/booking-photos/route.ts", "src/app/api/
   assert.match(read(route), /isStudioFeatureOn\(auth\.studioId, "booking\.studioBranding"\)/, `${route} refuses changes while the switch is off`)
 }
 
+// --- Phone apps: photos are only ADDED (never a renamed or missing field), members only, switch on ---
+const mobileSchedule = read("src/app/api/mobile/schedule/route.ts")
+assert.match(mobileSchedule, /const showStudioPhotos = await isStudioFeatureOn\(studio\.id, "booking\.studioBranding"\)/)
+assert.match(mobileSchedule, /\.\.\.\(options\.photos \? \{ imageUrl: session\.classType\.imageUrl \?\? null \} : \{\}\)/)
+assert.match(mobileSchedule, /\.\.\.\(options\.photos \? \{ imageUrl: session\.location\.imageUrl \?\? null \} : \{\}\)/)
+assert.match(mobileSchedule, /items: sessions\.map\(\(session\) => mapSession\(session\)\)/, "owners and instructors get no photo keys")
+const mobileSession = read("src/app/api/mobile/schedule/[sessionId]/route.ts")
+assert.match(mobileSession, /\.\.\.\(showStudioPhotos \? \{ imageUrl: session\.classType\.imageUrl \?\? null \} : \{\}\)/)
+assert.match(mobileSession, /\.\.\.\(showStudioPhotos \? \{ imageUrl: session\.location\.imageUrl \?\? null \} : \{\}\)/)
+
 // --- Database change is additive and listed ------------------------------------------------------
 const sql = read("prisma/sql/add_class_type_and_location_photos.sql")
 assert.match(sql, /ALTER TABLE "ClassType" ADD COLUMN IF NOT EXISTS "imageUrl" TEXT;/)

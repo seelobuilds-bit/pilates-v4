@@ -6,7 +6,7 @@ import { useAuth } from "@/src/context/auth-context"
 import { purchaseConsent } from "@/src/lib/client-booking"
 import type { MobileClientCreditSnapshot, MobileScheduleItem } from "@/src/types/mobile"
 import { creditsText, durationMinutes, optionTotal, shortDay, spotsAreLow, spotsText, teacherFullName, timeLabel } from "./member-format"
-import { haptic, memberAppSettings, memberType, photoFor, rgba, useMemberTheme, type MemberTheme } from "./member-theme"
+import { haptic, memberAppSettings, memberType, classPhoto, rgba, useMemberTheme, type MemberTheme } from "./member-theme"
 import { BigButton, ConsentBlock, InlineError, InlineNotice, MemberSheet, Pill, RadioRow, SectionLabel, SpacesStepper, SuccessTick } from "./member-ui"
 import { useMemberBooking } from "./use-member-booking"
 
@@ -49,7 +49,7 @@ function ClassSheetBody({ base, theme }: { base: MobileScheduleItem; theme: Memb
   const [done, setDone] = useState<Done | null>(null)
   const [webClosed, setWebClosed] = useState(false)
 
-  const photo = photoFor(memberAppSettings(bootstrap).photos, item.id)
+  const photo = classPhoto(item, memberAppSettings(bootstrap).photos)
   const booked = !!item.bookingId
   const spaces = spacesFor(item)
   const quantity = clampQuantity(item, chosenQuantity)

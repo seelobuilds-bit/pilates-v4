@@ -815,6 +815,49 @@ async function main() {
     priceByClassTypeId.set(row.id, event.price)
   }
 
+  // Photos for each studio and class from her website (booking-branding, PR #389). The photo columns only
+  // exist once that change's SQL has run, so this is skipped on a database without them.
+  const photoColumns = await prisma.$queryRaw<Array<{ table_name: string }>>(Prisma.sql`
+    SELECT table_name FROM information_schema.columns
+    WHERE table_schema = current_schema() AND column_name = 'imageUrl' AND table_name IN ('Location', 'ClassType')`)
+  const hasPhotoColumn = (table: string) => photoColumns.some((row) => row.table_name === table)
+  const LOCATION_PHOTOS: Record<LocationKey, string> = {
+    Clane: "studio-clane-D7cqL1YX.jpg",
+    "Kildare Town": "studio-kildare-CvBJ8RGA.jpg",
+    Blessington: "studio-blessington-frHFkU0Y.jpg",
+    Bray: "studio-bray-HwpTWq-0.jpg",
+    Enfield: "studio-enfield-CSvaXUOi.jpg",
+    Limerick: "limerick-studio-3-hero-ShzYKmA2.jpg",
+  }
+  const CLASS_PHOTOS: Record<string, string> = {
+    classic: "limerick-reformer-instructor-SstEjynV.jpg",
+    sculpt: "studio-leg-raise-BXq3ftuK.jpg",
+    challenge: "studio-lunge-workout-CPBQYO3s.jpg",
+    gentle: "studio-instructor-helping-BEvRsPSn.jpg",
+    mat: "clients-mat-workout-CauWVV4O.jpg",
+    barre: "stock-barre-CjBr3svm.jpg",
+    yoga: "stock-yoga-C-vp18Hk.jpg",
+    "event:reformer-x-barre": "stock-barre-CjBr3svm.jpg",
+    "event:sunday-reset": "balance-studio-interior-hero-8fENvNoc.jpg",
+    "event:boo": "balance-studio-interior-hero-8fENvNoc.jpg",
+    "event:valentines": "studio-instructor-helping-BEvRsPSn.jpg",
+    "event:throwback": "limerick-reformer-instructor-SstEjynV.jpg",
+    "event:movember": "studio-lunge-workout-CPBQYO3s.jpg",
+  }
+  if (hasPhotoColumn("Location")) {
+    for (const [key, file] of Object.entries(LOCATION_PHOTOS)) {
+      const location = locationByKey.get(key as LocationKey)!
+      await prisma.$executeRaw(Prisma.sql`UPDATE "Location" SET "imageUrl" = ${`${SITE}/assets/${file}`} WHERE id = ${location.id} AND "studioId" = ${studioId}`)
+    }
+  }
+  if (hasPhotoColumn("ClassType")) {
+    for (const [key, file] of Object.entries(CLASS_PHOTOS)) {
+      const classType = classTypeByKey.get(key)!
+      await prisma.$executeRaw(Prisma.sql`UPDATE "ClassType" SET "imageUrl" = ${`${SITE}/assets/${file}`} WHERE id = ${classType.id} AND "studioId" = ${studioId}`)
+    }
+  }
+  console.log(`Studio and class photos: ${hasPhotoColumn("Location") && hasPhotoColumn("ClassType") ? "set" : "skipped (photo columns not on this database yet)"}`)
+
   await prisma.studioAppConfig.create({
     data: {
       studioId,
@@ -855,6 +898,7 @@ async function main() {
     ["marketing.fillQuietClasses", true],
     ["ads.contentLibrary", true],
     ["apps.memberNewLook", true],
+    ["booking.studioBranding", true],
   ] as const) {
     await prisma.studioFeatureSetting.create({ data: { studioId, key, value } })
   }
