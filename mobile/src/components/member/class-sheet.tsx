@@ -124,11 +124,8 @@ function ClassSheetBody({ base, theme }: { base: MobileScheduleItem; theme: Memb
 
   const chip = booked ? "Booked" : spotsText(item)
   const chipColor = !booked && low ? theme.warn : "#111111"
-  // With several ways to pay, the big picture or time block gives way so the choices stay in view.
-  const compactTop = mode === "options" && options.length > 1
   return <View>
-    {compactTop ? (chip ? <View style={[styles.chip, { position: "relative", top: 0, left: 0, alignSelf: "flex-start", backgroundColor: theme.soft }]}><Text style={{ color: chipColor, fontSize: 13, fontWeight: "700" }}>{chip}</Text></View> : null)
-    : photo ? <View style={styles.banner}>
+    {photo ? <View style={styles.banner}>
       <Image source={{ uri: photo }} contentFit="cover" transition={150} style={StyleSheet.absoluteFill} accessible={false} />
       {!!chip && <View style={[styles.chip, { backgroundColor: "rgba(255,255,255,0.94)" }]}><Text style={{ color: chipColor, fontSize: 13, fontWeight: "700" }}>{chip}</Text></View>}
     </View> : <View style={[styles.banner, styles.brandBanner, { backgroundColor: theme.brand }]}>
