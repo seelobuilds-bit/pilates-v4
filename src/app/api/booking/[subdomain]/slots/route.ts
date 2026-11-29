@@ -154,6 +154,7 @@ export async function GET(
                 duration: true,
                 price: true,
                 bookingFlowConfig: true,
+                imageUrl: true,
               },
             },
             location: true,
@@ -199,6 +200,7 @@ export async function GET(
                 duration: true,
                 price: true,
                 bookingFlowConfig: true,
+                imageUrl: true,
               },
             },
             location: true,
@@ -224,8 +226,8 @@ export async function GET(
           ? db.teacher.findUnique({ where: { id: teacherId }, select: { id: true, user: { select: { firstName: true, lastName: true } } } })
           : db.teacher.findFirst({ where: { studioId: studio.id }, select: { id: true, user: { select: { firstName: true, lastName: true } } } }),
         classTypeId
-          ? db.classType.findUnique({ where: { id: classTypeId }, select: { id: true, name: true, description: true, duration: true, price: true, bookingFlowConfig: true } })
-          : db.classType.findFirst({ where: { studioId: studio.id }, select: { id: true, name: true, description: true, duration: true, price: true, bookingFlowConfig: true } }),
+          ? db.classType.findUnique({ where: { id: classTypeId }, select: { id: true, name: true, description: true, duration: true, price: true, bookingFlowConfig: true, imageUrl: true } })
+          : db.classType.findFirst({ where: { studioId: studio.id }, select: { id: true, name: true, description: true, duration: true, price: true, bookingFlowConfig: true, imageUrl: true } }),
         locationId
           ? db.location.findUnique({ where: { id: locationId } })
           : db.location.findFirst({ where: { studioId: studio.id } }),

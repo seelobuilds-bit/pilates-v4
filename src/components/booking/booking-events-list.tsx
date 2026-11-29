@@ -5,13 +5,14 @@ import { CalendarDays, Clock, MapPin } from "lucide-react"
 import { formatCurrency } from "@/lib/utils"
 import { formatDateInTimeZone, formatTimeInTimeZone } from "@/lib/timezone"
 import { eventPriceLine } from "@/lib/class-event-settings"
+import { resolveBrandPalette } from "@/components/booking/brand-contrast"
 
 export type PublicEvent = {
   id: string
   startTime: string
   endTime: string
   timezone: string
-  classType: { id: string; name: string; description: string | null; duration: number }
+  classType: { id: string; name: string; description: string | null; duration: number; imageUrl?: string | null }
   location: { id: string; name: string; address: string | null; city: string | null }
   price: number
   currency: string
@@ -41,6 +42,8 @@ export function BookingEventsList({
   classTypeId,
   heading,
   primaryColor,
+  onPrimaryColor,
+  accentColor,
   hideWhenEmpty = false,
   onBook,
 }: {
@@ -50,11 +53,18 @@ export function BookingEventsList({
   classTypeId?: string | null
   heading?: string | null
   primaryColor: string
+  /** Text on the studio-colour button (dark for pale colours when the studio's full look is on). */
+  onPrimaryColor?: string
+  /** Brand colour used as an icon colour; defaults to the studio colour. */
+  accentColor?: string
   hideWhenEmpty?: boolean
   onBook: (event: PublicEvent) => void
 }) {
   const [events, setEvents] = useState<PublicEvent[] | null>(null)
   const [failed, setFailed] = useState(false)
+  // True when the studio's full look is switched on (the events list says so): readable text on
+  // pale studio colours, brand text in the readable second colour.
+  const [fullLook, setFullLook] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -64,7 +74,9 @@ export function BookingEventsList({
     fetch(`/api/booking/${subdomain}/events?${params.toString()}`, { cache: "no-store" })
       .then((response) => (response.ok ? response.json() : Promise.reject(new Error("failed"))))
       .then((data) => {
-        if (active) setEvents(Array.isArray(data?.events) ? data.events : [])
+        if (!active) return
+        setEvents(Array.isArray(data?.events) ? data.events : [])
+        setFullLook(data?.studioBranding === true)
       })
       .catch(() => {
         if (active) {
@@ -90,12 +102,14 @@ export function BookingEventsList({
     )
   }
 
-  const buttonStyle = { backgroundColor: primaryColor, borderColor: primaryColor, color: "#ffffff" }
+  const buttonText = onPrimaryColor || (fullLook ? resolveBrandPalette(primaryColor).onPrimary : "#ffffff")
+  const iconColor = accentColor || (fullLook ? "var(--studio-ink)" : primaryColor)
+  const buttonStyle = { backgroundColor: primaryColor, borderColor: primaryColor, color: buttonText }
   return (
     <section className="space-y-3" aria-label={heading || "Upcoming events"}>
       {heading ? (
         <div className="flex items-center gap-2">
-          <CalendarDays className="h-5 w-5" style={{ color: primaryColor }} />
+          <CalendarDays className="h-5 w-5" style={{ color: iconColor }} />
           <h2 className="text-lg font-semibold text-gray-900">{heading}</h2>
         </div>
       ) : null}
@@ -105,7 +119,11 @@ export function BookingEventsList({
           const whenLabel = formatDateInTimeZone(event.startTime, timeZone, { weekday: "long", day: "numeric", month: "long" })
           return (
             <div key={event.id} className="flex flex-col gap-3 rounded-2xl border border-gray-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="min-w-0 space-y-1">
+              {event.classType.imageUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element -- studio photos live on their own hosts
+                <img src={event.classType.imageUrl} alt="" className="h-36 w-full rounded-xl object-cover sm:h-24 sm:w-32 sm:shrink-0" />
+              ) : null}
+              <div className="min-w-0 flex-1 space-y-1">
                 <p className="font-semibold text-gray-900">{event.classType.name}</p>
                 <p className="flex items-center gap-1.5 text-sm text-gray-600">
                   <CalendarDays className="h-4 w-4 shrink-0" />

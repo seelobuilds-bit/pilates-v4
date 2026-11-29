@@ -16,7 +16,7 @@ export type PublicEventInput = {
     bookingFlowConfig: unknown
     stripeAccounts: readonly { locationId: string | null; currency: string; disabledAt: Date | null; status: string }[]
   }
-  classType: { id: string; name: string; description: string | null; duration: number; price: number; bookingFlowConfig: unknown }
+  classType: { id: string; name: string; description: string | null; duration: number; price: number; bookingFlowConfig: unknown; imageUrl?: string | null }
   session: {
     id: string
     startTime: Date
@@ -67,6 +67,8 @@ export function buildPublicEvent({ studio, classType, session, presentation }: P
       // Null when the studio unticked "Show the description on the booking page".
       description: publicClassTypeDescription(classType),
       duration: classType.duration,
+      // The event's photo; only filled in while the studio's full look is switched on.
+      imageUrl: classType.imageUrl ?? null,
     },
     location: {
       id: session.location.id,

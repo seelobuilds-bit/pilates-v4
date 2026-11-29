@@ -3,6 +3,7 @@ import { db } from "@/lib/db"
 import { NOT_CANCELLED_BY_STUDIO, PLACE_HOLDING_BOOKING_STATUSES } from "@/lib/class-capacity"
 import { resolveBookingFlowPresentationConfig } from "@/lib/booking-flow-presentation"
 import { buildPublicEvent } from "@/lib/public-events"
+import { isStudioFeatureOn } from "@/lib/studio-features/store"
 import { classEventSettingsFromConfig, EVENTS_LOOKAHEAD_DAYS } from "@/lib/class-event-settings"
 
 export const dynamic = "force-dynamic"
@@ -47,15 +48,17 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
     const classTypes = await db.classType.findMany({
       where: { studioId: studio.id, isActive: true, ...(classTypeId ? { id: classTypeId } : {}) },
-      select: { id: true, name: true, description: true, duration: true, price: true, bookingFlowConfig: true },
+      select: { id: true, name: true, description: true, duration: true, price: true, bookingFlowConfig: true, imageUrl: true },
     })
+    // Event photos show only with the studio's full look switched on.
+    const showPhotos = await isStudioFeatureOn(studio.id, "booking.studioBranding")
     const eventTypes = classTypes.filter((classType) => {
       if (hiddenClassTypeIds.has(classType.id)) return false
       const event = classEventSettingsFromConfig(classType.bookingFlowConfig)
       return event.isEvent && (scope === "all" || event.showOnBookingPage)
     })
     if (eventTypes.length === 0) {
-      return NextResponse.json({ events: [] }, { headers: { "Cache-Control": "no-store, max-age=0" } })
+      return NextResponse.json({ events: [], studioBranding: showPhotos }, { headers: { "Cache-Control": "no-store, max-age=0" } })
     }
 
     const sessions = await db.classSession.findMany({
@@ -93,7 +96,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
           bookingFlowConfig: studio.appConfig?.bookingFlowConfig,
           stripeAccounts: studio.stripeAccounts,
         },
-        classType: typeById.get(session.classTypeId)!,
+        classType: { ...typeById.get(session.classTypeId)!, imageUrl: showPhotos ? typeById.get(session.classTypeId)!.imageUrl : null },
         session: {
           ...session,
           placesTaken: session._count.bookings,
@@ -103,7 +106,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       })
     )
 
-    return NextResponse.json({ events, truncated }, { headers: { "Cache-Control": "no-store, max-age=0" } })
+    return NextResponse.json({ events, truncated, studioBranding: showPhotos }, { headers: { "Cache-Control": "no-store, max-age=0" } })
   } catch (error) {
     console.error("Failed to load events:", error)
     return NextResponse.json({ error: "Events could not be loaded" }, { status: 500 })

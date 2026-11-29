@@ -806,6 +806,13 @@ const readinessChecks: SqlReadinessCheck[] = [
     ],
   },
   {
+    sqlFile: "prisma/sql/add_class_type_and_location_photos.sql",
+    probes: [
+      { kind: "column", table: "ClassType", column: "imageUrl" },
+      { kind: "column", table: "Location", column: "imageUrl" },
+    ],
+  },
+  {
     sqlFile: "prisma/sql/add_special_offer_new_clients_only.sql",
     probes: [{ kind: "column", table: "SpecialOffer", column: "newClientsOnly" }],
   },
