@@ -11,6 +11,14 @@ import {
 import { studioHeaderLogoHeight } from "../../src/components/booking/studio-brand-header"
 import { normalizeBookingPhotoUrl } from "../../src/lib/booking-photos"
 import { STUDIO_FEATURES } from "../../src/lib/studio-features/registry"
+import {
+  DEFAULT_BOOKING_PHOTO_DISPLAY,
+  bookingClassPhoto,
+  getBookingPhotoDisplay,
+  normalizeBookingPhotoDisplay,
+  parseStudioBookingFlowConfig,
+  sanitizeStudioBookingFlowConfigInput,
+} from "../../src/lib/booking-flow-config"
 
 const root = process.cwd()
 const read = (path: string) => readFileSync(join(root, path), "utf8")
@@ -125,10 +133,10 @@ for (const page of ["src/app/(booking)/[subdomain]/book/page.tsx", "src/app/(boo
   const source = read(page)
   assert.match(source, /const onPrimaryColor = fullStudioBranding \? resolveBrandPalette\(primaryColor\)\.onPrimary : "#ffffff"/, page)
   assert.match(source, /const brandTextColor = fullStudioBranding \? "var\(--studio-ink\)" : primaryColor/, page)
-  assert.match(source, /const showStudioPhotos = fullStudioBranding/, page)
+  assert.match(source, /const showClassPhotos = fullStudioBranding && /, page)
 }
 assert.match(read("src/components/booking/booking-events-list.tsx"), /fullLook \? resolveBrandPalette\(primaryColor\)\.onPrimary : "#ffffff"/)
-assert.match(read("src/app/api/booking/[subdomain]/events/route.ts"), /imageUrl: showPhotos \?/, "event photos only with the switch on")
+assert.match(read("src/app/api/booking/[subdomain]/events/route.ts"), /imageUrl: showEventPhotos \?/, "event photos only with the switch on")
 for (const route of ["src/app/api/studio/booking-photos/route.ts", "src/app/api/studio/settings/booking-look/route.ts"]) {
   assert.match(read(route), /isStudioFeatureOn\(auth\.studioId, "booking\.studioBranding"\)/, `${route} refuses changes while the switch is off`)
 }
@@ -136,12 +144,45 @@ for (const route of ["src/app/api/studio/booking-photos/route.ts", "src/app/api/
 // --- Phone apps: photos are only ADDED (never a renamed or missing field), members only, switch on ---
 const mobileSchedule = read("src/app/api/mobile/schedule/route.ts")
 assert.match(mobileSchedule, /const showStudioPhotos = await isStudioFeatureOn\(studio\.id, "booking\.studioBranding"\)/)
-assert.match(mobileSchedule, /\.\.\.\(options\.photos \? \{ imageUrl: session\.classType\.imageUrl \?\? null \} : \{\}\)/)
-assert.match(mobileSchedule, /\.\.\.\(options\.photos \? \{ imageUrl: session\.location\.imageUrl \?\? null \} : \{\}\)/)
+assert.match(mobileSchedule, /\.\.\.\(options\.photos\s*\?\s*\{\s*imageUrl: bookingClassPhoto\(/)
+assert.match(mobileSchedule, /\.\.\.\(options\.photos \? \{ imageUrl: photoDisplay\.locations \? session\.location\.imageUrl \?\? null : null \} : \{\}\)/)
+assert.match(mobileSchedule, /mapSession\(session, \{ photos: showStudioPhotos, photoDisplay: bookingSettings\.photoDisplay \}\)/)
 assert.match(mobileSchedule, /items: sessions\.map\(\(session\) => mapSession\(session\)\)/, "owners and instructors get no photo keys")
 const mobileSession = read("src/app/api/mobile/schedule/[sessionId]/route.ts")
-assert.match(mobileSession, /\.\.\.\(showStudioPhotos \? \{ imageUrl: session\.classType\.imageUrl \?\? null \} : \{\}\)/)
-assert.match(mobileSession, /\.\.\.\(showStudioPhotos \? \{ imageUrl: session\.location\.imageUrl \?\? null \} : \{\}\)/)
+assert.match(mobileSession, /\.\.\.\(showStudioPhotos \? \{ imageUrl: bookingClassPhoto\(session\.classType\.imageUrl, photoDisplay, event\.isEvent\) \} : \{\}\)/)
+assert.match(mobileSession, /\.\.\.\(showStudioPhotos \? \{ imageUrl: photoDisplay\.locations \? session\.location\.imageUrl \?\? null : null \} : \{\}\)/)
+
+// --- "No photos" choices (Booking page settings): all shown by default, each kind on its own ---------
+assert.deepEqual(DEFAULT_BOOKING_PHOTO_DISPLAY, { events: true, locations: true, classTypes: true })
+assert.deepEqual(normalizeBookingPhotoDisplay(undefined), DEFAULT_BOOKING_PHOTO_DISPLAY, "saved settings from before keep every photo")
+assert.deepEqual(normalizeBookingPhotoDisplay({ events: false, locations: "no" }), { events: false, locations: true, classTypes: true })
+assert.deepEqual(getBookingPhotoDisplay(null), DEFAULT_BOOKING_PHOTO_DISPLAY)
+assert.deepEqual(parseStudioBookingFlowConfig({}).normal.photoDisplay, DEFAULT_BOOKING_PHOTO_DISPLAY)
+const savedChoice = sanitizeStudioBookingFlowConfigInput({ normal: { photoDisplay: { events: true, locations: false, classTypes: false } } })
+assert.deepEqual(savedChoice.normal.photoDisplay, { events: true, locations: false, classTypes: false }, "the choice survives saving")
+assert.deepEqual(getBookingPhotoDisplay(savedChoice), { events: true, locations: false, classTypes: false })
+const noClassPhotos = { events: true, locations: true, classTypes: false }
+assert.equal(bookingClassPhoto("https://x.test/a.jpg", noClassPhotos, false), null, "classes: no photo")
+assert.equal(bookingClassPhoto("https://x.test/a.jpg", noClassPhotos, true), "https://x.test/a.jpg", "an event follows the events choice")
+assert.equal(bookingClassPhoto("https://x.test/a.jpg", { ...noClassPhotos, events: false }, true), null)
+assert.equal(bookingClassPhoto(undefined, DEFAULT_BOOKING_PHOTO_DISPLAY, false), null)
+const eventsRoute = read("src/app/api/booking/[subdomain]/events/route.ts")
+assert.match(eventsRoute, /const showEventPhotos = showPhotos && getBookingPhotoDisplay\(studio\.appConfig\?\.bookingFlowConfig\)\.events/)
+assert.match(eventsRoute, /imageUrl: showEventPhotos \?/)
+for (const page of ["src/app/(booking)/[subdomain]/book/page.tsx", "src/app/(booking)/[subdomain]/embed/page.tsx"]) {
+  const source = read(page)
+  assert.match(source, /const showLocationPhotos = fullStudioBranding && photoDisplay\?\.locations !== false/, page)
+  assert.match(source, /const showClassPhotos = fullStudioBranding && photoDisplay\?\.classTypes !== false/, page)
+  assert.match(source, /const showEventPhotos = fullStudioBranding && photoDisplay\?\.events !== false/, page)
+  assert.match(source, /imageUrl=\{showEventPhotos \? selectedSlot\.classType\.imageUrl : null\}/, `${page}: event page photo`)
+  assert.match(source, /showPhotos=\{showLocationPhotos\}/, `${page}: studio picker`)
+  assert.match(source, /showClassPhotos=\{showClassPhotos\}/, `${page}: class cards`)
+}
+const flowEditor = read("src/components/studio/studio-booking-flow-editor.tsx")
+for (const id of ["booking-settings-photos-events", "booking-settings-photos-locations", "booking-settings-photos-classes"]) {
+  assert.ok(flowEditor.includes(`testId="${id}"`), `${id} switch in Booking page settings`)
+}
+assert.match(flowEditor, /\{photosAvailable \? \(/, "photo switches only while the studio's own look is on")
 
 // --- Database change is additive and listed ------------------------------------------------------
 const sql = read("prisma/sql/add_class_type_and_location_photos.sql")

@@ -79,7 +79,8 @@ export function BookingSelectionSteps({
   onNextDates,
   onSelectSlot,
   fullSlotsUnavailable = false,
-  showPhotos = false,
+  showLocationPhotos = false,
+  showClassPhotos = false,
 }: {
   step: Step
   locations: LocationOption[]
@@ -106,8 +107,10 @@ export function BookingSelectionSteps({
   onSelectSlot: (slot: SlotOption) => void
   // Special offer links: full classes show as "Full" and can't be picked (no waitlist).
   fullSlotsUnavailable?: boolean
-  // The studio's full look is on: class and studio photos show on their cards.
-  showPhotos?: boolean
+  // The studio's full look is on: studio (location) and class photos show on their cards, each
+  // unless the studio chose no photos for it in Booking page settings.
+  showLocationPhotos?: boolean
+  showClassPhotos?: boolean
 }) {
   if (step === "location") {
     return (
@@ -125,7 +128,7 @@ export function BookingSelectionSteps({
                 className="w-full p-4 border border-gray-200 rounded-2xl bg-white hover:border-violet-300 hover:bg-violet-50/30 transition-all flex items-start sm:items-center justify-between gap-3 text-left"
               >
                 <div className="flex min-w-0 items-center gap-3">
-                  {showPhotos && loc.imageUrl ? (
+                  {showLocationPhotos && loc.imageUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element -- studio photos live on their own hosts
                     <img src={loc.imageUrl} alt="" className="h-16 w-20 shrink-0 rounded-xl object-cover sm:h-20 sm:w-28" />
                   ) : null}
@@ -159,7 +162,7 @@ export function BookingSelectionSteps({
                 className="w-full p-4 border border-gray-200 rounded-2xl bg-white hover:border-violet-300 hover:bg-violet-50/30 transition-all text-left"
               >
                 <div className="flex items-start justify-between">
-                  {showPhotos && ct.imageUrl ? (
+                  {showClassPhotos && ct.imageUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element -- studio photos live on their own hosts
                     <img src={ct.imageUrl} alt="" className="mr-3 h-20 w-20 shrink-0 rounded-xl object-cover sm:h-24 sm:w-32" />
                   ) : null}

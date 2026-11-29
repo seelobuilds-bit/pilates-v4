@@ -5,6 +5,7 @@ import { resolveBookingFlowPresentationConfig } from "@/lib/booking-flow-present
 import { buildPublicEvent } from "@/lib/public-events"
 import { isStudioFeatureOn } from "@/lib/studio-features/store"
 import { classEventSettingsFromConfig, EVENTS_LOOKAHEAD_DAYS } from "@/lib/class-event-settings"
+import { getBookingPhotoDisplay } from "@/lib/booking-flow-config"
 
 export const dynamic = "force-dynamic"
 
@@ -50,8 +51,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       where: { studioId: studio.id, isActive: true, ...(classTypeId ? { id: classTypeId } : {}) },
       select: { id: true, name: true, description: true, duration: true, price: true, bookingFlowConfig: true, imageUrl: true },
     })
-    // Event photos show only with the studio's full look switched on.
+    // Event photos show only with the studio's full look switched on, and not when the studio
+    // chose "no event photos" in Booking page settings. `studioBranding` in the reply stays the
+    // full-look switch (the list uses it for readable button colours).
     const showPhotos = await isStudioFeatureOn(studio.id, "booking.studioBranding")
+    const showEventPhotos = showPhotos && getBookingPhotoDisplay(studio.appConfig?.bookingFlowConfig).events
     const eventTypes = classTypes.filter((classType) => {
       if (hiddenClassTypeIds.has(classType.id)) return false
       const event = classEventSettingsFromConfig(classType.bookingFlowConfig)
@@ -96,7 +100,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
           bookingFlowConfig: studio.appConfig?.bookingFlowConfig,
           stripeAccounts: studio.stripeAccounts,
         },
-        classType: { ...typeById.get(session.classTypeId)!, imageUrl: showPhotos ? typeById.get(session.classTypeId)!.imageUrl : null },
+        classType: { ...typeById.get(session.classTypeId)!, imageUrl: showEventPhotos ? typeById.get(session.classTypeId)!.imageUrl : null },
         session: {
           ...session,
           placesTaken: session._count.bookings,
