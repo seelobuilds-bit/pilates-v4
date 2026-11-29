@@ -117,6 +117,9 @@ export function BookingEventsList({
                   <MapPin className="h-4 w-4 shrink-0" />
                   {event.location.name}
                 </p>
+                {event.classType.description ? (
+                  <p className="line-clamp-3 whitespace-pre-line text-sm text-gray-500">{event.classType.description}</p>
+                ) : null}
                 <p className="text-sm">
                   <span className="font-semibold text-gray-900">{eventPriceLine(formatCurrency(event.price, event.currency))}</span>
                   <span className={event.isFull ? "text-amber-700" : "text-emerald-700"}> · {placesLabel(event)}</span>

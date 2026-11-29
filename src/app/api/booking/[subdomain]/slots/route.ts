@@ -21,6 +21,7 @@ import {
 } from "@/lib/booking-window"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import { loadHiddenEventClassTypeIds } from "@/lib/class-event-visibility"
+import { verifyClassBookingLink } from "@/lib/class-booking-link"
 
 const DEMO_SUBDOMAIN = (process.env.DEMO_STUDIO_SUBDOMAIN || "current-demo-admin").trim()
 
@@ -54,6 +55,12 @@ export async function GET(
     const teacherId = searchParams.get("teacherId")
     const date = searchParams.get("date")
     const classSessionId = searchParams.get("classSessionId")
+    // A staff "Copy booking link" (signed for this class) opens its class even when that class type
+    // is hidden from the booking page in Booking flow settings; without this the link fell back to
+    // the general booking flow. Hidden means "not listed", and checkout never refused them anyway.
+    const openedBySignedLink = classSessionId
+      ? verifyClassBookingLink({ studioId: studio.id, classSessionId, code: searchParams.get("link") })
+      : false
     const presentation = resolveBookingFlowPresentationConfig(studio.appConfig?.bookingFlowConfig)
     const hiddenClassTypeIds = new Set(presentation.hiddenClassTypeIds)
     const hiddenTeacherIds = new Set(presentation.hiddenTeacherIds)
@@ -128,7 +135,9 @@ export async function GET(
             studioId: studio.id,
             startTime: { gte: new Date() },
             ...NOT_CANCELLED_BY_STUDIO,
-            ...(hiddenClassTypeIds.size > 0 ? { classTypeId: { notIn: Array.from(hiddenClassTypeIds) } } : {}),
+            ...(hiddenClassTypeIds.size > 0 && !openedBySignedLink
+              ? { classTypeId: { notIn: Array.from(hiddenClassTypeIds) } }
+              : {}),
           },
           include: {
             teacher: {
@@ -268,7 +277,11 @@ export async function GET(
           endTime: session.endTime,
           timezone: session.timezone,
           teacher: presentTeacher(session.teacher, presentation),
-          classType: presentClassTypeName(session.classType, presentation),
+          // The class a signed link was made for keeps its own name, even if it is hidden from the list.
+          classType: presentClassTypeName(
+            session.classType,
+            openedBySignedLink ? { ...presentation, hiddenClassTypeIds: [] } : presentation
+          ),
           location: session.location,
           capacity: session.capacity,
           spotsLeft: Math.max(0, spotsLeft),
