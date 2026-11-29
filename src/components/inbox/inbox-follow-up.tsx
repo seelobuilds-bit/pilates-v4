@@ -344,7 +344,7 @@ export function InboxOutsideReplyNoteCard({ note }: { note: InboxOutsideReplyNot
       </p>
       {note.body ? <p className="mt-1 whitespace-pre-wrap break-words">{note.body}</p> : null}
       <p className="mt-1 text-xs text-gray-500">
-        {note.createdByName || "Studio team"} · {formatLocalDateTime(new Date(note.createdAt))}
+        {note.createdByName || "Studio team"} · {formatLocalDateTime(new Date(note.createdAt), { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" })}
       </p>
     </div>
   )
