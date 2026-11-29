@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { contrastRatio } from "../../src/components/booking/brand-contrast"
 import { buildStudioBrandCssVariables } from "../../src/lib/brand-color"
+import { fitStudioLogo } from "../../src/components/layout/studio-logo"
 import {
   DASHBOARD_BRAND_MIN_CONTRAST,
   buildDashboardBrandCssVariables,
@@ -112,7 +113,15 @@ assert.match(sidebar, /\{headerLogoUrl && useNewMenu \? \(/, "new look only")
 const logo = readFileSync("src/components/layout/studio-logo.tsx", "utf8")
 assert.match(logo, /readable\.crossOrigin = "anonymous"/, "tries to read the picture so padding can be trimmed")
 assert.match(logo, /readable\.onerror = \(\) => \{/, "and shows it as it is when it may not be read")
-assert.match(logo, /if \(boxWidth > 0 && width > boxWidth\) \{/, "a wide logo is fitted to the width, with no empty bands")
+// Polish round 2: the logo sits in the middle of the column; a square or stacked logo (balance's
+// circle over its name) may be half as tall again, so it is not a small mark beside empty space.
+assert.deepEqual(fitStudioLogo({ width: 298, height: 246 }, 44, 176), { width: 80, height: 66 }, "balance's stacked logo")
+assert.deepEqual(fitStudioLogo({ width: 800, height: 200 }, 44, 176), { width: 176, height: 44 }, "a wide logo fills the width")
+assert.deepEqual(fitStudioLogo({ width: 1200, height: 150 }, 44, 176), { width: 176, height: 22 }, "a very wide one is fitted to it")
+assert.deepEqual(fitStudioLogo({ width: 100, height: 100 }, 68, 176), { width: 84, height: 84 }, "never taller than 84px")
+assert.equal(fitStudioLogo({ width: 0, height: 10 }, 44, 176), null)
+assert.match(logo, /className="flex w-full justify-center"/, "centred in the column")
+assert.match(sidebar, /const centredLogo = Boolean\(headerLogoUrl\) && useNewMenu && !isCompact/, "new look only")
 
 console.log("PASS: pale studio colours deepened for the dashboards only, strong ones untouched; shared pieces, profile menu and logo box in place")
 

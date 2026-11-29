@@ -45,7 +45,7 @@ export function SettingsFinder() {
   }, [router])
 
   return (
-    <div className="mb-8 max-w-3xl space-y-4">
+    <div className="mb-6 max-w-3xl space-y-4">
       <div className="relative">
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" aria-hidden="true" />
         <Input

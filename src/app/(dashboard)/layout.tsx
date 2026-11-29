@@ -10,6 +10,7 @@ import { SupportWidget } from "@/components/support/support-widget"
 import { StudioSupportAccessBanner } from "@/components/layout/studio-support-access-banner"
 import { DEFAULT_DASHBOARD_BRAND, buildDashboardBrandCssVariables, resolveDashboardDeepColor } from "@/lib/dashboard-brand"
 import { DEMO_THEME_PRIMARY_COLOR_COOKIE, resolveDemoThemePrimaryColor } from "@/lib/demo-theme"
+import { signInPathForCurrentPage } from "@/lib/sign-in-redirect"
 import { getStudioShellContext } from "@/lib/studio-shell-context"
 import type { CSSProperties } from "react"
 
@@ -21,11 +22,18 @@ export default async function DashboardLayout({
   const session = await getSession()
 
   if (!session?.user) {
-    redirect("/login")
+    // Signed out: to the sign-in page, which brings them back to the page they asked for.
+    redirect(await signInPathForCurrentPage())
   }
 
   const isStudioScopedRole = session.user.role === "OWNER" || session.user.role === "TEACHER"
   const studioShellContext = isStudioScopedRole ? await getStudioShellContext(session.user) : null
+
+  if (studioShellContext?.studioMissing && !session.user.isDemoSession) {
+    // The studio this sign-in belonged to is gone, so there is nothing to show: an empty
+    // dashboard helps nobody. Treat it as signed out.
+    redirect(await signInPathForCurrentPage({ ended: true }))
+  }
   let studioPrimaryColor: string | null = studioShellContext?.primaryColor ?? null
 
   if (session.user.isDemoSession) {
