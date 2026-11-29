@@ -343,7 +343,7 @@ function WaitingCard({
       {/* How long: the first thing the eye lands on. */}
       <span
         className={`flex w-14 shrink-0 flex-col items-center justify-center rounded-lg py-1.5 sm:w-[4.5rem] ${URGENCY_BLOCK[urgency]}`}
-        title={`Waiting since ${formatLocalDateTime(since)}`}
+        title={`Waiting since ${formatLocalDateTime(since, { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" })}`}
       >
         <span className="text-xl font-semibold leading-none tabular-nums sm:text-2xl">{wait.value}</span>
         {wait.unit ? <span className="mt-1 text-[11px] font-medium leading-none">{wait.unit}</span> : null}
@@ -420,7 +420,7 @@ function WaitingCompactRow({
           <span className="truncate text-sm font-semibold text-gray-900">{item.clientName}</span>
           <span
             className={`shrink-0 text-xs font-semibold tabular-nums ${URGENCY_TEXT[urgency]}`}
-            title={`Waiting since ${formatLocalDateTime(since)}`}
+            title={`Waiting since ${formatLocalDateTime(since, { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" })}`}
           >
             {shortWait(since, now)}
           </span>

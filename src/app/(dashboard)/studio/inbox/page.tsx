@@ -49,6 +49,8 @@ import type { InboxWaitingBoardItem } from "@/lib/inbox-waiting-board"
 import { formatLocalDate, formatLocalDateTime } from "@/lib/date-locale"
 
 const FOLLOW_UP_FILTER_STORAGE_KEY = "current:studio-inbox:follow-up-filter"
+// Message times without seconds, written the studio's way round: "25 Nov 2026, 4:09 pm".
+const MESSAGE_TIME: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }
 
 interface Message {
   id: string
@@ -1058,7 +1060,7 @@ export default function InboxPage() {
                         msg.direction === 'OUTBOUND' ? 'text-white/70' : 'text-gray-400'
                       }`}>
                         {msg.channel === 'EMAIL' ? <Mail className="h-3 w-3" /> : <MessageSquare className="h-3 w-3" />}
-                        <span>{formatLocalDateTime(new Date(msg.sentAt || msg.createdAt))}</span>
+                        <span>{formatLocalDateTime(new Date(msg.sentAt || msg.createdAt), MESSAGE_TIME)}</span>
                         {/* Owner and instructors share one conversation, so show who wrote each reply. */}
                         {msg.direction === 'OUTBOUND' && msg.fromName ? <span>• {msg.fromName}</span> : null}
                         {msg.direction === 'OUTBOUND' && msg.status === 'SENT' && <Check className="h-3 w-3" />}
@@ -1505,7 +1507,7 @@ export default function InboxPage() {
                         />
                       </p>
                       <p className={`text-xs mt-1 ${msg.direction === 'OUTBOUND' ? 'text-white/70' : 'text-gray-400'}`}>
-                        {formatLocalDateTime(new Date(msg.createdAt))}
+                        {formatLocalDateTime(new Date(msg.createdAt), MESSAGE_TIME)}
                       </p>
                     </div>
                   </div>
@@ -1526,6 +1528,8 @@ export default function InboxPage() {
                     onClick={handleSendSocialMessage}
                     disabled={!newSocialMessage.trim() || sending}
                     className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto"
+                    aria-label="Send"
+                    title="Send"
                   >
                     {sending ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
@@ -1625,6 +1629,8 @@ const InboxMessageComposer = memo(function InboxMessageComposer({
         <Button
           onClick={handleSend}
           disabled={!message.trim() || sending || disabled}
+          aria-label="Send"
+          title="Send"
           className={`w-full sm:w-auto ${
             composeType === "email"
               ? "bg-blue-600 hover:bg-blue-700"
