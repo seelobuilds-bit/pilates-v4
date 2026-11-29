@@ -117,3 +117,13 @@ assert.match(newHome, /storageKeyPrefix: "studio-home-layout-v1"/)
 assert.match(readFileSync("src/components/studio/use-dashboard-controls.ts", "utf8"), /const STORAGE_KEY_PREFIX = "studio-dashboard-layout-v1"/)
 
 console.log(`PASS: new menu behind dashboard.simpleMenu (off by default); ${newHrefs.length} links, none lost, every address exists; home icons one colour`)
+
+// --- Pop-up titles ------------------------------------------------------------------------------
+// Pop-ups render outside the dashboard frame; on the new look their titles get the dashboard's
+// heading font. The rule only applies under the mark the new look sets, never for today's look.
+const layout = readFileSync("src/app/(dashboard)/layout.tsx", "utf8")
+assert.match(layout, /<DashboardLookFlag look=\{studioShellContext\?\.simpleMenuEnabled \? "simple" : null\} \/>/)
+const css = readFileSync("src/app/globals.css", "utf8")
+assert.match(css, /html\[data-dash-look="simple"\] :is\(\[role="dialog"\], \[role="alertdialog"\]\) :is\(h1, h2, h3, h4, h5, h6\) \{\s*font-family: var\(--font-body\), sans-serif;/)
+assert.equal((css.match(/data-dash-look/g) ?? []).length, 1, "nothing else in the styles keys off the new look")
+console.log("PASS: pop-up titles use the dashboard font on the new look only")

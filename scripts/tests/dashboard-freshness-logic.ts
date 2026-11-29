@@ -8,7 +8,13 @@ import { join } from "node:path"
 // and the browser kept an instant preview for six hours.
 const root = process.cwd()
 const page = readFileSync(join(root, "src/app/(dashboard)/studio/page.tsx"), "utf8")
-const view = readFileSync(join(root, "src/components/studio/DashboardView.tsx"), "utf8")
+// The browser preview lives in the bookkeeping both looks of the home page share (29 Nov 2026).
+const view = readFileSync(join(root, "src/components/studio/use-dashboard-controls.ts"), "utf8")
+for (const look of ["DashboardView.tsx", "DashboardHome.tsx"]) {
+  const source = readFileSync(join(root, "src/components/studio", look), "utf8")
+  assert.match(source, /useDashboardControls\(/, `${look} uses the shared bookkeeping`)
+  assert.doesNotMatch(source, /DASHBOARD_STATE_CACHE/, `${look} keeps no preview of its own`)
+}
 
 assert.match(page, /_freshnessMinute: number/, "the server cache key includes the current minute")
 assert.match(page, /Math\.floor\(now\.getTime\(\) \/ 60_000\)/, "the page passes the current minute")
