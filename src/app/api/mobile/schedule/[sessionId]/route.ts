@@ -2,6 +2,7 @@ import { BookingStatus } from "@prisma/client"
 import { classPlacePriceForDisplay, parseStudioBookingFlowConfig } from "@/lib/booking-flow-config"
 import { formatPublicAvailability } from "@/lib/public-booking-availability"
 import { NextRequest, NextResponse } from "next/server"
+import { isStudioFeatureOn } from "@/lib/studio-features/store"
 import { db } from "@/lib/db"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
@@ -152,6 +153,7 @@ export async function GET(
             duration: true,
             price: true,
             bookingFlowConfig: true,
+            imageUrl: true,
           },
         },
         teacher: {
@@ -174,6 +176,7 @@ export async function GET(
             city: true,
             state: true,
             zipCode: true,
+            imageUrl: true,
           },
         },
         _count: {
@@ -358,6 +361,8 @@ export async function GET(
         hasActiveBooking,
       })
 
+      // Class and studio photos for members while the studio's own look (booking.studioBranding) is on.
+      const showStudioPhotos = await isStudioFeatureOn(studio.id, "booking.studioBranding")
       return NextResponse.json({
         ...basePayload,
         session: {
@@ -365,6 +370,11 @@ export async function GET(
           classType: {
             ...basePayload.session.classType,
             name: bookingSettings.hideClassTypeNames ? "Class" : basePayload.session.classType.name,
+            ...(showStudioPhotos ? { imageUrl: session.classType.imageUrl ?? null } : {}),
+          },
+          location: {
+            ...basePayload.session.location,
+            ...(showStudioPhotos ? { imageUrl: session.location.imageUrl ?? null } : {}),
           },
           teacher: {
             ...basePayload.session.teacher,
