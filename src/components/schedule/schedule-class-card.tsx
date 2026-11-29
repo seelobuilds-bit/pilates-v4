@@ -219,7 +219,7 @@ export function BookedFaces({
           <ul className="mt-2 max-h-60 space-y-1 overflow-y-auto">
             {people.map((person) => (
               <li key={person.key} className="flex items-center gap-2">
-                <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-violet-100 text-[9px] font-semibold text-violet-700">
+                <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-gray-100 text-[9px] font-semibold text-gray-700">
                   {person.initials}
                 </span>
                 <span className="min-w-0 flex-1 truncate text-gray-800">{person.name}</span>

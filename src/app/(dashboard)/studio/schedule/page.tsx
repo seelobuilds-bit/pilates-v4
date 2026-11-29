@@ -142,8 +142,9 @@ type ScheduleView = "week" | "day" | "list"
 
 const dayNames = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]
 
-// One colour per location, used for the small dot on cards and tabs.
-const locationDotColors = ["bg-violet-500", "bg-blue-500", "bg-emerald-500", "bg-amber-500", "bg-pink-500", "bg-teal-500"]
+// One colour per location, used for the small dot on cards, columns and the location picker.
+// Fixed colours (not the studio's), so a dot reads the same inside drop-down lists.
+const locationDotColors = ["bg-indigo-500", "bg-blue-500", "bg-emerald-500", "bg-amber-500", "bg-pink-500", "bg-teal-500"]
 
 // Per-viewer conveniences only: which view and which location the owner last looked at.
 const VIEW_STORAGE_KEY = "current.schedule.view"
