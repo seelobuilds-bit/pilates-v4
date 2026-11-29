@@ -15,7 +15,6 @@ import {
   ClipboardList,
   Clapperboard,
   Globe,
-  PartyPopper,
   Lock,
   MapPin,
   Megaphone,
@@ -33,6 +32,8 @@ export type NavLink = {
   /** Where the link goes. May carry a query (for a tab of a page), e.g. "/studio/marketing?tab=offers". */
   href: string
   label: string
+  /** New menu: the name to show instead where the Classes page also lists events and pop-ups. */
+  labelWithEvents?: string
   icon: ComponentType<{ className?: string }>
 }
 
@@ -116,12 +117,13 @@ export const studioMenuGroups: NavGroup[] = [
     ],
   },
   {
-    title: "Classes & events",
+    title: "Booking",
     hint: "What clients book",
     links: [
-      { href: "/studio/classes", label: "Classes", icon: BookOpen },
-      // Only shown to studios whose Classes page has the Events & pop-ups tab (module filter).
-      { href: "/studio/classes?view=events", label: "Events & pop-ups", icon: PartyPopper },
+      // One link for both (Charlie, 29 Nov): the page itself switches between classes and events
+      // and pop-ups, so a second menu item for events only repeated it. The old address
+      // /studio/classes?view=events still opens the events side of the page.
+      { href: "/studio/classes", label: "Classes", labelWithEvents: "Classes & events", icon: BookOpen },
       { href: "/studio/booking-flow", label: "Booking page", icon: Globe },
       { href: "/studio/locations", label: "Locations", icon: MapPin },
     ],

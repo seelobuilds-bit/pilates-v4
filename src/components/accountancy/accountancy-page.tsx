@@ -55,7 +55,8 @@ export function AccountancyPage(props: AccountancySectionProps) {
           </p>
         </div>
         <Tabs value={tab} onValueChange={choose} className="space-y-5">
-          <TabsList className="flex h-auto w-full justify-start gap-1 overflow-x-auto rounded-xl bg-white p-1 shadow-sm">
+          {/* As wide as its buttons (it used to stretch across the page with empty space on the right); scrolls on a phone. */}
+          <TabsList className="h-auto w-fit max-w-full justify-start gap-1 overflow-x-auto rounded-xl bg-white p-1 shadow-sm">
             {TABS.map((item) => (
               <TabsTrigger
                 key={item.value}

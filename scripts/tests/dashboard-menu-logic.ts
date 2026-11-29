@@ -55,12 +55,12 @@ assert.equal(new Set(newHrefs).size, newHrefs.length, "no page appears twice in 
 for (const href of classicHrefs) assert.ok(newHrefs.includes(href), `${href} is still in the new menu`)
 assert.deepEqual(
   newHrefs.filter((href) => !classicHrefs.includes(href)).sort(),
-  ["/studio/booking-flow", "/studio/classes?view=events", "/studio/offers", "/studio/products"],
-  "the additions: Booking page, Events & pop-ups, Offers & codes (its own section) and Memberships & packs (the products page)"
+  ["/studio/booking-flow", "/studio/offers", "/studio/products"],
+  "the additions: Booking page, Offers & codes (its own section) and Memberships & packs (the products page)"
 )
 assert.deepEqual(
   studioMenuGroups.map((group) => group.title),
-  ["Today", "Classes & events", "Memberships & offers", "Clients", "Marketing", "Money", "Team"],
+  ["Today", "Booking", "Memberships & offers", "Clients", "Marketing", "Money", "Team"],
   "grouped around a studio's day"
 )
 assert.deepEqual(studioMenuFooterLinks.map((link) => link.href), ["/studio/task-tracker", "/studio/settings"], "Settings never folds away")
@@ -79,7 +79,7 @@ for (const href of newHrefs) {
   assert.ok(existsSync(file), `${href} opens an existing page (${file})`)
 }
 // Classes and ways of paying are told apart in the menu itself.
-const classesGroup = studioMenuGroups.find((group) => group.title === "Classes & events")
+const classesGroup = studioMenuGroups.find((group) => group.title === "Booking")
 const payGroup = studioMenuGroups.find((group) => group.title === "Memberships & offers")
 assert.ok(classesGroup?.hint && payGroup?.hint, "both groups say in plain words what they are")
 assert.ok(!payGroup?.links.some((link) => link.href.startsWith("/studio/classes")))
@@ -107,7 +107,12 @@ assert.match(sidebar, /<Icon className=\{cn\("h-5 w-5 shrink-0", isActive \? "te
 
 // Ads and Events & pop-ups follow their own switches, in both menus.
 assert.match(sidebar, /if \(link\.href === "\/studio\/marketing\/ads"\) return moduleAccess\.adsEnabled === true && moduleAccess\.marketingEnabled/, "Ads needs its switch and Marketing")
-assert.match(sidebar, /if \(link\.href === "\/studio\/classes\?view=events"\) return moduleAccess\.eventsTabEnabled === true/, "Events & pop-ups needs the events tab")
+// Third look (29 Nov): one menu item for classes and events, not two: the page has its own switch.
+assert.ok(!newHrefs.some((href) => href.includes("view=events")), "no second menu item for events")
+assert.equal(classesGroup?.links.filter((link) => link.href.startsWith("/studio/classes")).length, 1, "one link to the Classes page")
+assert.equal(classesGroup?.links[0].labelWithEvents, "Classes & events")
+assert.match(sidebar, /link\.labelWithEvents && moduleAccess\.eventsTabEnabled === true \? \{ \.\.\.link, label: link\.labelWithEvents \} : link/, "named Classes & events only where the page lists events too")
+assert.ok(studioLinkGroups.every((group) => group.links.every((link) => !link.labelWithEvents)), "today's menu keeps saying Classes")
 assert.match(sidebar, /adsEnabled: data\?\.adsEnabled === true/, "off unless the server says on")
 assert.match(shell, /ownerOnly \? isAdsOn\(studioId\)\.catch\(\(\) => false\) : Promise\.resolve\(false\)/, "Ads link: owners only, never the demo")
 assert.match(shell, /const adsEnabled = adsOn && modules\.marketingEnabled/)

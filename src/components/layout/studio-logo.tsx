@@ -10,9 +10,9 @@ import { cn } from "@/lib/utils"
  * - It is as tall as the studio's logo-size setting allows, unless that would make it wider than
  *   the space it has; then it is as wide as the space and shorter. The box is always exactly the
  *   size of the picture, so there are no empty bands above and below a wide logo.
- * - It sits in the middle of the column. A square or stacked logo (a symbol over a name) would
- *   otherwise be a small mark in one corner with empty space beside it, so those are allowed to
- *   be half as tall again; a wide logo already fills the width.
+ * - It sits at the left, in line with the menu below it (Charlie, 29 Nov: centred "looks off").
+ *   A square or stacked logo (a symbol over a name) would otherwise be a small mark beside empty
+ *   space, so those are allowed to be half as tall again; a wide logo already fills the width.
  * - See-through padding around the artwork is trimmed off first, when the browser is allowed to
  *   read the picture (logos uploaded to CURRENT are; a logo linked from another website may not
  *   be, and is then shown as it is).
@@ -149,7 +149,7 @@ export function StudioLogo({
     // The outer box takes the caller's spacing; the inner one is measured, so padding never counts
     // as room for the picture.
     <div className={cn("min-w-0", className)}>
-      <div ref={boxRef} className="flex w-full justify-center" style={{ minHeight: picture ? undefined : Math.min(maxHeight, 40) }}>
+      <div ref={boxRef} className="flex w-full justify-start" style={{ minHeight: picture ? undefined : Math.min(maxHeight, 40) }}>
         {picture ? (
           <img
             src={picture.src}
