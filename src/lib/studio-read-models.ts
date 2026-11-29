@@ -1,9 +1,12 @@
 import { db } from "@/lib/db"
 import { buildScheduleClientAlertCounts } from "@/lib/schedule-alerts"
 import { getZonedDateFilterRangeUtc } from "@/lib/timezone"
-import type { BookingStatus, StudioCountry } from "@prisma/client"
+import { classEventSettingsFromConfig } from "@/lib/class-event-settings"
+import type { BookingStatus, StudioCountry, WaitlistStatus } from "@prisma/client"
 
 const OCCUPIED_BOOKING_STATUSES: BookingStatus[] = ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"]
+// The class page's waiting list shows the same two (people still waiting, and those offered a spot).
+const ACTIVE_WAITLIST_STATUSES: WaitlistStatus[] = ["WAITING", "NOTIFIED"]
 const CANCELLED_CLASS_AUDIT_MARKER = "Class cancelled by studio"
 
 export type StudioBrandingSummary = {
@@ -101,6 +104,7 @@ export async function fetchStudioScheduleClasses(whereClause: {
         select: {
           id: true,
           status: true,
+          attendeeName: true,
           client: {
             select: {
               id: true,
@@ -119,6 +123,11 @@ export async function fetchStudioScheduleClasses(whereClause: {
               status: { in: OCCUPIED_BOOKING_STATUSES },
             },
           },
+          waitlists: {
+            where: {
+              status: { in: ACTIVE_WAITLIST_STATUSES },
+            },
+          },
         },
       },
     },
@@ -128,6 +137,9 @@ export async function fetchStudioScheduleClasses(whereClause: {
   return classes.map((classSession) => ({
     ...classSession,
     ...buildScheduleClientAlertCounts(classSession.bookings),
+    // For the schedule cards: how many are waiting, and whether the class is an event or pop-up.
+    waitlistCount: classSession._count.waitlists,
+    isEvent: classEventSettingsFromConfig(classSession.classType.bookingFlowConfig).isEvent,
   }))
 }
 

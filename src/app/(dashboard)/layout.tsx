@@ -2,6 +2,7 @@ import { redirect } from "next/navigation"
 import { cookies } from "next/headers"
 import { getSession } from "@/lib/session"
 import { Sidebar } from "@/components/layout/sidebar"
+import { DashboardLookFlag } from "@/components/layout/dashboard-look-flag"
 import { DemoEntryScrollReset } from "@/components/layout/demo-entry-scroll-reset"
 import { SupportWidget } from "@/components/support/support-widget"
 import { StudioSupportAccessBanner } from "@/components/layout/studio-support-access-banner"
@@ -52,6 +53,7 @@ export default async function DashboardLayout({
       >
         Skip to content
       </a>
+      <DashboardLookFlag look={studioShellContext?.simpleMenuEnabled ? "simple" : null} />
       <Sidebar initialModuleAccess={studioShellContext ?? undefined} />
       {/* className stays the first attribute: scripts/tests/support-widget-layout-logic.ts reads it. */}
       <main className="app-scrollbar min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain bg-gray-50 pb-[calc(env(safe-area-inset-bottom)+5.5rem)] focus:outline-none lg:pb-8" id="main-content" tabIndex={-1}>

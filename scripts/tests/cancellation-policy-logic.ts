@@ -314,7 +314,7 @@ function run() {
     /onClick=\{\(\) => void fetchBookings\(\)\}/,
     "client account should let clients retry loading bookings without passing the click event as a request version"
   )
-  assert.match(accountPage, /setCancelBookingError\(error instanceof Error/, "client cancellation should surface API errors in the modal")
+  assert.match(accountPage, /setCancelBookingError\((error instanceof Error|friendlyErrorMessage\(error)/, "client cancellation should surface API errors in the modal")
   assert.match(
     accountPage,
     /if \(data\?\.creditRestored\)[\s\S]*fetchFreshClientProfile\(subdomain\)[\s\S]*setClient/,

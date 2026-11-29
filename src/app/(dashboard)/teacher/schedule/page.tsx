@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { formatDateInTimeZone, formatTimeRangeInTimeZone, resolveClassSessionTimeZone } from "@/lib/timezone"
+import { BookedFaces } from "@/components/schedule/schedule-class-card"
 import { 
   Calendar, 
   Clock, 
@@ -109,28 +110,21 @@ function getRosterNames(cls: ClassSession) {
   return (cls.bookings || []).map((booking) => `${booking.client.firstName} ${booking.client.lastName}`.trim())
 }
 
-function RosterPreview({ cls, limit }: { cls: ClassSession; limit?: number }) {
+// Who's booked as small initials (full list on hover or tap), unless the studio turned
+// "Show who's booked on the schedule" off, when only the counts beside it show.
+function RosterPreview({ cls, limit, showNames = true }: { cls: ClassSession; limit?: number; showNames?: boolean }) {
   const names = getRosterNames(cls)
-  const visibleNames = typeof limit === "number" ? names.slice(0, limit) : names
-  const remainingCount = Math.max(names.length - visibleNames.length, 0)
 
   return (
-    <div className="mt-3 flex flex-wrap gap-1.5">
-      <p className="w-full text-xs text-gray-500">
+    <div className="mt-3 space-y-1.5">
+      <p className="text-xs text-gray-500">
         Instructor: {cls.teacher.user.firstName} {cls.teacher.user.lastName}
         {!cls.canManageClass ? " · View only" : " · Your class"}
       </p>
-      {names.length === 0 ? <p className="w-full text-xs text-gray-400">No clients booked yet</p> : null}
-      <p className="w-full text-[11px] font-medium uppercase text-gray-400 md:hidden">Booked</p>
-      {visibleNames.map((name, index) => (
-        <span key={`${cls.id}-${name}-${index}`} className="rounded-full bg-gray-50 px-2 py-0.5 text-xs font-medium text-gray-700 md:bg-white md:shadow-sm">
-          {name}
-        </span>
-      ))}
-      {remainingCount > 0 && (
-        <span className="rounded-full bg-gray-50 px-2 py-0.5 text-xs font-medium text-gray-500 md:bg-white md:shadow-sm">
-          +{remainingCount} more
-        </span>
+      {!showNames ? null : names.length === 0 ? (
+        <p className="text-xs text-gray-400">No clients booked yet</p>
+      ) : (
+        <BookedFaces cls={cls} max={limit ?? 4} />
       )}
     </div>
   )
@@ -176,12 +170,15 @@ export default function TeacherSchedulePage() {
   
   // Delete confirmation
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  // Settings: "Show who's booked on the schedule" (on unless the studio turned it off).
+  const [showBookedNames, setShowBookedNames] = useState(true)
 
   useEffect(() => {
     let cancelled = false
     fetch("/api/teacher/schedule/view-settings", { cache: "no-store" })
       .then((response) => (response.ok ? response.json() : null))
-      .then((settings: { ownClassesFirst?: boolean; teacherId?: string } | null) => {
+      .then((settings: { ownClassesFirst?: boolean; teacherId?: string; showBookedNames?: boolean } | null) => {
+        if (!cancelled && settings?.showBookedNames === false) setShowBookedNames(false)
         if (cancelled || !settings?.ownClassesFirst || !settings.teacherId) return
         const storageKey = `current.teacherSchedule.view.${settings.teacherId}`
         let remembered: string | null = null
@@ -769,7 +766,7 @@ export default function TeacherSchedulePage() {
                         {cls._count.bookings}/{cls.capacity}
                       </Badge>
                     </div>
-                    <RosterPreview cls={cls} />
+                    <RosterPreview cls={cls} showNames={showBookedNames} />
                     {(cls.healthAlertCount > 0 || cls.noteAlertCount > 0) && (
                       <div className="mt-2 flex flex-wrap items-center gap-1">{renderAlertBadges(cls, true)}</div>
                     )}
@@ -829,7 +826,7 @@ export default function TeacherSchedulePage() {
                             {cls.location.name}
                           </p>
                           <div className="sm:col-span-2">
-                            <RosterPreview cls={cls} />
+                            <RosterPreview cls={cls} showNames={showBookedNames} />
                           </div>
                           <div className="flex items-center gap-2 justify-self-start sm:justify-self-end">
                             <Badge variant="secondary">
@@ -907,7 +904,7 @@ export default function TeacherSchedulePage() {
                                 {formatSessionTimeRange(cls)}
                               </p>
                               <p className="text-xs text-gray-400 mt-1">{cls.location.name}</p>
-                              <RosterPreview cls={cls} />
+                              <RosterPreview cls={cls} showNames={showBookedNames} />
                               {(cls.healthAlertCount > 0 || cls.noteAlertCount > 0) && (
                                 <div className="mt-1 flex flex-wrap items-center gap-1">{renderAlertBadges(cls)}</div>
                               )}
@@ -998,7 +995,7 @@ export default function TeacherSchedulePage() {
                             <MapPin className="h-3 w-3" />
                             {cls.location.name}
                           </p>
-                          <RosterPreview cls={cls} />
+                          <RosterPreview cls={cls} showNames={showBookedNames} />
                           <div className="flex items-center justify-between mt-2">
                             <div className="flex items-center gap-1">
                               <Users className="h-3 w-3 text-gray-400" />

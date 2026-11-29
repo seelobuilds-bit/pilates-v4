@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { ArrowLeft, Lock, Loader2, CheckCircle, AlertCircle } from "lucide-react"
 import { storeClientToken } from "@/lib/client-browser-session"
-import { normalizeClientAuthReturnTo } from "@/lib/gift-claim-return"
+import { clientAuthReturnLabel, normalizeClientAuthReturnTo } from "@/lib/gift-claim-return"
 
 function ResetPasswordForm({ subdomain }: { subdomain: string }) {
   const searchParams = useSearchParams()
@@ -103,9 +103,11 @@ function ResetPasswordForm({ subdomain }: { subdomain: string }) {
             {isSetup
               ? returnTo.includes("/vault/")
                 ? "Your password has been set successfully. Taking you back to your video..."
-                : "Your password has been set successfully. Taking you to your account..."
+                : clientAuthReturnLabel(returnTo) === "booking"
+                  ? "Your password has been set successfully. Taking you back to your booking..."
+                  : "Your password has been set successfully. Taking you to your account..."
               : returnTo
-                ? `Your password has been reset successfully. Taking you back to your ${returnTo.includes("/offer/") ? "offer" : returnTo.includes("/vault/") ? "video" : "gift"}...`
+                ? `Your password has been reset successfully. Taking you back to your ${clientAuthReturnLabel(returnTo)}...`
                 : "Your password has been reset successfully. Taking you to your account..."}
           </CardDescription>
         </CardHeader>
@@ -178,7 +180,9 @@ function ResetPasswordForm({ subdomain }: { subdomain: string }) {
           className="text-sm text-violet-600 hover:underline flex items-center gap-2"
         >
           <ArrowLeft className="h-4 w-4" />
-          {returnTo ? (returnTo.includes("/offer/") ? "Back to the offer" : returnTo.includes("/vault/") ? "Back to the video" : "Back to Gift") : "Back to Login"}
+          {returnTo
+            ? { offer: "Back to the offer", video: "Back to the video", booking: "Back to your booking", gift: "Back to Gift" }[clientAuthReturnLabel(returnTo) || "gift"]
+            : "Back to Login"}
         </a>
       </CardFooter>
     </Card>

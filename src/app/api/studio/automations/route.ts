@@ -12,6 +12,8 @@ import {
 } from "@/lib/automation-chain"
 import { Prisma } from "@prisma/client"
 import { normalizeCreditsLowThreshold } from "@/lib/marketing/credits-low"
+import { normalizeFillQuietClassesSettings } from "@/lib/marketing/fill-quiet-classes"
+import { fillQuietClassesSaveError } from "@/lib/marketing/fill-quiet-classes-gate"
 import {
   hasRepeatOnRejoinMarker,
   hasStopOnBookingMarker,
@@ -167,6 +169,7 @@ export async function POST(request: NextRequest) {
       reminderHours,
       reviewRequestFrequency,
       creditsThreshold,
+      fillClassSettings,
       locationId,
       segmentId,
       segmentIds,
@@ -218,6 +221,10 @@ export async function POST(request: NextRequest) {
     if (triggerError) {
       return NextResponse.json({ error: triggerError }, { status: 400 })
     }
+    const fillError = await fillQuietClassesSaveError({ studioId, trigger: String(trigger), steps })
+    if (fillError) {
+      return NextResponse.json({ error: fillError }, { status: 400 })
+    }
 
     const resolvedFormTemplate = await resolveFormTemplateForStudio(studioId, formTemplateId)
     if (typeof formTemplateId === "string" && formTemplateId.trim() && !resolvedFormTemplate) {
@@ -254,6 +261,9 @@ export async function POST(request: NextRequest) {
         reminderHours,
         reviewRequestFrequency: normalizeReviewRequestFrequency(reviewRequestFrequency),
         creditsThreshold: trigger === "CREDITS_LOW" ? normalizeCreditsLowThreshold(creditsThreshold) : null,
+        ...(trigger === "FILL_QUIET_CLASSES"
+          ? { fillClassSettings: normalizeFillQuietClassesSettings(fillClassSettings) }
+          : {}),
         locationId: locationId || null,
         segmentId: segments[0]?.id || null,
         templateId: resolvedMessageTemplate?.id || null,

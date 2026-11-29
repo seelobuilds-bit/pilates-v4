@@ -3,6 +3,7 @@ import { presentTeacher } from "@/lib/booking-flow-presentation"
 import { placesLeft } from "@/lib/class-capacity"
 import { inferLocationCurrency, locationPaymentAccountCurrency } from "@/lib/location-currency"
 import { resolveClassSessionTimeZone } from "@/lib/timezone"
+import { publicClassTypeDescription } from "@/lib/class-event-settings"
 
 // One upcoming event as the events box and "Upcoming events" show it (no customer details).
 // Kept free of database calls so the price, places and time zone rules can be tested directly.
@@ -15,7 +16,7 @@ export type PublicEventInput = {
     bookingFlowConfig: unknown
     stripeAccounts: readonly { locationId: string | null; currency: string; disabledAt: Date | null; status: string }[]
   }
-  classType: { id: string; name: string; description: string | null; duration: number; price: number; bookingFlowConfig: unknown }
+  classType: { id: string; name: string; description: string | null; duration: number; price: number; bookingFlowConfig: unknown; imageUrl?: string | null }
   session: {
     id: string
     startTime: Date
@@ -63,8 +64,11 @@ export function buildPublicEvent({ studio, classType, session, presentation }: P
     classType: {
       id: classType.id,
       name: classType.name,
-      description: classType.description,
+      // Null when the studio unticked "Show the description on the booking page".
+      description: publicClassTypeDescription(classType),
       duration: classType.duration,
+      // The event's photo; only filled in while the studio's full look is switched on.
+      imageUrl: classType.imageUrl ?? null,
     },
     location: {
       id: session.location.id,

@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { ArrowLeft, Mail, Loader2, CheckCircle } from "lucide-react"
-import { normalizeClientAuthReturnTo } from "@/lib/gift-claim-return"
+import { clientAuthReturnLabel, normalizeClientAuthReturnTo } from "@/lib/gift-claim-return"
 
 export default function ClientForgotPasswordPage({
   params
@@ -23,7 +23,7 @@ export default function ClientForgotPasswordPage({
   useEffect(() => {
     const search = new URLSearchParams(window.location.search)
     setEmail(search.get("email") || "")
-    // Only a gift claim or special offer on this studio, the same rule the server uses.
+    // Only a gift claim, special offer, video or class booking link on this studio, the same rule the server uses.
     setReturnTo(normalizeClientAuthReturnTo(search.get("returnTo"), subdomain) || "")
   }, [subdomain])
 
@@ -86,7 +86,9 @@ export default function ClientForgotPasswordPage({
               className="text-sm text-violet-600 hover:underline flex items-center gap-2"
             >
               <ArrowLeft className="h-4 w-4" />
-              {returnTo ? (returnTo.includes("/offer/") ? "Back to the offer" : "Back to Gift") : "Back to Login"}
+              {returnTo
+              ? { offer: "Back to the offer", video: "Back to the video", booking: "Back to your booking", gift: "Back to Gift" }[clientAuthReturnLabel(returnTo) || "gift"]
+              : "Back to Login"}
             </a>
           </CardFooter>
         </Card>
@@ -145,7 +147,9 @@ export default function ClientForgotPasswordPage({
             className="text-sm text-violet-600 hover:underline flex items-center gap-2"
           >
             <ArrowLeft className="h-4 w-4" />
-            {returnTo ? (returnTo.includes("/offer/") ? "Back to the offer" : "Back to Gift") : "Back to Login"}
+            {returnTo
+              ? { offer: "Back to the offer", video: "Back to the video", booking: "Back to your booking", gift: "Back to Gift" }[clientAuthReturnLabel(returnTo) || "gift"]
+              : "Back to Login"}
           </a>
         </CardFooter>
       </Card>

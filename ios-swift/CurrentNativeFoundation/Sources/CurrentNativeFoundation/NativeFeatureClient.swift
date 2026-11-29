@@ -132,6 +132,8 @@ public struct MobileScheduleClassType: Decodable, Sendable {
     public let id: String
     public let name: String
     public let price: Double
+    /// The class's own photo, sent to members when the studio's branding switch is on. Missing otherwise.
+    public var imageUrl: String? = nil
 }
 
 public struct MobileScheduleTeacher: Decodable, Sendable {

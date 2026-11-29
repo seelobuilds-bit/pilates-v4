@@ -55,9 +55,10 @@ export const TEXT_TEMPLATE_DEFINITIONS: readonly TextTemplateDefinition[] = [
   {
     type: "CLASS_CANCELLED",
     name: "Class cancelled",
-    body: "Hi {{firstName}}, sorry, {{className}} on {{date}} at {{time}} has been cancelled. Your email has the details. - {{studioName}}",
+    body: "Hi {{firstName}}, sorry, {{className}} on {{date}} at {{time}} has been cancelled. You can see the details in your account. - {{studioName}}",
     variables: ["firstName", "className", "date", "time", "locationName", "studioName"],
     legacyBodies: [
+      "Hi {{firstName}}, sorry, {{className}} on {{date}} at {{time}} has been cancelled. Your email has the details. - {{studioName}}",
       "Hi {{firstName}}, your {{className}} on {{date}} at {{time}} has been cancelled. We apologize for any inconvenience. - {{studioName}}",
       "{{studioName}}: Your {{className}} class on {{date}} has been cancelled. We apologize for the inconvenience.",
     ],
@@ -70,10 +71,10 @@ export const GROUPED_TEXT_WORDING = {
   BOOKING_CONFIRMATION:
     "Hi {{firstName}}, you are booked into {{count}} classes, starting with {{className}} on {{date}} at {{time}}, {{locationName}}. See you there! - {{studioName}}",
   CLASS_CANCELLED:
-    "Hi {{firstName}}, sorry, {{count}} of your classes have been cancelled, starting with {{className}} on {{date}} at {{time}}. Your email has the details. - {{studioName}}",
+    "Hi {{firstName}}, sorry, {{count}} of your classes have been cancelled, starting with {{className}} on {{date}} at {{time}}. You can see the details in your account. - {{studioName}}",
 } as const
 
-export const TEXT_TEST_WORDING = "Test text from CURRENT for {{studioName}}. If this arrived, the studio's texts are working."
+export const TEXT_TEST_WORDING = "Test text from Current for {{studioName}}. If this arrived, the studio's texts are working."
 
 export function getTextTemplateDefinition(type: SystemSmsType) {
   return TEXT_TEMPLATE_DEFINITIONS.find((definition) => definition.type === type) || null

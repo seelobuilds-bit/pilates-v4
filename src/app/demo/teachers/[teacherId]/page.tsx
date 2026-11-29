@@ -39,6 +39,7 @@ import {
   Trash2
 } from "lucide-react"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { humanizeCode } from "@/lib/plain-words"
 
 interface Teacher {
   id: string
@@ -1484,7 +1485,7 @@ export default function TeacherDetailPage({
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div className="rounded-lg border bg-gray-50 p-3">
                   <p className="text-xs uppercase tracking-wide text-gray-500">Status</p>
-                  <p className="mt-1 font-semibold text-gray-900">{selectedInvoice.status}</p>
+                  <p className="mt-1 font-semibold text-gray-900">{humanizeCode(selectedInvoice.status)}</p>
                 </div>
                 <div className="rounded-lg border bg-gray-50 p-3">
                   <p className="text-xs uppercase tracking-wide text-gray-500">Subtotal</p>

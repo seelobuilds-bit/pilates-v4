@@ -7,6 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { TASK_PRIORITIES, TASK_PRIORITY_LABELS as priorityLabels, TASK_STATUSES, TASK_STATUS_LABELS as statusLabels, taskFingerprint, taskIsDone, mayChangeTaskStatus, readableTaskNote, trackerStudioOptions, type TrackerTask, type TaskStatus, type TaskPriority } from "@/lib/task-tracker"
+import { friendlyErrorMessage } from "@/lib/plain-words"
 
 const selectClass="h-10 max-w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-900 disabled:opacity-50"
 const labelClass="grid gap-2 text-sm font-medium text-gray-700"
@@ -49,7 +50,7 @@ export function TaskTracker({previewTasks,defaultPriority="LOW"}:{previewTasks?:
       if(!response.ok) throw new Error(data.error || "Could not load the tracker.")
       setTasks(data.tasks);setHq(data.role==="HQ_ADMIN");setListedStudios(Array.isArray(data.studios)?data.studios:undefined)
       return true
-    }catch(e){setError(e instanceof Error?e.message:"Could not load the tracker.");return false}
+    }catch(e){setError(friendlyErrorMessage(e, "Could not load the tracker."));return false}
     finally{setLoading(false)}
   },[preview])
   useEffect(()=>{void load()},[load])
@@ -101,7 +102,7 @@ export function TaskTracker({previewTasks,defaultPriority="LOW"}:{previewTasks?:
       const reopened=change.status==="OPEN" && terminal(target)
       setNotice(!refreshed?"Saved. Refresh to see the latest list.":finished?`${target.meta.reference} marked completed and moved to the Completed list.`:reopened?`${target.meta.reference} reopened and moved back to the open list.`:`${target.meta.reference} saved to the tracker.`)
       if(refreshed && finished && hq)setUndo({id:target.id,status:target.status})
-    }catch(e){setError(e instanceof Error?e.message:"Could not save.")}
+    }catch(e){setError(friendlyErrorMessage(e, "Could not save."))}
     finally{setSaving(false)}
   }
   async function create(){
@@ -119,7 +120,7 @@ export function TaskTracker({previewTasks,defaultPriority="LOW"}:{previewTasks?:
       const data=await response.json()
       if(!response.ok)throw new Error(data.error||"Could not add the issue.")
       await load();setSelectedId(data.id);setKind("task");setStage("all");setQuery("");setShowNew(false);setDraft({title:"",description:"",priority:defaultPriority,studioId:""});setNote("");setNotice("New issue added.")
-    }catch(e){setError(e instanceof Error?e.message:"Could not add the issue.")}
+    }catch(e){setError(friendlyErrorMessage(e, "Could not add the issue."))}
     finally{setSaving(false)}
   }
   function complete(t:TrackerTask,withNote=false){void save({status:"RESOLVED",...(withNote&&note.trim()?{note}:{})},t)}

@@ -22,6 +22,7 @@ import {
   resolveBookingFlowOffer,
   resolveClassBookingFlowForLocation,
 } from "@/lib/booking-flow-config"
+import { newCustomersOnlyRuleError } from "@/lib/class-access-check"
 import {
   clientHasActiveMembershipForBookingWindow,
   getBookingStartDate,
@@ -269,6 +270,14 @@ export async function POST(
         },
       })
       if (eventRuleError) throw new BookingRuleError(eventRuleError)
+
+      // A class switched to "new customers only" (off for every class unless a studio turns it on).
+      const newCustomersOnlyError = await newCustomersOnlyRuleError(tx, {
+        studioId: studio.id,
+        clientId: decoded.clientId,
+        classes: orderedClassSessions.map((session) => ({ classSessionId: session.id, classType: session.classType })),
+      })
+      if (newCustomersOnlyError) throw new BookingRuleError(newCustomersOnlyError)
 
       if (!isBookingTypeAllowed(bookingFlow, resolvedBookingType)) {
         throw new Error("This class does not allow that booking option")

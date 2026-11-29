@@ -40,6 +40,7 @@ import {
 } from "@/lib/signup-waiver"
 import { cn } from "@/lib/utils"
 import { ClipboardList, FilePenLine, FileSignature, Loader2, Plus, ShieldCheck, Trash2 } from "lucide-react"
+import { friendlyErrorMessage } from "@/lib/plain-words"
 
 type TemplateEditorState = {
   title: string
@@ -364,7 +365,7 @@ export function ClientFormsPanel({
       setSignupDialogOpen(false)
     } catch (saveError) {
       console.error("Failed to save sign-up waiver:", saveError)
-      setSignupError(saveError instanceof Error ? saveError.message : "Failed to save the sign-up waiver")
+      setSignupError(friendlyErrorMessage(saveError, "Failed to save the sign-up waiver"))
     } finally {
       setSavingSignup(false)
     }
@@ -449,7 +450,7 @@ export function ClientFormsPanel({
       setTemplateDialogOpen(false)
     } catch (saveError) {
       console.error("Failed to save form template:", saveError)
-      setError(saveError instanceof Error ? saveError.message : "Failed to save form")
+      setError(friendlyErrorMessage(saveError, "Failed to save form"))
     } finally {
       setSavingTemplate(false)
     }
@@ -500,7 +501,7 @@ export function ClientFormsPanel({
       setSubmissionDialogOpen(false)
     } catch (saveError) {
       console.error("Failed to save form submission:", saveError)
-      setError(saveError instanceof Error ? saveError.message : "Failed to save submission")
+      setError(friendlyErrorMessage(saveError, "Failed to save submission"))
     } finally {
       setSavingSubmission(false)
     }

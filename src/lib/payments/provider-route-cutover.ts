@@ -15,6 +15,18 @@ export class ProviderRouteCutoverError extends Error {
   }
 }
 
+/**
+ * What a member or studio reads when online payments aren't set up for this place.
+ * The technical message and code stay in the logs.
+ */
+export const PAYMENT_SETUP_PUBLIC_MESSAGE =
+  "Online payment isn't set up for this location yet, so nothing was charged. Please contact the studio, or pay in person."
+
+export function providerRouteCutoverPublicMessage(error: ProviderRouteCutoverError) {
+  console.warn("[payments] payment route not ready", { code: error.code, message: error.message })
+  return PAYMENT_SETUP_PUBLIC_MESSAGE
+}
+
 export function providerRouteCutoverDecision(input: {
   configuredRoutes: ReadonlyArray<{
     purpose: PaymentRoutePurpose

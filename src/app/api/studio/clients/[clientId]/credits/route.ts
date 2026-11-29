@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { friendlyErrorMessage } from "@/lib/plain-words"
 import { randomUUID } from "node:crypto"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
@@ -130,7 +131,7 @@ export async function PATCH(
       return NextResponse.json({ error: error.message }, { status: error.status })
     }
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Failed to adjust credits" },
+      { error: friendlyErrorMessage(error, "The credits couldn't be changed. Nothing was saved. Please try again.") },
       { status: 500 }
     )
   }

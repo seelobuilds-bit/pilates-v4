@@ -18,6 +18,7 @@ import {
   type MarketingPreviewBranding,
 } from "@/lib/marketing-message-preview"
 import { ArrowLeft, FileText, Loader2, Save, Send, Trash2 } from "lucide-react"
+import { friendlyErrorMessage } from "@/lib/plain-words"
 
 type TemplateType = "EMAIL" | "SMS"
 
@@ -107,7 +108,7 @@ export default function TemplateDetailPage() {
           })
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load template")
+        setError(friendlyErrorMessage(err, "Failed to load template"))
       } finally {
         setLoading(false)
       }
@@ -142,7 +143,7 @@ export default function TemplateDetailPage() {
       setTemplate(data.template)
       setEmailMode(data.template.htmlBody ? (parseMarketingEmailBuilderDocument(data.template.htmlBody) ? "builder" : "html") : "plain")
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save template")
+      setError(friendlyErrorMessage(err, "Failed to save template"))
     } finally {
       setSaving(false)
     }
@@ -163,7 +164,7 @@ export default function TemplateDetailPage() {
       }
       router.push("/studio/marketing?tab=templates")
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to delete template")
+      setError(friendlyErrorMessage(err, "Failed to delete template"))
     } finally {
       setDeleting(false)
     }

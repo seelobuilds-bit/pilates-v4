@@ -11,6 +11,7 @@ import { ReceiptDialog, type ReceiptDialogMode } from "./receipts/receipt-dialog
 import { formatReceiptMonth, ReceiptRow, type ReceiptRowActions } from "./receipts/receipt-row"
 import { type MonthsReply, receiptFileProblem, receiptsApi, uploadReceipt } from "./receipts/upload-receipt"
 import type { AccountancySectionProps } from "./types"
+import { friendlyErrorMessage } from "@/lib/plain-words"
 
 // Reports > Accountancy > Receipts. Snap or pick a receipt; it is dated, renamed and filed by month.
 
@@ -62,7 +63,7 @@ export function ReceiptsSection({ businesses }: AccountancySectionProps) {
       setOverview(await receiptsApi.months())
       setLoadError(null)
     } catch (error) {
-      setLoadError(error instanceof Error ? error.message : "We couldn't load your receipts.")
+      setLoadError(friendlyErrorMessage(error, "We couldn't load your receipts."))
     }
   }, [])
 
@@ -71,7 +72,7 @@ export function ReceiptsSection({ businesses }: AccountancySectionProps) {
       const rows = await receiptsApi.month(which)
       if (monthRef.current === which) setReceipts(rows)
     } catch (error) {
-      setLoadError(error instanceof Error ? error.message : "We couldn't load your receipts.")
+      setLoadError(friendlyErrorMessage(error, "We couldn't load your receipts."))
     }
   }, [])
 
@@ -117,7 +118,7 @@ export function ReceiptsSection({ businesses }: AccountancySectionProps) {
           const receipt = await uploadReceipt(file, (stage) => setUpload(key, { stage }))
           setUpload(key, { stage: "done", receipt })
         } catch (error) {
-          setUpload(key, { stage: "error", message: error instanceof Error ? error.message : "Please try again." })
+          setUpload(key, { stage: "error", message: friendlyErrorMessage(error, "Please try again.") })
         }
         await refresh()
       })
@@ -142,7 +143,7 @@ export function ReceiptsSection({ businesses }: AccountancySectionProps) {
         )
         await refresh()
       } catch (error) {
-        setNotice({ tone: "warn", text: error instanceof Error ? error.message : "Please try again." })
+        setNotice({ tone: "warn", text: friendlyErrorMessage(error, "Please try again.") })
       } finally {
         setBusyId(null)
       }
@@ -159,7 +160,7 @@ export function ReceiptsSection({ businesses }: AccountancySectionProps) {
         setNotice({ tone: "ok", text: "Receipt deleted." })
         await refresh()
       } catch (error) {
-        setNotice({ tone: "warn", text: error instanceof Error ? error.message : "Please try again." })
+        setNotice({ tone: "warn", text: friendlyErrorMessage(error, "Please try again.") })
       } finally {
         setBusyId(null)
       }

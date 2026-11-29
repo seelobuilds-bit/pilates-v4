@@ -12,7 +12,7 @@ import {
 } from "@/lib/marketing/campaign-template"
 import { describeCreditsLeft } from "@/lib/marketing/credits-low"
 import { getClientCreditSummaries, getClientFirstCreditExpiries } from "@/lib/location-scoped-credits"
-import { formatDateInTimeZone } from "@/lib/timezone"
+import { formatFriendlyDateWithYear } from "@/lib/plain-words"
 import {
   assignCampaignVersions,
   campaignRunsAbTest,
@@ -386,12 +386,7 @@ export async function loadCampaignRecipientCredits(
       creditsLeft: describeCreditsLeft(total),
       packName: firstExpiry?.title ?? "",
       packExpiryDate: firstExpiry
-        ? formatDateInTimeZone(firstExpiry.expiresAt, studio.timezone || "UTC", {
-            weekday: "long",
-            month: "long",
-            day: "numeric",
-            year: "numeric",
-          })
+        ? formatFriendlyDateWithYear(firstExpiry.expiresAt, studio.timezone || "Europe/Dublin")
         : "",
     })
   }

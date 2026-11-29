@@ -12,6 +12,7 @@ import { COST_CATEGORY_LABELS, PAYMENT_METHOD_LABELS } from "@/lib/accountancy/m
 import { buildReceiptFileName, receiptExtension } from "@/lib/accountancy/receipt-logic"
 import type { ReceiptView } from "@/lib/accountancy/receipts-service"
 import { receiptsApi } from "./upload-receipt"
+import { friendlyErrorMessage } from "@/lib/plain-words"
 
 // Check or fix a receipt's details, or turn it into a cost. In "cost" mode the details are saved
 // to the receipt first (so the file name matches), then one cost is made from it.
@@ -77,7 +78,7 @@ export function ReceiptDialog({
       if (isCost) await receiptsApi.addToCosts(receipt.id, method)
       onSaved(saved, isCost)
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Something went wrong. Please try again.")
+      setError(friendlyErrorMessage(caught, "Something went wrong. Please try again."))
       setSaving(false)
     }
   }

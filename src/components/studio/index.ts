@@ -3,6 +3,7 @@
 
 export * from "./types"
 export * from "./DashboardView"
+export * from "./DashboardHome"
 export * from "./MarketingView"
 export * from "./VaultView"
 export * from "./LeaderboardsView"

@@ -9,6 +9,7 @@ import { getClientCreditSummary } from "@/lib/location-scoped-credits"
 import { createClientCreditSnapshot } from "@/lib/client-credit-snapshot"
 import { privateJson } from "@/lib/private-api-response"
 import { getAppBaseUrl } from "@/lib/studio-links"
+import { loadMemberAppSettings } from "@/lib/member-app-settings"
 
 export async function GET(request: NextRequest) {
   try {
@@ -196,7 +197,7 @@ export async function GET(request: NextRequest) {
     }
 
     const clientId = decoded.clientId || decoded.sub
-    const [creditSummary, upcomingBookings, completedBookings, activeClassPlans] = await Promise.all([
+    const [creditSummary, upcomingBookings, completedBookings, activeClassPlans, memberApp] = await Promise.all([
       getClientCreditSummary(db, {
         studio,
         studioId: studio.id,
@@ -224,6 +225,7 @@ export async function GET(request: NextRequest) {
           status: "active",
         },
       }),
+      loadMemberAppSettings(studio.id),
     ])
 
     const creditSnapshot = createClientCreditSnapshot(creditSummary)
@@ -233,6 +235,7 @@ export async function GET(request: NextRequest) {
       brandingFoundation: sharedBootstrap.brandingFoundation,
       features: sharedBootstrap.features,
       links: sharedBootstrap.links,
+      memberApp,
       metrics: {
         upcomingBookings,
         completedBookings,

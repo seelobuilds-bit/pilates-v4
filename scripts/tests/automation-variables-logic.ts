@@ -84,7 +84,7 @@ const jobs = readSource("src/lib/automation-jobs.ts")
 assert.match(jobs, /renderAutomationMessage\(\{/, "the job worker renders through the shared renderer")
 assert.match(
   readSource("src/lib/marketing/automation-message.ts"),
-  /renderAutomationTemplate\(input\.body, vars\)/,
+  /renderAutomationTemplate\(input\.body, bodyVars\)/,
   "the shared automation message renderer fills variables with the shared template renderer"
 )
 assert.match(jobs, /"SIGNUP_NO_BOOKING",\s*\n\s*"SEGMENT_JOINED",/, "both new triggers are supported event triggers")

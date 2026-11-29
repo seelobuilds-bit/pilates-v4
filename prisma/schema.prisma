@@ -1386,6 +1386,7 @@ enum AutomationTrigger {
   SIGNUP_NO_BOOKING // Signed up X days ago and still has no booking
   SEGMENT_JOINED // Client newly matches one of the automation's target segments
   CREDITS_LOW // Credits left from a class pack drop to the automation's threshold after a booking
+  FILL_QUIET_CLASSES // An upcoming class is running low: email its regulars (same class, weekday, time, location)
 }
 
 model Automation {
@@ -1407,6 +1408,7 @@ model Automation {
   reviewRequestFrequency Int? // for REVIEW_REQUEST - send after every X completed classes
   segmentSyncedAt        DateTime? // for SEGMENT_JOINED - last full membership sweep
   creditsThreshold       Int? // for CREDITS_LOW - send when credits left are at or below this
+  fillClassSettings      Json? // for FILL_QUIET_CLASSES - window, quiet rule, regulars rule, cool-down, cap (src/lib/marketing/fill-quiet-classes.ts)
 
   // Stats
   totalSent      Int @default(0)
@@ -1538,6 +1540,7 @@ model AutomationJob {
   @@index([studioId, status, runAt])
   @@index([clientId, runAt])
   @@index([bookingId])
+  @@index([classSessionId, trigger])
 }
 
 model AutomationStep {
@@ -1734,6 +1737,8 @@ model Location {
   zipCode   String
   phone     String?
   timezone  String?
+  // Photo of the studio for the booking pages' location picker (shown with booking.studioBranding on).
+  imageUrl  String?
   isActive  Boolean  @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1799,6 +1804,8 @@ model ClassType {
   price             Float
   isActive          Boolean  @default(true)
   bookingFlowConfig Json?
+  // Photo for the class on the booking pages and the event page (shown with booking.studioBranding on).
+  imageUrl          String?
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
@@ -7143,4 +7150,93 @@ model SalesCalendarEvent {
   @@index([agentId, startTime])
   @@index([startTime])
   @@index([leadId])
+}
+
+/// Ads (behind the ads.contentLibrary switch): one raw clip a studio uploaded for making ads.
+/// The file itself stays in private storage; this row is the index entry the edit plans read.
+model AdClip {
+  id               String    @id @default(cuid())
+  studioId         String
+  uploadedById     String?
+  title            String
+  fileName         String
+  storageBucket    String
+  storagePath      String
+  mimeType         String
+  sizeBytes        BigInt
+  durationSeconds  Float?
+  width            Int?
+  height           Int?
+  /// A small still for the library grid (JPEG data URL made in the owner's browser).
+  posterDataUrl    String?
+  /// A few stills the tagger looks at. Cleared once the clip is tagged.
+  sampleFrames     Json?
+  /// WAITING (for the words) | TAGGING | READY | FAILED
+  status           String    @default("WAITING")
+  statusReason     String?
+  tagClaimedAt     DateTime?
+  /// NONE | PENDING | READY | UNAVAILABLE
+  transcriptStatus String    @default("NONE")
+  transcript       String?
+  transcriptCues   Json?
+  muxAssetId       String?
+  muxPlaybackId    String?
+  tags             Json?
+  tagModel         String?
+  tagInputTokens   Int?
+  tagOutputTokens  Int?
+  taggedAt         DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@unique([storageBucket, storagePath])
+  @@index([studioId, createdAt])
+  @@index([status])
+}
+
+/// One press of "Write edit plans": what the owner asked for and what it cost.
+model AdPlanRun {
+  id           String       @id @default(cuid())
+  studioId     String
+  createdById  String?
+  /// WRITING | DONE | FAILED
+  status       String       @default("WRITING")
+  statusReason String?
+  brief        Json
+  clipCount    Int          @default(0)
+  model        String?
+  inputTokens  Int?
+  outputTokens Int?
+  finishedAt   DateTime?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  plans        AdEditPlan[]
+
+  @@index([studioId, createdAt])
+}
+
+/// One edit plan: which clips, in what order, with which captions. Nothing is rendered or
+/// published from a plan until the studio has approved it.
+model AdEditPlan {
+  id             String    @id @default(cuid())
+  studioId       String
+  runId          String
+  run            AdPlanRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  storyline      String
+  storylineTitle String
+  variant        String
+  title          String
+  lengthSeconds  Float
+  plan           Json
+  /// DRAFT | APPROVED | REJECTED
+  status         String    @default("DRAFT")
+  decidedById    String?
+  decidedAt      DateTime?
+  /// The plan this one re-edits (set by the results loop, later).
+  parentPlanId   String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([studioId, createdAt])
+  @@index([runId])
 }

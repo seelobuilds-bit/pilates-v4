@@ -14,6 +14,7 @@ import { StaffList } from "./wages/staff-list"
 import { StopDialog } from "./wages/stop-dialog"
 import { TimeEntryDialog } from "./wages/time-entry-dialog"
 import { WAGES_API, formatMonthLabel, sendJson } from "./wages/wages-format"
+import { friendlyErrorMessage } from "@/lib/plain-words"
 
 // Reports > Accountancy > Wages. Who is paid and how, then each month: classes taught (from the
 // timetable), other hours, holidays and time off, and what wages cost each business.
@@ -93,7 +94,7 @@ export function WagesSection({ businesses }: AccountancySectionProps) {
     try {
       setStaff(await getJson<StaffListView>(`${WAGES_API}/staff`))
     } catch (error) {
-      setLoadError(error instanceof Error ? error.message : "Couldn't load your staff.")
+      setLoadError(friendlyErrorMessage(error, "Couldn't load your staff."))
     }
   }, [])
 
@@ -107,7 +108,7 @@ export function WagesSection({ businesses }: AccountancySectionProps) {
       setMonth(next.month)
       setLoadError(null)
     } catch (error) {
-      setLoadError(error instanceof Error ? error.message : "Couldn't work out wages.")
+      setLoadError(friendlyErrorMessage(error, "Couldn't work out wages."))
     }
   }, [])
 

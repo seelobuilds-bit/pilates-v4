@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react"
 import { Clock3, Loader2, ShieldCheck } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { friendlyErrorMessage } from "@/lib/plain-words"
 
 type StudioSupportAccessBannerProps = {
   studioId: string
@@ -58,7 +59,7 @@ export function StudioSupportAccessBanner({
       }
       window.location.assign(`/hq/studios/${encodeURIComponent(studioId)}`)
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not exit support access")
+      setError(friendlyErrorMessage(caught, "Could not exit support access"))
       setEnding(false)
     }
   }

@@ -9,6 +9,8 @@ export type BookingPageFeatures = {
   chooseCredits: boolean
   addPersonLater: boolean
   waiver: StudioWaiverMode
+  /** The studio's full look (logo, colours, fonts, photos) on booking pages. */
+  studioBranding: boolean
 }
 
 export async function loadBookingPageFeatures(studioId: string): Promise<BookingPageFeatures> {
@@ -19,5 +21,6 @@ export async function loadBookingPageFeatures(studioId: string): Promise<Booking
     chooseCredits: values["booking.chooseCredits"] === true,
     addPersonLater: values["booking.addPersonLater"] === true,
     waiver: normalizeWaiverMode(values["booking.waiver"]),
+    studioBranding: values["booking.studioBranding"] === true,
   }
 }

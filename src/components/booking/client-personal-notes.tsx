@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { CLIENT_PERSONAL_NOTE_MAX_LENGTH, type ClientPersonalNotes as Notes } from "@/lib/client-personal-notes"
+import { friendlyErrorMessage } from "@/lib/plain-words"
 
 const fields = [
   { key: "classNotes", label: "Notes for Teachers", placeholder: "Your experience, goals, or anything you want teachers to know" },
@@ -43,7 +44,7 @@ export function ClientPersonalNotes({ subdomain, notes, authHeaders, primaryColo
       setEditing(null)
       setSaved(true)
     } catch (error) {
-      setError(error instanceof Error ? error.message : "Could not save your notes. Please try again.")
+      setError(friendlyErrorMessage(error, "Could not save your notes. Please try again."))
     } finally {
       setSaving(false)
     }

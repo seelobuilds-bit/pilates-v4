@@ -8,6 +8,15 @@ import {
   type StudioBookingFlowConfig,
   type StudioNormalBookingFlow,
 } from "./booking-flow-config"
+import {
+  addIntroOffer,
+  applyIntroOfferChangeEverywhere,
+  removeOfferEverywhere,
+  setDefaultSelection,
+  toggleMode,
+} from "./booking-flow-editing"
+
+export { applyIntroOfferChangeEverywhere }
 
 // Marketing > Offers > Welcome offer: the studio's intro offer (bookingFlowConfig.normal.introOffers,
 // with per-location prices in locationOverrides), edited in place. The rules match the Booking flow
@@ -16,10 +25,23 @@ import {
 export type WelcomeOfferLocation = { id: string; name: string; currency: string }
 
 export type WelcomeOfferEdit =
-  | { kind: "offer"; offerId: string; patch: Partial<Pick<BookingFlowIntroOffer, "label" | "description" | "packSize" | "fixedPrice" | "expiresAfterDays">> }
+  | { kind: "offer"; offerId: string; patch: Partial<Pick<BookingFlowIntroOffer, "label" | "description" | "packSize" | "fixedPrice" | "discountPercent" | "expiresAfterDays">> }
   | { kind: "locationPrice"; location: Pick<WelcomeOfferLocation, "id" | "name">; offerId: string; fixedPrice: number | null }
   // Who may buy it, studio-wide (see IntroOfferEligibility).
   | { kind: "eligibility"; value: IntroOfferEligibility }
+  // The rest of the set-up, which used to be on the Booking flow page only (29 Nov 2026). Each one
+  // is the Booking flow editor's own change (src/lib/booking-flow-editing.ts), nothing new.
+  | { kind: "onSale"; value: boolean }
+  | { kind: "add"; offerId: string }
+  | { kind: "remove"; offerId: string }
+  | { kind: "pickedFirst"; offerId: string }
+
+/** Edits that change one existing offer (so they are lost if that offer was removed elsewhere). */
+type WelcomeOfferEditOfOneOffer = Extract<WelcomeOfferEdit, { kind: "offer" | "locationPrice" | "remove" | "pickedFirst" }>
+
+function editsOneExistingOffer(edit: WelcomeOfferEdit): edit is WelcomeOfferEditOfOneOffer {
+  return edit.kind === "offer" || edit.kind === "locationPrice" || edit.kind === "remove" || edit.kind === "pickedFirst"
+}
 
 export const INTRO_OFFER_ELIGIBILITY_OPTIONS: ReadonlyArray<{ value: IntroOfferEligibility; label: string; description: string }> = [
   {
@@ -93,48 +115,34 @@ function setLocationOverride(
   }
 }
 
-// What a studio-wide change to an intro offer also changes in each location's saved copy of it.
-// Prices stay per location (fixed price and discount).
-const INTRO_FIELDS_FOR_EVERY_LOCATION = ["label", "description", "packSize", "expiresAfterDays"] as const
-
-/**
- * A change to one intro offer, made studio-wide. A location's saved copy of the offer wins over the
- * studio's, so the name, classes, days and description go into every copy too; each location keeps
- * its own price. Used by Marketing > Offers and the Booking flow editor alike.
- */
-export function applyIntroOfferChangeEverywhere(
-  normal: StudioNormalBookingFlow,
-  offerId: string,
-  patch: Partial<BookingFlowIntroOffer>
-): StudioNormalBookingFlow {
-  const everywhere: Partial<BookingFlowIntroOffer> = {}
-  for (const field of INTRO_FIELDS_FOR_EVERY_LOCATION) {
-    if (field in patch) Object.assign(everywhere, { [field]: patch[field] })
-  }
-  const reachesLocations = Object.keys(everywhere).length > 0
-  return {
-    ...normal,
-    introOffers: normal.introOffers.map((offer) => (offer.id === offerId ? { ...offer, ...patch } : offer)),
-    locationOverrides: reachesLocations
-      ? normal.locationOverrides?.map((override) =>
-          override.introOffers?.some((offer) => offer.id === offerId)
-            ? {
-                ...override,
-                introOffers: override.introOffers.map((offer) => (offer.id === offerId ? { ...offer, ...everywhere } : offer)),
-              }
-            : override
-        )
-      : normal.locationOverrides,
-  }
-}
-
 export function applyWelcomeOfferEdit(config: unknown, edit: WelcomeOfferEdit): StudioBookingFlowConfig {
   const parsed = parseStudioBookingFlowConfig(config)
   const normal = parsed.normal
   if (edit.kind === "eligibility") {
     return { ...parsed, normal: { ...normal, introOfferEligibility: normalizeIntroOfferEligibility(edit.value) } }
   }
+  if (edit.kind === "onSale") {
+    // With no offer to sell there is nothing to switch on.
+    if (edit.value && normal.introOffers.length === 0) return parsed
+    return { ...parsed, normal: toggleMode(normal, "intro", edit.value) }
+  }
+  if (edit.kind === "add") {
+    if (normal.introOffers.some((offer) => offer.id === edit.offerId)) return parsed
+    // A new offer starts as a copy-free blank; adding one never switches the welcome offer on by
+    // itself here (the Booking flow page did): the on/off switch sits right above it.
+    const wasOnSale = normal.enabledModes.includes("intro")
+    const added = addIntroOffer(normal, edit.offerId)
+    return { ...parsed, normal: wasOnSale ? added : { ...added, enabledModes: normal.enabledModes } }
+  }
   if (!normal.introOffers.some((offer) => offer.id === edit.offerId)) return parsed
+  if (edit.kind === "remove") {
+    // The last welcome offer stays (switch it off instead), as on the Booking flow page.
+    if (normal.introOffers.length <= 1) return parsed
+    return { ...parsed, normal: removeOfferEverywhere(normal, "intro", edit.offerId) }
+  }
+  if (edit.kind === "pickedFirst") {
+    return { ...parsed, normal: setDefaultSelection(normal, "intro", edit.offerId) }
+  }
   // Not parsed again here: a half-typed name stays as typed. The server parses on save.
   if (edit.kind === "offer") {
     return { ...parsed, normal: applyIntroOfferChangeEverywhere(normal, edit.offerId, edit.patch) }
@@ -154,9 +162,9 @@ export function applyWelcomeOfferEdit(config: unknown, edit: WelcomeOfferEdit): 
 /** Edits for a welcome offer that no longer exists (removed on the Booking flow page meanwhile). */
 export function welcomeOfferEditsForMissingOffers(config: unknown, edits: WelcomeOfferEdit[]) {
   const ids = new Set(parseStudioBookingFlowConfig(config).normal.introOffers.map((offer) => offer.id))
-  return edits.filter(
-    (edit): edit is Exclude<WelcomeOfferEdit, { kind: "eligibility" }> => edit.kind !== "eligibility" && !ids.has(edit.offerId)
-  )
+  // An offer added on this page isn't missing: the same list of edits creates it.
+  for (const edit of edits) if (edit.kind === "add") ids.add(edit.offerId)
+  return edits.filter((edit): edit is WelcomeOfferEditOfOneOffer => editsOneExistingOffer(edit) && !ids.has(edit.offerId))
 }
 
 /** Whether first-timers can buy a welcome offer anywhere (the intro offer is switched on somewhere). */
