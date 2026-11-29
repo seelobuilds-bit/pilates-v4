@@ -1190,6 +1190,22 @@ async function main() {
   }
   plans.sort((a, b) => a.startTime.getTime() - b.startTime.getTime())
 
+  // Regulars: most members and many pack clients have one or two usual weekly classes at their home
+  // studio (same class, day, time and place), which is who "Fill quiet classes" emails.
+  const slotsByHomeKind = new Map<string, Set<string>>()
+  for (const plan of plans) {
+    if (!plan.recurringGroupId) continue
+    const kindKey = `${plan.location}|${MBY_KEYS.has(plan.classKey as ClassKey) ? "mby" : "reformer"}`
+    slotsByHomeKind.set(kindKey, (slotsByHomeKind.get(kindKey) || new Set()).add(plan.recurringGroupId))
+  }
+  const usualBySlot = new Map<string, SeedClient[]>()
+  for (const client of clients) {
+    if (client.profile === "casual") continue
+    const options = [...(slotsByHomeKind.get(`${client.home}|${client.mby ? "mby" : "reformer"}`) || [])]
+    const count = client.profile === "member" ? 1 + (rng() < 0.5 ? 1 : 0) : rng() < 0.6 ? 1 : 0
+    for (const slotKey of shuffle(options).slice(0, count)) usualBySlot.set(slotKey, [...(usualBySlot.get(slotKey) || []), client])
+  }
+
   for (const plan of plans) {
     const location = locationByKey.get(plan.location)!
     const classType = classTypeByKey.get(plan.classKey)!
@@ -1226,14 +1242,24 @@ async function main() {
     else if (daysAhead < 21) target = Math.round(plan.capacity * clamp(0.08 + rng() * 0.32 + (popular ? 0.1 : 0), 0, 0.8))
     // Members can book 21 days ahead, so nothing further out is booked yet (pop-ups excepted).
     else target = 0
+    // About half of tomorrow's classes 24-36 hours out are running quiet, so "Fill quiet classes"
+    // ("Check which classes it would email about right now") has something to show.
+    const hoursAhead = daysAhead * 24
+    const demoQuiet = !plan.isEvent && hoursAhead >= 24 && hoursAhead <= 36 && rng() < 0.5
+    if (demoQuiet) target = Math.round(plan.capacity * (0.2 + rng() * 0.2))
     target = clamp(target, 0, plan.capacity)
 
     const isMby = MBY_KEYS.has(plan.classKey as ClassKey)
     const homePool = (isMby ? mbyByHome.get(plan.location) : reformerByHome.get(plan.location)) || (isMby ? mbyClients : reformerClients)
     // Whoever hasn't been in for longest is likeliest to book next, so regulars stay regular.
-    const pool = shuffle([...shuffle(homePool).slice(0, 60), ...shuffle(isMby ? mbyClients : reformerClients).slice(0, 12)]).sort(
-      (a, b) => (lastBooked.get(a.id) || 0) - (lastBooked.get(b.id) || 0) + (rng() - 0.5) * 5 * DAY_MS
-    )
+    const regulars = plan.recurringGroupId ? usualBySlot.get(plan.recurringGroupId) || [] : []
+    const regularIds = new Set(regulars.map((client) => client.id))
+    // Regulars usually come first; in a quiet class they haven't booked yet (they're who gets the email).
+    const regularPicks = demoQuiet ? [] : shuffle(regulars).filter(() => rng() < 0.55)
+    const others = shuffle([...shuffle(homePool).slice(0, 60), ...shuffle(isMby ? mbyClients : reformerClients).slice(0, 12)])
+      .filter((client) => !(demoQuiet && regularIds.has(client.id)))
+      .sort((a, b) => (lastBooked.get(a.id) || 0) - (lastBooked.get(b.id) || 0) + (rng() - 0.5) * 5 * DAY_MS)
+    const pool = [...regularPicks, ...others]
     const chosen: SeedClient[] = []
     const chosenIds = new Set<string>()
     for (const client of pool) {
