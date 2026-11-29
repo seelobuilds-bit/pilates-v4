@@ -1,5 +1,8 @@
 import type { StudioFeatureDefinition } from "../types"
 
+/** On by default for every studio (what the schedule did before the switch existed). */
+export const SCHEDULE_BOOKED_NAMES_FEATURE = "timetable.showBookedNames" as const
+
 export const timetableFeatures = [
   {
     key: "timetable.instructorOwnClassesFirst",
@@ -22,6 +25,16 @@ export const timetableFeatures = [
     label: "Warn before the timetable runs out",
     description: "Show a warning on the schedule when a repeating class, or the whole timetable, ends within this many weeks. 0 turns the warning off.",
     refs: ["RRF-023"],
+    planned: false,
+  },
+  {
+    key: SCHEDULE_BOOKED_NAMES_FEATURE,
+    area: "timetable",
+    type: "boolean",
+    default: true,
+    label: "Show who's booked on the schedule",
+    description:
+      "Class cards on the studio's and instructors' schedules show who is booked: small initials, with the full list on hover or tap. Off: the cards show how many are booked only; the class page still lists everyone. The studio can also change this on its Settings page.",
     planned: false,
   },
   {

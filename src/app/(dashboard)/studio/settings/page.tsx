@@ -38,6 +38,7 @@ import {
   Search,
   Check,
   ChevronsUpDown,
+  CalendarDays,
 } from "lucide-react"
 import Link from "next/link"
 import { GiftCreditSettings } from "@/components/studio/gift-credit-settings"
@@ -183,6 +184,7 @@ type StudioSettings = {
   nonRefundableCancellationHours: number
   eventCancellationHours: number
   waitlistAppNotifications: boolean
+  showBookedNamesOnSchedule: boolean
   country: CountryCode
   timezone: string
   typography: {
@@ -377,6 +379,7 @@ export default function SettingsPage() {
           nonRefundableCancellationHours: Number(data.nonRefundableCancellationHours ?? 12),
           eventCancellationHours: Number(data.eventCancellationHours ?? 0),
           waitlistAppNotifications: data.waitlistAppNotifications !== false,
+          showBookedNamesOnSchedule: data.showBookedNamesOnSchedule !== false,
           country: COUNTRY_OPTIONS.includes(data.country) ? data.country : "IE",
           timezone: String(data.timezone || "Europe/Dublin"),
           typography: {
@@ -562,6 +565,7 @@ export default function SettingsPage() {
           nonRefundableCancellationHours: targetStudio.nonRefundableCancellationHours,
           eventCancellationHours: targetStudio.eventCancellationHours,
           waitlistAppNotifications: targetStudio.waitlistAppNotifications,
+          showBookedNamesOnSchedule: targetStudio.showBookedNamesOnSchedule,
           country: targetStudio.country,
           timezone: targetStudio.timezone,
           typography: targetStudio.typography,
@@ -604,6 +608,8 @@ export default function SettingsPage() {
         eventCancellationHours: Number(data.eventCancellationHours ?? prev.eventCancellationHours),
         waitlistAppNotifications:
           typeof data.waitlistAppNotifications === "boolean" ? data.waitlistAppNotifications : prev.waitlistAppNotifications,
+        showBookedNamesOnSchedule:
+          typeof data.showBookedNamesOnSchedule === "boolean" ? data.showBookedNamesOnSchedule : prev.showBookedNamesOnSchedule,
         country: COUNTRY_OPTIONS.includes(data.country) ? data.country : "IE",
         timezone: String(data.timezone || prev.timezone || "Europe/Dublin"),
         typography: {
@@ -1213,6 +1219,41 @@ export default function SettingsPage() {
               {savingStudio && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
               Save Changes
             </Button>
+          </CardContent>
+        </Card>
+
+        {/* Schedule */}
+        <Card id="schedule-settings" className="scroll-mt-6 border-0 shadow-sm">
+          <CardHeader className="pb-4">
+            <CardTitle className="text-lg flex items-center gap-2">
+              <CalendarDays className="h-5 w-5 text-gray-400" />
+              Schedule
+            </CardTitle>
+            <CardDescription>How classes look on your schedule and your instructors&apos; schedules.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="rounded-lg border border-gray-200 bg-white p-3">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <Label htmlFor="show-booked-names">Show who&apos;s booked on the schedule</Label>
+                  <p className="mt-1 text-xs text-gray-500">
+                    Each class shows small initials of the people booked, with the full list when you point at it or tap it.
+                    Turn it off to show only how many are booked. The class page always lists everyone.
+                  </p>
+                </div>
+                <Switch
+                  id="show-booked-names"
+                  checked={studio?.showBookedNamesOnSchedule ?? true}
+                  disabled={isDemoSession}
+                  onCheckedChange={(checked) =>
+                    updateStudioAndSave(
+                      (current) => ({ ...current, showBookedNamesOnSchedule: checked }),
+                      "Schedule settings saved"
+                    )
+                  }
+                />
+              </div>
+            </div>
           </CardContent>
         </Card>
 

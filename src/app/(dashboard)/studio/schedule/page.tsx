@@ -25,6 +25,7 @@ import {
 import { Label } from "@/components/ui/label"
 import {
   formatDateInTimeZone,
+  formatTimeInTimeZone,
   formatTimeRangeInTimeZone,
   getDatePartsInTimeZone,
   resolveClassSessionTimeZone,
@@ -40,9 +41,16 @@ import {
   weekStartKeyFromOffset,
   type CopiedScheduleClass,
 } from "@/lib/schedule-view-memory"
-import { ChevronLeft, ChevronRight, Calendar, Clock, Plus, MapPin, Filter, X, Users, RefreshCw, Ban, CheckSquare, Square, Trash2, UserCog, Loader2, List, Search, MoreHorizontal, Eye, Pencil, XCircle, AlertTriangle, Copy, ClipboardPaste, CopyPlus } from "lucide-react"
+import { ChevronLeft, ChevronRight, Calendar, CalendarDays, Plus, Filter, X, Users, RefreshCw, Ban, CheckSquare, Square, Trash2, UserCog, Loader2, List, Search, MoreHorizontal, Eye, Pencil, XCircle, AlertTriangle, Copy, ClipboardPaste, CopyPlus, Sparkles } from "lucide-react"
 import { BulkClassCancelDialog, ClassCancelDialog } from "@/components/schedule/class-cancel-dialog"
 import { TimetableEndingBanner } from "@/components/schedule/timetable-ending-banner"
+import {
+  BookedFaces,
+  ScheduleClassCard,
+  ScheduleFillLine,
+  getBookedPeople,
+  type ScheduleCardBooking,
+} from "@/components/schedule/schedule-class-card"
 
 interface Location {
   id: string
@@ -75,16 +83,10 @@ interface ClassSession {
   classType: ClassType
   teacher: Teacher
   location: Location
-  bookings?: {
-    id: string
-    status: string
-    client: {
-      id: string
-      firstName: string
-      lastName: string
-    }
-  }[]
+  bookings?: ScheduleCardBooking[]
   _count: { bookings: number }
+  waitlistCount?: number
+  isEvent?: boolean
   healthAlertCount: number
   noteAlertCount: number
   clientAlertCount: number
@@ -128,15 +130,32 @@ interface ClassSwapRequest {
   }
 }
 
+type ScheduleView = "week" | "day" | "list"
+
 const dayNames = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]
 
-const locationColors: Record<number, string> = {
-  0: "bg-violet-100 text-violet-700",
-  1: "bg-blue-100 text-blue-700",
-  2: "bg-emerald-100 text-emerald-700",
-  3: "bg-amber-100 text-amber-700",
-  4: "bg-pink-100 text-pink-700",
-  5: "bg-teal-100 text-teal-700"
+// One colour per location, used for the small dot on cards and tabs.
+const locationDotColors = ["bg-violet-500", "bg-blue-500", "bg-emerald-500", "bg-amber-500", "bg-pink-500", "bg-teal-500"]
+
+// Per-viewer conveniences only: which view and which location the owner last looked at.
+const VIEW_STORAGE_KEY = "current.schedule.view"
+const LOCATION_STORAGE_KEY = "current.schedule.location"
+
+function readStored(key: string) {
+  try {
+    return typeof window === "undefined" ? null : window.localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+
+function writeStored(key: string, value: string | null) {
+  try {
+    if (value === null) window.localStorage.removeItem(key)
+    else window.localStorage.setItem(key, value)
+  } catch {
+    // Private windows can refuse storage; the schedule then opens on the defaults.
+  }
 }
 
 function getWeekDates(offset: number = 0) {
@@ -145,7 +164,7 @@ function getWeekDates(offset: number = 0) {
   const startOfWeek = new Date(today)
   startOfWeek.setDate(today.getDate() - daysSinceMonday + (offset * 7))
   startOfWeek.setHours(0, 0, 0, 0)
-  
+
   const dates = []
   for (let i = 0; i < 7; i++) {
     const date = new Date(startOfWeek)
@@ -197,29 +216,10 @@ function formatSessionTimeRange(cls: { startTime: string; endTime: string; timez
   return formatTimeRangeInTimeZone(cls.startTime, cls.endTime, timeZone)
 }
 
-function getClassFillRate(cls: Pick<ClassSession, "capacity" | "_count">) {
-  if (cls.capacity <= 0) return 0
-  return Math.min(100, Math.round((cls._count.bookings / cls.capacity) * 100))
-}
-
 function getFillToneFromRate(fillRate: number) {
   if (fillRate >= 85) return "text-emerald-700 bg-emerald-50 border-emerald-100"
   if (fillRate >= 40) return "text-amber-700 bg-amber-50 border-amber-100"
   return "text-red-700 bg-red-50 border-red-100"
-}
-
-function getFillBorderFromRate(fillRate: number) {
-  if (fillRate >= 85) return "border-l-emerald-500"
-  if (fillRate >= 40) return "border-l-amber-500"
-  return "border-l-red-500"
-}
-
-function getClassFillTone(cls: Pick<ClassSession, "capacity" | "_count">) {
-  return getFillToneFromRate(getClassFillRate(cls))
-}
-
-function getClassFillBorder(cls: Pick<ClassSession, "capacity" | "_count">) {
-  return getFillBorderFromRate(getClassFillRate(cls))
 }
 
 function getFillSummary(classes: Array<Pick<ClassSession, "capacity" | "_count">>) {
@@ -234,47 +234,26 @@ function getFillSummary(classes: Array<Pick<ClassSession, "capacity" | "_count">
   return { ...totals, fillRate }
 }
 
-function ClassFillRate({ cls, compact = false }: { cls: ClassSession; compact?: boolean }) {
-  const fillRate = getClassFillRate(cls)
-  const tone = getClassFillTone(cls)
-
-  return (
-    <div className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 font-medium ${tone} ${compact ? "text-[11px]" : "text-xs"}`}>
-      <span>{cls._count.bookings}/{cls.capacity}</span>
-      <span className="text-current/70">·</span>
-      <span>{fillRate}%</span>
-    </div>
-  )
-}
-
 function getRosterNames(cls: ClassSession) {
-  return (cls.bookings || [])
-    .map((booking) => `${booking.client.firstName} ${booking.client.lastName}`.trim())
-    .filter(Boolean)
+  return getBookedPeople(cls).map((person) => person.name)
 }
 
-function RosterPreview({ cls, compact = false }: { cls: ClassSession; compact?: boolean }) {
-  const names = getRosterNames(cls)
-
-  if (names.length === 0) {
-    return <p className={`mt-2 ${compact ? "text-[11px]" : "text-xs"} text-gray-400`}>No clients booked yet</p>
+/** Classes of one day grouped by their start time ("07:00"), earliest first. */
+function groupByStartTime(classes: ClassSession[]) {
+  const groups = new Map<string, { label: string; classes: ClassSession[] }>()
+  for (const cls of classes) {
+    const timeZone = getSessionTimeZone(cls)
+    const key = getDatePartsInTimeZone(cls.startTime, timeZone).time
+    const group = groups.get(key) || { label: formatTimeInTimeZone(cls.startTime, timeZone), classes: [] }
+    group.classes.push(cls)
+    groups.set(key, group)
   }
+  return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([key, group]) => ({ key, ...group }))
+}
 
-  return (
-    <div className={`mt-2 flex flex-wrap ${compact ? "gap-1" : "gap-1.5"}`}>
-      <p className="w-full text-[11px] font-medium uppercase text-gray-400">Booked</p>
-      {names.map((name, index) => (
-        <span
-          key={`${cls.id}-${name}-${index}`}
-          className={`rounded-full bg-gray-50 font-medium text-gray-700 ${
-            compact ? "px-1.5 py-0.5 text-[11px]" : "px-2 py-0.5 text-xs"
-          }`}
-        >
-          {name}
-        </span>
-      ))}
-    </div>
-  )
+function formatBlockedRange(bt: BlockedTime) {
+  const options: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit", hour12: true }
+  return `${new Date(bt.startTime).toLocaleTimeString([], options)} – ${new Date(bt.endTime).toLocaleTimeString([], options)}`
 }
 
 interface WeekCopyPreview {
@@ -290,7 +269,7 @@ export default function SchedulePage() {
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const initialTeacher = searchParams.get("teacher") || ""
-  
+
   // The week being viewed lives in the URL (?week=), so saving or opening a class
   // and coming back lands on the same week instead of jumping to today.
   const [weekOffset, setWeekOffset] = useState(() => weekOffsetFromDateKey(searchParams.get(SCHEDULE_WEEK_PARAM)) ?? 0)
@@ -301,16 +280,19 @@ export default function SchedulePage() {
   const [classes, setClasses] = useState<ClassSession[]>([])
   const [blockedTimes, setBlockedTimes] = useState<BlockedTime[]>([])
   const [swapRequests, setSwapRequests] = useState<ClassSwapRequest[]>([])
-  
+  // Settings: "Show who's booked on the schedule" (on unless the studio turned it off).
+  const [showBookedNames, setShowBookedNames] = useState(true)
+
   // Filters
   const [filterLocation, setFilterLocation] = useState<string>("all")
   const [filterTeacher, setFilterTeacher] = useState<string>(initialTeacher || "all")
   const [filterClassType, setFilterClassType] = useState<string>("all")
   const [showBlockedTimes, setShowBlockedTimes] = useState<boolean>(true)
-  const [viewMode, setViewMode] = useState<"calendar" | "list">("calendar")
+  const [viewMode, setViewMode] = useState<ScheduleView>("week")
+  const [dayIndex, setDayIndex] = useState(() => getMondayFirstDayIndex(new Date().getDay()))
   const [searchQuery, setSearchQuery] = useState("")
   const [timeScope, setTimeScope] = useState<"upcoming" | "past">("upcoming")
-  
+
   // Multi-select state
   const [selectMode, setSelectMode] = useState(false)
   const [selectedClasses, setSelectedClasses] = useState<Set<string>>(new Set())
@@ -337,6 +319,22 @@ export default function SchedulePage() {
 
   useEffect(() => {
     setCopiedClass(readCopiedScheduleClass())
+    const rememberedView = readStored(VIEW_STORAGE_KEY)
+    if (rememberedView === "week" || rememberedView === "day" || rememberedView === "list") {
+      setViewMode(rememberedView)
+    }
+    let cancelled = false
+    fetch("/api/studio/schedule/view-settings", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data && typeof data.showBookedNames === "boolean") setShowBookedNames(data.showBookedNames)
+      })
+      .catch(() => {
+        // Keep the default (names shown) if the switch can't be read.
+      })
+    return () => {
+      cancelled = true
+    }
   }, [])
 
   useEffect(() => {
@@ -355,9 +353,37 @@ export default function SchedulePage() {
     router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false })
   }, [weekOffset, weekStartKey, pathname, router])
 
+  const changeView = (nextView: ScheduleView) => {
+    setViewMode(nextView)
+    writeStored(VIEW_STORAGE_KEY, nextView)
+  }
+
+  const changeLocation = (locationId: string) => {
+    setFilterLocation(locationId)
+    writeStored(LOCATION_STORAGE_KEY, locationId === "all" ? null : locationId)
+  }
+
   const jumpToDate = (value: string) => {
     const offset = weekOffsetFromDateKey(value)
     if (offset !== null) setWeekOffset(offset)
+  }
+
+  const goToToday = () => {
+    setWeekOffset(0)
+    setDayIndex(getMondayFirstDayIndex(new Date().getDay()))
+  }
+
+  const moveDay = (step: -1 | 1) => {
+    const next = dayIndex + step
+    if (next < 0) {
+      setWeekOffset((prev) => prev - 1)
+      setDayIndex(6)
+    } else if (next > 6) {
+      setWeekOffset((prev) => prev + 1)
+      setDayIndex(0)
+    } else {
+      setDayIndex(next)
+    }
   }
 
   const handleCopyClass = (cls: ClassSession, e?: React.MouseEvent) => {
@@ -380,7 +406,7 @@ export default function SchedulePage() {
     storeCopiedScheduleClass(copied)
     setCopiedClass(copied)
     setPasteNotice(null)
-    setViewMode("calendar")
+    if (viewMode === "list") setViewMode("week")
   }
 
   const clearCopiedClass = () => {
@@ -498,13 +524,13 @@ export default function SchedulePage() {
       setCopyWeekLoading(false)
     }
   }
-  
+
   // Toggle selection for a class
   const toggleSelectClass = (classId: string, e: React.MouseEvent) => {
     if (!selectMode) return
     e.preventDefault()
     e.stopPropagation()
-    
+
     const newSelected = new Set(selectedClasses)
     if (newSelected.has(classId)) {
       newSelected.delete(classId)
@@ -513,48 +539,47 @@ export default function SchedulePage() {
     }
     setSelectedClasses(newSelected)
   }
-  
+
   // Select all visible classes
   const selectAllClasses = () => {
-    const visibleClasses = viewMode === "list" ? listFilteredClasses : filteredClasses
     setSelectedClasses(new Set(visibleClasses.map(c => c.id)))
   }
-  
+
   // Clear selection
   const clearSelection = () => {
     setSelectedClasses(new Set())
     setSelectMode(false)
   }
-  
+
   // Bulk delete selected classes: the in-page box shows the numbers first
   const handleBulkDelete = () => {
     if (selectedClasses.size === 0) return
     setShowBulkCancel(true)
   }
-  
+
   // Bulk reassign selected classes
   const handleBulkReassign = async () => {
     if (selectedClasses.size === 0 || !reassignTeacherId) return
-    
+
     setBulkActionLoading(true)
     try {
       const res = await fetch('/api/studio/schedule', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
+        body: JSON.stringify({
           classIds: Array.from(selectedClasses),
           teacherId: reassignTeacherId
         })
       })
-      
+
       if (res.ok) {
         const data = await res.json()
         alert(`Successfully reassigned ${data.updated} classes`)
         // Update local state
         const newTeacher = teachers.find(t => t.id === reassignTeacherId)
         if (newTeacher) {
-          setClasses(classes.map(c => 
-            selectedClasses.has(c.id) 
+          setClasses(classes.map(c =>
+            selectedClasses.has(c.id)
               ? { ...c, teacher: newTeacher }
               : c
           ))
@@ -574,10 +599,10 @@ export default function SchedulePage() {
     }
   }
 
-  // Create location color map
-  const locationColorMap: Record<string, string> = {}
+  // One dot colour per location, in the studio's location order.
+  const locationDotMap: Record<string, string> = {}
   locations.forEach((loc, index) => {
-    locationColorMap[loc.id] = locationColors[index % Object.keys(locationColors).length]
+    locationDotMap[loc.id] = locationDotColors[index % locationDotColors.length]
   })
 
   // Fetch schedule classes only (for refresh)
@@ -585,7 +610,7 @@ export default function SchedulePage() {
     const startDate = weekDates[0].toISOString()
     const endDate = new Date(weekDates[6])
     endDate.setHours(23, 59, 59, 999)
-    
+
     const [classesRes, blockedRes, swapRes] = await Promise.all([
       fetch(`/api/studio/schedule?start=${startDate}&end=${endDate.toISOString()}`),
       fetch(`/api/studio/blocked-times?start=${startDate}&end=${endDate.toISOString()}`),
@@ -620,8 +645,13 @@ export default function SchedulePage() {
         ])
 
         if (locRes.ok) {
-          const locData = await locRes.json()
+          const locData: Location[] = await locRes.json()
           setLocations(locData)
+          // Open on the location the owner looked at last time, while it is still open.
+          const rememberedLocation = readStored(LOCATION_STORAGE_KEY)
+          if (rememberedLocation && locData.some((loc) => loc.id === rememberedLocation && loc.isActive !== false)) {
+            setFilterLocation((current) => (current === "all" ? rememberedLocation : current))
+          }
         }
 
         if (teacherRes.ok) {
@@ -674,7 +704,7 @@ export default function SchedulePage() {
       .filter((cls) => {
         if (!query) return true
         const instructor = `${cls.teacher.user.firstName} ${cls.teacher.user.lastName}`.toLowerCase()
-        const roster = getRosterNames(cls).join(" ").toLowerCase()
+        const roster = showBookedNames ? getRosterNames(cls).join(" ").toLowerCase() : ""
         return (
           cls.classType.name.toLowerCase().includes(query) ||
           instructor.includes(query) ||
@@ -683,14 +713,14 @@ export default function SchedulePage() {
         )
       })
       .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime())
-  }, [filteredClasses, searchQuery, timeScope])
+  }, [filteredClasses, searchQuery, timeScope, showBookedNames])
 
   // Group classes by day
   const classesByDay: Record<number, ClassSession[]> = {}
   for (let i = 0; i < 7; i++) {
     classesByDay[i] = []
   }
-  
+
   filteredClasses.forEach(cls => {
     const day = getSessionWeekdayIndex(cls)
     classesByDay[day].push(cls)
@@ -698,7 +728,7 @@ export default function SchedulePage() {
 
   // Sort classes by time within each day
   Object.keys(classesByDay).forEach(day => {
-    classesByDay[parseInt(day)].sort((a, b) => 
+    classesByDay[parseInt(day)].sort((a, b) =>
       new Date(a.startTime).getTime() - new Date(b.startTime).getTime()
     )
   })
@@ -713,7 +743,7 @@ export default function SchedulePage() {
   for (let i = 0; i < 7; i++) {
     blockedByDay[i] = []
   }
-  
+
   if (showBlockedTimes) {
     filteredBlockedTimes.forEach(bt => {
       const day = getMondayFirstDayIndex(new Date(bt.startTime).getDay())
@@ -726,36 +756,23 @@ export default function SchedulePage() {
     return `${weekDates[0].toLocaleDateString('en-US', options)} - ${weekDates[6].toLocaleDateString('en-US', options)}`
   }
 
-  const hasMultipleLocations = locations.length > 1
+  const activeLocations = locations.filter((location) => location.isActive !== false || classes.some((cls) => cls.locationId === location.id))
+  const hasMultipleLocations = activeLocations.length > 1
+  const showLocationOnCards = hasMultipleLocations && filterLocation === "all"
   const hasActiveFilters = filterLocation !== "all" || filterTeacher !== "all" || filterClassType !== "all"
   const weeklyFillSummary = getFillSummary(filteredClasses)
   const weeklyFillTone = getFillToneFromRate(weeklyFillSummary.fillRate)
+  const dayClasses = classesByDay[dayIndex] || []
+  const dayDate = weekDates[dayIndex]
+  const visibleClasses = viewMode === "list" ? listFilteredClasses : viewMode === "day" ? dayClasses : filteredClasses
 
   const clearFilters = () => {
-    setFilterLocation("all")
+    changeLocation("all")
     setFilterTeacher("all")
     setFilterClassType("all")
   }
 
-  const handleViewChipSelect = (nextView: "calendar" | "list") => {
-    setViewMode(nextView)
-  }
-
-  const renderCopyButton = (cls: ClassSession, alwaysVisible = false) => (
-    <button
-      type="button"
-      onClick={(e) => handleCopyClass(cls, e)}
-      title="Copy this class so you can paste it onto another day"
-      aria-label={`Copy ${cls.classType.name}`}
-      className={`shrink-0 rounded-md p-1 text-gray-400 transition hover:bg-violet-100 hover:text-violet-700 focus:opacity-100 ${
-        alwaysVisible || copiedClass?.sourceClassId === cls.id ? "opacity-100" : "opacity-0 group-hover:opacity-100"
-      }`}
-    >
-      <Copy className="h-3.5 w-3.5" />
-    </button>
-  )
-
-  // Under each day: "Paste" while a class is copied, otherwise a shortcut to add a class on that date.
+  // Under each day: "Paste" while a class is copied, otherwise a shortcut to add a class or event on that date.
   const renderDayAction = (date: Date) => {
     const dateKey = toDateKey(date)
     if (copiedClass) {
@@ -779,41 +796,34 @@ export default function SchedulePage() {
       )
     }
     return (
-      <Link
-        href={`/studio/schedule/new?date=${dateKey}`}
-        title="Add a class on this day"
-        className="inline-flex h-7 items-center rounded-md px-2 text-xs font-medium text-gray-500 transition hover:bg-white hover:text-violet-700"
-      >
-        <Plus className="mr-0.5 h-3.5 w-3.5" />
-        Add
-      </Link>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            title="Add a class or an event on this day"
+            className="inline-flex h-7 items-center rounded-md px-2 text-xs font-medium text-gray-500 transition hover:bg-white hover:text-violet-700"
+          >
+            <Plus className="mr-0.5 h-3.5 w-3.5" />
+            Add
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="center">
+          <DropdownMenuItem asChild>
+            <Link href={`/studio/schedule/new?date=${dateKey}`} className="flex items-center gap-2">
+              <Calendar className="h-4 w-4" />
+              Class
+            </Link>
+          </DropdownMenuItem>
+          <DropdownMenuItem asChild>
+            <Link href={`/studio/schedule/new-event?date=${dateKey}`} className="flex items-center gap-2">
+              <Sparkles className="h-4 w-4" />
+              Pop-up / event
+            </Link>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
     )
   }
-
-  const renderAlertBadges = (cls: ClassSession, compact = false) => (
-    <>
-      {cls.healthAlertCount > 0 && (
-        <span
-          className={`inline-flex items-center gap-1 rounded-full bg-red-100 font-medium text-red-700 ${
-            compact ? "px-1.5 py-0.5 text-[10px]" : "px-2 py-0.5 text-[11px]"
-          }`}
-        >
-          <AlertTriangle className={compact ? "h-2.5 w-2.5" : "h-3 w-3"} />
-          {compact ? cls.healthAlertCount : `${cls.healthAlertCount} health`}
-        </span>
-      )}
-      {cls.noteAlertCount > 0 && (
-        <span
-          className={`inline-flex items-center gap-1 rounded-full bg-amber-100 font-medium text-amber-800 ${
-            compact ? "px-1.5 py-0.5 text-[10px]" : "px-2 py-0.5 text-[11px]"
-          }`}
-        >
-          <AlertTriangle className={compact ? "h-2.5 w-2.5" : "h-3 w-3"} />
-          {compact ? cls.noteAlertCount : `${cls.noteAlertCount} note${cls.noteAlertCount === 1 ? "" : "s"}`}
-        </span>
-      )}
-    </>
-  )
 
   const handleCancelClass = (classId: string) => {
     setCancelClassId(classId)
@@ -846,8 +856,57 @@ export default function SchedulePage() {
     }
   }
 
+  // One class card. In select mode a tap selects it; otherwise it opens the class.
+  const renderClassCard = (cls: ClassSession, density: "compact" | "roomy", inLocationColumn = false) => {
+    const isSelected = selectedClasses.has(cls.id)
+    const card = (
+      <ScheduleClassCard
+        cls={cls}
+        showBookedNames={showBookedNames}
+        showLocation={showLocationOnCards && !inLocationColumn}
+        locationDotClass={locationDotMap[cls.locationId]}
+        density={density}
+        selectMode={selectMode}
+        selected={isSelected}
+        copied={copiedClass?.sourceClassId === cls.id}
+        onCopy={(e) => handleCopyClass(cls, e)}
+      />
+    )
+    if (selectMode) {
+      return (
+        <div key={cls.id} role="button" tabIndex={0} className="cursor-pointer" onClick={(e) => toggleSelectClass(cls.id, e)}>
+          {card}
+        </div>
+      )
+    }
+    return (
+      <Link key={cls.id} href={`/studio/schedule/${cls.id}`} className="block rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400">
+        {card}
+      </Link>
+    )
+  }
+
+  const renderBlockedTime = (bt: BlockedTime, compact: boolean) => (
+    <div key={bt.id} className={`rounded-lg border border-red-100 border-l-[3px] border-l-red-400 bg-red-50/70 ${compact ? "px-2.5 py-2" : "p-3"}`}>
+      <p className="flex items-center gap-1 text-[11px] font-semibold text-red-700">
+        <Ban className="h-3 w-3" />
+        Blocked · {formatBlockedRange(bt)}
+      </p>
+      <p className="mt-0.5 truncate text-[11px] text-red-600">
+        {bt.teacher.user.firstName} {bt.teacher.user.lastName[0]}.{bt.reason ? ` · ${bt.reason}` : ""}
+      </p>
+    </div>
+  )
+
   // Get selected teacher name for header
   const selectedTeacher = teachers.find(t => t.id === filterTeacher)
+
+  // Day view columns: one per location when the whole studio is showing, so classes at the
+  // same time in different studios sit side by side on the same row.
+  const dayColumns = showLocationOnCards
+    ? activeLocations.map((location) => ({ id: location.id, name: location.name, dot: locationDotMap[location.id] }))
+    : null
+  const dayTimeGroups = groupByStartTime(dayClasses)
 
   return (
     <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen">
@@ -975,8 +1034,8 @@ export default function SchedulePage() {
                 </SelectContent>
               </Select>
               <div className="flex gap-2">
-                <Button 
-                  variant="outline" 
+                <Button
+                  variant="outline"
                   className="flex-1"
                   onClick={() => {
                     setShowReassignModal(false)
@@ -985,7 +1044,7 @@ export default function SchedulePage() {
                 >
                   Cancel
                 </Button>
-                <Button 
+                <Button
                   className="flex-1 bg-violet-600 hover:bg-violet-700"
                   onClick={handleBulkReassign}
                   disabled={!reassignTeacherId || bulkActionLoading}
@@ -1003,76 +1062,30 @@ export default function SchedulePage() {
       )}
 
       {/* Header */}
-      <div className="mb-6 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">
-            {selectedTeacher 
-              ? `${selectedTeacher.user.firstName}'s Schedule` 
+            {selectedTeacher
+              ? `${selectedTeacher.user.firstName}'s Schedule`
               : 'Schedule'}
           </h1>
           <p className="text-gray-500 mt-1">
-            {selectedTeacher 
+            {selectedTeacher
               ? `Viewing classes taught by ${selectedTeacher.user.firstName} ${selectedTeacher.user.lastName}`
               : 'Manage your class schedule'}
           </p>
         </div>
-        <div className="flex w-full flex-wrap gap-2 lg:w-auto lg:justify-end">
-          <div className="inline-flex rounded-lg border border-gray-200 bg-white p-1">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => handleViewChipSelect("calendar")}
-                className={viewMode === "calendar" ? "bg-violet-100 text-violet-700" : "text-gray-600"}
-              >
-              <Calendar className="h-4 w-4 mr-1" />
-              Calendar
-            </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => handleViewChipSelect("list")}
-                className={viewMode === "list" ? "bg-violet-100 text-violet-700" : "text-gray-600"}
-              >
-              <List className="h-4 w-4 mr-1" />
-              List
-            </Button>
-          </div>
-          <Button 
-            variant={selectMode ? "default" : "outline"}
-            onClick={() => {
-              if (selectMode) {
-                clearSelection()
-              } else {
-                setSelectMode(true)
-              }
-            }}
-            className={`w-full sm:w-auto ${selectMode ? "bg-violet-600 hover:bg-violet-700" : ""}`}
-          >
-            <CheckSquare className="h-4 w-4 mr-2" />
-            {selectMode ? "Cancel Select" : "Select Multiple"}
-          </Button>
-          <Button 
-            variant="outline" 
-            onClick={() => fetchSchedule()}
-            className="w-full text-gray-600 sm:w-auto"
-          >
-            <RefreshCw className="h-4 w-4 mr-2" />
-            Refresh
-          </Button>
-          <Button
-            variant="outline"
-            onClick={openCopyWeekDialog}
-            disabled={loading || filteredClasses.length === 0}
-            className="w-full text-gray-600 sm:w-auto"
-            title="Copy every class in this week into later weeks"
-          >
-            <CopyPlus className="h-4 w-4 mr-2" />
-            Copy week
-          </Button>
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:justify-end">
           <Link href="/studio/schedule/new" className="w-full sm:w-auto">
             <Button className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto">
               <Plus className="h-4 w-4 mr-2" />
               Add Class
+            </Button>
+          </Link>
+          <Link href="/studio/schedule/new-event" className="w-full sm:w-auto">
+            <Button variant="outline" className="w-full border-violet-200 text-violet-700 hover:bg-violet-50 sm:w-auto" title="Make a one-off pop-up or event and put it on the schedule in one step">
+              <Sparkles className="h-4 w-4 mr-2" />
+              Add pop-up / event
             </Button>
           </Link>
         </div>
@@ -1179,7 +1192,7 @@ export default function SchedulePage() {
           </CardContent>
         </Card>
       )}
-      
+
       {/* Bulk Actions Bar */}
       {selectMode && selectedClasses.size > 0 && (
         <Card className="border-0 shadow-sm mb-4 bg-violet-50 border-l-4 border-l-violet-500">
@@ -1192,16 +1205,16 @@ export default function SchedulePage() {
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <Button 
-                  variant="outline" 
+                <Button
+                  variant="outline"
                   size="sm"
                   onClick={selectAllClasses}
                   className="w-full sm:w-auto"
                 >
-                  Select All ({viewMode === "list" ? listFilteredClasses.length : filteredClasses.length})
+                  Select All ({visibleClasses.length})
                 </Button>
-                <Button 
-                  variant="outline" 
+                <Button
+                  variant="outline"
                   size="sm"
                   className="w-full text-violet-600 border-violet-200 hover:bg-violet-100 sm:w-auto"
                   onClick={() => setShowReassignModal(true)}
@@ -1210,8 +1223,8 @@ export default function SchedulePage() {
                   <UserCog className="h-4 w-4 mr-1" />
                   Reassign
                 </Button>
-                <Button 
-                  variant="outline" 
+                <Button
+                  variant="outline"
                   size="sm"
                   className="w-full text-red-600 border-red-200 hover:bg-red-50 sm:w-auto"
                   onClick={handleBulkDelete}
@@ -1226,7 +1239,7 @@ export default function SchedulePage() {
                     </>
                   )}
                 </Button>
-                <Button 
+                <Button
                   variant="ghost"
                   size="sm"
                   onClick={clearSelection}
@@ -1241,32 +1254,109 @@ export default function SchedulePage() {
         </Card>
       )}
 
-      {/* Filters Bar */}
-      <Card className="border-0 shadow-sm mb-6">
-        <CardContent className="p-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-2 text-sm text-gray-500">
-              <Filter className="h-4 w-4" />
-              <span className="font-medium">Filters:</span>
+      {/* Toolbar: view, location, filters and tools */}
+      <Card className="border-0 shadow-sm mb-4">
+        <CardContent className="space-y-3 p-3 sm:p-4">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="inline-flex w-full rounded-lg border border-gray-200 bg-white p-1 sm:w-auto" role="tablist" aria-label="Schedule view">
+              {([
+                { value: "week", label: "Week", icon: Calendar },
+                { value: "day", label: "Day", icon: CalendarDays },
+                { value: "list", label: "List", icon: List },
+              ] as const).map((option) => {
+                const Icon = option.icon
+                const active = viewMode === option.value
+                return (
+                  <Button
+                    key={option.value}
+                    variant="ghost"
+                    size="sm"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => changeView(option.value)}
+                    className={`flex-1 sm:flex-none ${active ? "bg-violet-100 text-violet-700 hover:bg-violet-100" : "text-gray-600"}`}
+                  >
+                    <Icon className="h-4 w-4 mr-1" />
+                    {option.label}
+                  </Button>
+                )
+              })}
             </div>
-            
-            {/* Location Filter */}
-            <Select value={filterLocation} onValueChange={setFilterLocation}>
-              <SelectTrigger className="w-full sm:w-40">
-                <MapPin className="h-4 w-4 mr-2 text-gray-400" />
-                <SelectValue placeholder="All Locations" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Locations</SelectItem>
-                {locations.map(loc => (
-                  <SelectItem key={loc.id} value={loc.id}>{loc.name}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <div className="grid grid-cols-3 gap-2 sm:flex sm:flex-wrap sm:justify-end">
+              <Button
+                variant={selectMode ? "default" : "outline"}
+                size="sm"
+                onClick={() => {
+                  if (selectMode) {
+                    clearSelection()
+                  } else {
+                    setSelectMode(true)
+                  }
+                }}
+                className={selectMode ? "bg-violet-600 hover:bg-violet-700" : "text-gray-600"}
+              >
+                <CheckSquare className="h-4 w-4 sm:mr-2" />
+                <span className="ml-1 sm:ml-0">{selectMode ? "Cancel Select" : "Select Multiple"}</span>
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={openCopyWeekDialog}
+                disabled={loading || filteredClasses.length === 0}
+                className="text-gray-600"
+                title="Copy every class in this week into later weeks"
+              >
+                <CopyPlus className="h-4 w-4 sm:mr-2" />
+                <span className="ml-1 sm:ml-0">Copy week</span>
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => fetchSchedule()}
+                className="text-gray-600"
+                title="Refresh (the schedule also refreshes by itself every 30 seconds)"
+              >
+                <RefreshCw className="h-4 w-4 sm:mr-2" />
+                <span className="ml-1 sm:ml-0">Refresh</span>
+              </Button>
+            </div>
+          </div>
+
+          {/* Locations: each studio location has its own schedule */}
+          {hasMultipleLocations && (
+            <div className="app-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1" role="tablist" aria-label="Locations">
+              {[{ id: "all", name: "All locations", dot: null as string | null }, ...activeLocations.map((location) => ({ id: location.id, name: location.name, dot: locationDotMap[location.id] }))].map((option) => {
+                const active = filterLocation === option.id
+                const count = option.id === "all" ? classes.length : classes.filter((cls) => cls.locationId === option.id).length
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => changeLocation(option.id)}
+                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-medium transition ${
+                      active ? "border-violet-300 bg-violet-600 text-white" : "border-gray-200 bg-white text-gray-700 hover:border-violet-200 hover:bg-violet-50"
+                    }`}
+                  >
+                    {option.dot ? <span className={`h-2 w-2 rounded-full ${option.dot} ${active ? "ring-2 ring-white/70" : ""}`} aria-hidden="true" /> : null}
+                    {option.name}
+                    <span className={`text-xs tabular-nums ${active ? "text-violet-100" : "text-gray-400"}`}>{count}</span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="hidden items-center gap-1.5 text-sm text-gray-500 sm:flex">
+              <Filter className="h-4 w-4" />
+              <span className="font-medium">Filters</span>
+            </div>
 
             {/* Teacher Filter */}
             <Select value={filterTeacher} onValueChange={setFilterTeacher}>
-              <SelectTrigger className="w-full sm:w-44">
+              <SelectTrigger className="h-9 w-full sm:w-44">
                 <Users className="h-4 w-4 mr-2 text-gray-400" />
                 <SelectValue placeholder="All Teachers" />
               </SelectTrigger>
@@ -1282,7 +1372,7 @@ export default function SchedulePage() {
 
             {/* Class Type Filter */}
             <Select value={filterClassType} onValueChange={setFilterClassType}>
-              <SelectTrigger className="w-full sm:w-40">
+              <SelectTrigger className="h-9 w-full sm:w-44">
                 <Calendar className="h-4 w-4 mr-2 text-gray-400" />
                 <SelectValue placeholder="All Classes" />
               </SelectTrigger>
@@ -1295,11 +1385,12 @@ export default function SchedulePage() {
             </Select>
 
             {/* Blocked Times Toggle */}
-            <Button 
-              variant={showBlockedTimes ? "default" : "outline"} 
+            <Button
+              variant="outline"
               size="sm"
               onClick={() => setShowBlockedTimes(!showBlockedTimes)}
-              className={showBlockedTimes ? "bg-red-600 hover:bg-red-700" : "text-red-600 border-red-200 hover:bg-red-50"}
+              className={`h-9 ${showBlockedTimes ? "border-red-200 bg-red-50 text-red-700 hover:bg-red-100" : "text-gray-600"}`}
+              aria-pressed={showBlockedTimes}
             >
               <Ban className="h-4 w-4 mr-2" />
               Blocked Times
@@ -1316,81 +1407,96 @@ export default function SchedulePage() {
                 Clear Filters
               </Button>
             )}
-
-            {/* Location Legend */}
-            {hasMultipleLocations && filterLocation === "all" && (
-              <div className="flex w-full items-center gap-2 pt-1 sm:ml-auto sm:w-auto sm:pt-0">
-                {locations.map((location) => (
-                  <Badge
-                    key={location.id}
-                    variant="secondary"
-                    className={`${locationColorMap[location.id]} border-0 cursor-pointer hover:opacity-80`}
-                    onClick={() => setFilterLocation(location.id)}
-                  >
-                    {location.name}
-                  </Badge>
-                ))}
-              </div>
-            )}
           </div>
         </CardContent>
       </Card>
 
-      {/* Week Navigation */}
-      <Card className="border-0 shadow-sm mb-6">
-        <CardContent className="p-4">
+      {/* Week / day navigation */}
+      <Card className="border-0 shadow-sm mb-4">
+        <CardContent className="p-3 sm:p-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <Button 
-              variant="ghost" 
-              size="sm"
-              onClick={() => setWeekOffset(prev => prev - 1)}
-              className="w-full justify-start sm:w-auto"
-            >
-              <ChevronLeft className="h-5 w-5" />
-              Previous
-            </Button>
-            <div className="text-center sm:flex-1">
-              <p className="font-semibold text-gray-900">{formatDateRange()}</p>
-              <p className="text-sm text-gray-500">
-                {weekOffset === 0 ? "This Week" : weekOffset > 0 ? `${weekOffset} week${weekOffset > 1 ? 's' : ''} ahead` : `${Math.abs(weekOffset)} week${Math.abs(weekOffset) > 1 ? 's' : ''} ago`}
-              </p>
-              <div className={`mx-auto mt-3 inline-flex items-center gap-2 rounded-full border px-3 py-1 text-sm font-medium ${weeklyFillTone}`}>
+            <div className="flex items-center justify-between gap-2 sm:justify-start">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => (viewMode === "day" ? moveDay(-1) : setWeekOffset(prev => prev - 1))}
+                aria-label={viewMode === "day" ? "Previous day" : "Previous week"}
+              >
+                <ChevronLeft className="h-5 w-5" />
+                <span className="hidden sm:inline">Previous</span>
+              </Button>
+              <div className="text-center sm:text-left">
+                <p className="font-semibold text-gray-900">
+                  {viewMode === "day"
+                    ? dayDate.toLocaleDateString("en-IE", { weekday: "long", day: "numeric", month: "long", year: "numeric" })
+                    : formatDateRange()}
+                </p>
+                <p className="text-sm text-gray-500">
+                  {weekOffset === 0 ? "This Week" : weekOffset > 0 ? `${weekOffset} week${weekOffset > 1 ? 's' : ''} ahead` : `${Math.abs(weekOffset)} week${Math.abs(weekOffset) > 1 ? 's' : ''} ago`}
+                </p>
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => (viewMode === "day" ? moveDay(1) : setWeekOffset(prev => prev + 1))}
+                aria-label={viewMode === "day" ? "Next day" : "Next week"}
+              >
+                <span className="hidden sm:inline">Next</span>
+                <ChevronRight className="h-5 w-5" />
+              </Button>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+              <div className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm font-medium ${weeklyFillTone}`} title="How full this week's classes are">
                 <Users className="h-4 w-4" />
-                <span>Weekly fill rate</span>
-                <span>{weeklyFillSummary.fillRate}%</span>
+                <span>{weeklyFillSummary.fillRate}% full</span>
                 <span className="text-current/60">({weeklyFillSummary.booked}/{weeklyFillSummary.capacity})</span>
               </div>
-            </div>
-            <div className="flex items-center gap-2">
               <Input
                 type="date"
                 aria-label="Jump to date"
                 title="Jump to a date"
                 value={weekOffset === 0 ? "" : weekStartKey}
                 onChange={(e) => jumpToDate(e.target.value)}
-                className="h-9 w-full sm:w-[150px]"
+                className="h-9 w-[150px]"
               />
-              {weekOffset !== 0 && (
-                <Button variant="outline" size="sm" onClick={() => setWeekOffset(0)} className="w-full sm:w-auto">
+              {(weekOffset !== 0 || (viewMode === "day" && dayIndex !== getMondayFirstDayIndex(new Date().getDay()))) && (
+                <Button variant="outline" size="sm" onClick={goToToday}>
                   Today
                 </Button>
               )}
-              <Button 
-                variant="ghost" 
-                size="sm"
-                onClick={() => setWeekOffset(prev => prev + 1)}
-                className="w-full justify-end sm:w-auto"
-              >
-                Next
-                <ChevronRight className="h-5 w-5" />
-              </Button>
             </div>
           </div>
+
+          {viewMode === "day" && (
+            <div className="mt-3 grid grid-cols-7 gap-1" role="tablist" aria-label="Day of the week">
+              {weekDates.map((date, index) => {
+                const active = index === dayIndex
+                const isToday = new Date().toDateString() === date.toDateString()
+                const count = (classesByDay[index] || []).length
+                return (
+                  <button
+                    key={index}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setDayIndex(index)}
+                    className={`rounded-lg px-1 py-1.5 text-center transition ${
+                      active ? "bg-violet-600 text-white" : isToday ? "bg-violet-50 text-violet-700 hover:bg-violet-100" : "text-gray-600 hover:bg-gray-50"
+                    }`}
+                  >
+                    <span className="block text-[10px] font-semibold uppercase tracking-wide">{dayNames[index]}</span>
+                    <span className="block text-base font-bold leading-tight">{date.getDate()}</span>
+                    <span className={`block text-[10px] ${active ? "text-violet-100" : "text-gray-400"}`}>{count}</span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
         </CardContent>
       </Card>
 
       {viewMode === "list" && (
-        <Card className="border-0 shadow-sm mb-6">
+        <Card className="border-0 shadow-sm mb-4">
           <CardContent className="p-4">
             <div className="flex flex-col md:flex-row gap-3 md:items-center md:justify-between">
               <div className="relative w-full md:max-w-md">
@@ -1398,7 +1504,7 @@ export default function SchedulePage() {
                 <Input
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search class, instructor, or location"
+                  placeholder={showBookedNames ? "Search class, instructor, location or client" : "Search class, instructor, or location"}
                   className="pl-9"
                 />
               </div>
@@ -1425,9 +1531,9 @@ export default function SchedulePage() {
         </Card>
       )}
 
-      {/* Weekly View */}
+      {/* Schedule */}
       <Card className="border-0 shadow-sm">
-        <CardContent className="p-6">
+        <CardContent className="p-3 sm:p-4 lg:p-5">
           {loading ? (
             <div className="flex items-center justify-center py-20">
               <RefreshCw className="h-8 w-8 animate-spin text-violet-500" />
@@ -1435,296 +1541,169 @@ export default function SchedulePage() {
             </div>
           ) : (
             <>
-              {/* Calendar Grid */}
-              {viewMode === "calendar" ? (
+              {viewMode === "week" && (
                 <>
-                  {/* Mobile Calendar */}
+                  {/* Phone: one day under another */}
                   <div className="space-y-3 md:hidden">
-                    {weekDates.map((date, dayIndex) => {
+                    {weekDates.map((date, index) => {
                       const isToday = new Date().toDateString() === date.toDateString()
-                      const dayClasses = classesByDay[dayIndex] || []
-                      const dayBlocked = blockedByDay[dayIndex] || []
-                      const hasBlockedTime = showBlockedTimes && dayBlocked.length > 0
+                      const dayList = classesByDay[index] || []
+                      const dayBlocked = blockedByDay[index] || []
 
                       return (
-                        <div key={dayIndex} className={`rounded-xl border p-3 ${isToday ? "border-violet-300 bg-violet-50" : "border-gray-100 bg-white"}`}>
-                          <div className="mb-3 flex items-start justify-between gap-3">
-                            <div>
-                              <p className={`text-xs font-semibold ${isToday ? "text-violet-700" : "text-gray-500"}`}>
-                                {date.toLocaleDateString("en-US", { weekday: "short" }).toUpperCase()}
-                              </p>
+                        <div key={index} className={`rounded-xl border p-3 ${isToday ? "border-violet-200 bg-violet-50/60" : "border-gray-100 bg-white"}`}>
+                          <div className="mb-2 flex items-center justify-between gap-3">
+                            <div className="flex items-baseline gap-2">
+                              <p className={`text-xs font-semibold ${isToday ? "text-violet-700" : "text-gray-500"}`}>{dayNames[index]}</p>
                               <p className={`text-lg font-bold ${isToday ? "text-violet-700" : "text-gray-900"}`}>
                                 {date.toLocaleDateString("en-US", { month: "short", day: "numeric" })}
                               </p>
+                              <p className="text-xs text-gray-400">
+                                {dayList.length} class{dayList.length !== 1 ? "es" : ""}
+                              </p>
                             </div>
-                            <div className="flex items-center gap-2">
-                              {renderDayAction(date)}
-                              <Badge variant="secondary" className="bg-gray-100 text-gray-700">
-                                {dayClasses.length} class{dayClasses.length !== 1 ? "es" : ""}
-                              </Badge>
-                              {hasBlockedTime && (
-                                <Badge variant="secondary" className="bg-red-100 text-red-700">
-                                  <Ban className="mr-1 h-3 w-3" />
-                                  {dayBlocked.length}
-                                </Badge>
-                              )}
-                            </div>
+                            {renderDayAction(date)}
                           </div>
-
                           <div className="space-y-2">
-                            {showBlockedTimes && dayBlocked.map((bt) => (
-                              <div
-                                key={bt.id}
-                                className="rounded-lg border-l-4 border-l-red-500 bg-red-50 p-3 shadow-sm"
-                              >
-                                <div className="flex items-center gap-1 text-red-600">
-                                  <Ban className="h-3 w-3" />
-                                  <span className="text-xs font-medium">Blocked</span>
-                                </div>
-                                <p className="mt-1 flex items-center gap-1 text-xs text-red-700">
-                                  <Clock className="h-3 w-3" />
-                                  {new Date(bt.startTime).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hour12: true })} -{" "}
-                                  {new Date(bt.endTime).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hour12: true })}
-                                </p>
-                                <p className="mt-1 text-xs text-red-500">
-                                  {bt.teacher.user.firstName} {bt.teacher.user.lastName[0]}.
-                                </p>
-                              </div>
-                            ))}
-
-                            {dayClasses.length > 0 ? (
-                              dayClasses.map((cls) => {
-                                const isSelected = selectedClasses.has(cls.id)
-                                const classCard = (
-                                  <div
-                                    className={`rounded-lg border-l-4 p-3 shadow-sm transition-all ${getClassFillBorder(cls)} ${
-                                      selectMode
-                                        ? isSelected
-                                          ? "bg-violet-100 ring-2 ring-violet-500"
-                                          : "bg-white"
-                                        : "cursor-pointer bg-white hover:bg-violet-50 hover:shadow-md"
-                                    }`}
-                                  >
-                                    <div className="flex items-start justify-between gap-3">
-                                      <div className="min-w-0">
-                                        <p className="truncate text-sm font-medium text-gray-900">{cls.classType.name}</p>
-                                        <p className="mt-1 flex items-center gap-1 text-xs text-gray-500">
-                                          <Clock className="h-3 w-3" />
-                                          {formatSessionTimeRange(cls)}
-                                        </p>
-                                      </div>
-                                      {selectMode ? (
-                                        isSelected ? (
-                                          <CheckSquare className="h-4 w-4 shrink-0 text-violet-600" />
-                                        ) : (
-                                          <Square className="h-4 w-4 shrink-0 text-gray-300" />
-                                        )
-                                      ) : (
-                                        renderCopyButton(cls, true)
-                                      )}
-                                    </div>
-                                    <p className="mt-1 text-xs text-gray-500">
-                                      {cls.teacher.user.firstName} {cls.teacher.user.lastName}
-                                    </p>
-                                    <div className="mt-1 flex items-center justify-between gap-2">
-                                      <p className="text-xs text-gray-500">{cls.location.name}</p>
-                                      <ClassFillRate cls={cls} compact />
-                                    </div>
-                                    <RosterPreview cls={cls} compact />
-                                    {(cls.healthAlertCount > 0 || cls.noteAlertCount > 0) && (
-                                      <div className="mt-2 flex flex-wrap items-center gap-1">{renderAlertBadges(cls, true)}</div>
-                                    )}
-                                  </div>
-                                )
-
-                                if (selectMode) {
-                                  return (
-                                    <div key={cls.id} onClick={(e) => toggleSelectClass(cls.id, e)}>
-                                      {classCard}
-                                    </div>
-                                  )
-                                }
-
-                                return (
-                                  <Link key={cls.id} href={`/studio/schedule/${cls.id}`}>
-                                    {classCard}
-                                  </Link>
-                                )
-                              })
-                            ) : !hasBlockedTime ? (
-                              <p className="py-2 text-center text-xs text-gray-400">No classes</p>
-                            ) : null}
+                            {dayBlocked.map((bt) => renderBlockedTime(bt, false))}
+                            {dayList.length > 0
+                              ? dayList.map((cls) => renderClassCard(cls, "roomy"))
+                              : dayBlocked.length === 0 && <p className="py-2 text-center text-xs text-gray-400">No classes</p>}
                           </div>
                         </div>
                       )
                     })}
                   </div>
 
-                  {/* Desktop Calendar */}
+                  {/* Computer: seven columns */}
                   <div className="app-scrollbar hidden overflow-x-auto pb-1 md:block">
-                    <div className="grid min-w-[920px] grid-cols-7 gap-4">
-                      {/* Day Headers */}
-                      {weekDates.map((date, i) => {
+                    <div className="grid min-w-[980px] grid-cols-7 gap-3">
+                      {weekDates.map((date, index) => {
                         const isToday = new Date().toDateString() === date.toDateString()
-                        const dayClasses = classesByDay[i] || []
-                        const dayBlocked = blockedByDay[i] || []
-                        const hasBlockedTime = showBlockedTimes && dayBlocked.length > 0
+                        const dayList = classesByDay[index] || []
+                        const dayBlocked = blockedByDay[index] || []
                         return (
-                          <div 
-                            key={i}
-                            className={`rounded-xl p-3 text-center ${
-                              isToday ? "bg-violet-100" : hasBlockedTime ? "bg-red-50" : "bg-gray-50"
-                            }`}
+                          <div
+                            key={`head-${index}`}
+                            className={`flex items-center justify-between rounded-lg px-2.5 py-2 ${isToday ? "bg-violet-100" : "bg-gray-50"}`}
                           >
-                            <p className={`text-xs font-medium ${
-                              isToday ? "text-violet-600" : hasBlockedTime ? "text-red-600" : "text-gray-500"
-                            }`}>
-                              {dayNames[i]}
-                            </p>
-                            <p className={`text-xl font-bold ${
-                              isToday ? "text-violet-600" : hasBlockedTime ? "text-red-600" : "text-gray-900"
-                            }`}>
-                              {date.getDate()}
-                            </p>
-                            <p className="mt-1 text-xs text-gray-400">
-                              {dayClasses.length} class{dayClasses.length !== 1 ? "es" : ""}
-                            </p>
-                            {hasBlockedTime && (
-                              <Badge variant="secondary" className="mt-1 bg-red-100 text-xs text-red-700">
-                                <Ban className="mr-1 h-2.5 w-2.5" />
-                                {dayBlocked.length} blocked
-                              </Badge>
-                            )}
-                            <div className="mt-2 flex justify-center">{renderDayAction(date)}</div>
+                            <button
+                              type="button"
+                              className="min-w-0 text-left"
+                              title="Open this day"
+                              onClick={() => {
+                                setDayIndex(index)
+                                changeView("day")
+                              }}
+                            >
+                              <p className={`text-[11px] font-semibold tracking-wide ${isToday ? "text-violet-700" : "text-gray-500"}`}>
+                                {dayNames[index]} <span className={`text-base font-bold ${isToday ? "text-violet-700" : "text-gray-900"}`}>{date.getDate()}</span>
+                              </p>
+                              <p className="text-[11px] text-gray-400">
+                                {dayList.length} class{dayList.length !== 1 ? "es" : ""}
+                                {dayBlocked.length > 0 ? <span className="text-red-500"> · {dayBlocked.length} blocked</span> : null}
+                              </p>
+                            </button>
+                            {renderDayAction(date)}
                           </div>
                         )
                       })}
 
-                      {/* Classes and Blocked Times for each day */}
-                      {weekDates.map((_, dayIndex) => (
-                        <div key={dayIndex} className="min-h-[400px] space-y-2">
-                          {/* Blocked Times */}
-                          {showBlockedTimes && (blockedByDay[dayIndex] || []).map((bt) => (
-                            <div
-                              key={bt.id}
-                              className="rounded-lg border-l-4 border-l-red-500 bg-red-50 p-3 shadow-sm"
-                            >
-                              <div className="flex items-center gap-1 text-red-600">
-                                <Ban className="h-3 w-3" />
-                                <span className="text-xs font-medium">Blocked</span>
-                              </div>
-                              <p className="mt-1 flex items-center gap-1 text-xs text-red-700">
-                                <Clock className="h-3 w-3" />
-                                {new Date(bt.startTime).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hour12: true })} -
-                                {new Date(bt.endTime).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hour12: true })}
-                              </p>
-                              <p className="mt-1 text-xs text-red-500">
-                                {bt.teacher.user.firstName} {bt.teacher.user.lastName[0]}.
-                              </p>
-                              {bt.reason && (
-                                <p className="mt-1 truncate text-xs text-red-400">{bt.reason}</p>
-                              )}
-                            </div>
-                          ))}
-                          
-                          {/* Classes */}
-                          {(classesByDay[dayIndex] || []).length > 0 ? (
-                            (classesByDay[dayIndex] || []).map((cls) => {
-                              const isSelected = selectedClasses.has(cls.id)
-                              
-                              if (selectMode) {
-                                return (
-                                  <div
-                                    key={cls.id}
-                                    onClick={(e) => toggleSelectClass(cls.id, e)}
-                                    className={`cursor-pointer rounded-lg border-l-4 p-3 shadow-sm transition-all ${getClassFillBorder(cls)} ${
-                                      isSelected 
-                                        ? "bg-violet-100 ring-2 ring-violet-500" 
-                                        : "bg-white hover:bg-violet-50"
-                                    }`}
-                                  >
-                                    <div className="flex items-start justify-between">
-                                      <p className="flex-1 truncate text-sm font-medium text-gray-900">{cls.classType.name}</p>
-                                      {isSelected ? (
-                                        <CheckSquare className="h-4 w-4 shrink-0 text-violet-600" />
-                                      ) : (
-                                        <Square className="h-4 w-4 shrink-0 text-gray-300" />
-                                      )}
-                                    </div>
-                                    <p className="mt-1 flex items-center gap-1 text-xs text-gray-500">
-                                      <Clock className="h-3 w-3" />
-                                      {formatSessionTimeRange(cls)}
-                                    </p>
-                                    <p className="mt-1 text-xs text-gray-400">
-                                      {cls.teacher.user.firstName} {cls.teacher.user.lastName[0]}.
-                                    </p>
-                                    {hasMultipleLocations && filterLocation === "all" && (
-                                      <Badge 
-                                        variant="secondary" 
-                                        className={`mt-1.5 border-0 text-xs ${locationColorMap[cls.locationId]}`}
-                                      >
-                                        <MapPin className="mr-1 h-2.5 w-2.5" />
-                                        {cls.location.name}
-                                      </Badge>
-                                    )}
-                                    <div className="mt-1">
-                                      <ClassFillRate cls={cls} compact />
-                                    </div>
-                                    <RosterPreview cls={cls} compact />
-                                    {(cls.healthAlertCount > 0 || cls.noteAlertCount > 0) && (
-                                      <div className="mt-2 flex flex-wrap items-center gap-1">{renderAlertBadges(cls, true)}</div>
-                                    )}
-                                  </div>
-                                )
-                              }
-                              
-                              return (
-                                <Link key={cls.id} href={`/studio/schedule/${cls.id}`}>
-                                  <div
-                                    className={`group cursor-pointer rounded-lg border-l-4 p-3 shadow-sm transition-all hover:bg-violet-50 hover:shadow-md ${getClassFillBorder(cls)} ${
-                                      copiedClass?.sourceClassId === cls.id ? "bg-violet-50 ring-2 ring-violet-400" : "bg-white"
-                                    }`}
-                                  >
-                                    <div className="flex items-start justify-between gap-1">
-                                      <p className="truncate text-sm font-medium text-gray-900">{cls.classType.name}</p>
-                                      {renderCopyButton(cls)}
-                                    </div>
-                                    <p className="mt-1 flex items-center gap-1 text-xs text-gray-500">
-                                      <Clock className="h-3 w-3" />
-                                      {formatSessionTimeRange(cls)}
-                                    </p>
-                                    <p className="mt-1 text-xs text-gray-400">
-                                      {cls.teacher.user.firstName} {cls.teacher.user.lastName[0]}.
-                                    </p>
-                                    {hasMultipleLocations && filterLocation === "all" && (
-                                      <Badge 
-                                        variant="secondary" 
-                                        className={`mt-1.5 border-0 text-xs ${locationColorMap[cls.locationId]}`}
-                                      >
-                                        <MapPin className="mr-1 h-2.5 w-2.5" />
-                                        {cls.location.name}
-                                      </Badge>
-                                    )}
-                                    <div className="mt-1">
-                                      <ClassFillRate cls={cls} compact />
-                                    </div>
-                                    <RosterPreview cls={cls} compact />
-                                    {(cls.healthAlertCount > 0 || cls.noteAlertCount > 0) && (
-                                      <div className="mt-2 flex flex-wrap items-center gap-1">{renderAlertBadges(cls, true)}</div>
-                                    )}
-                                  </div>
-                                </Link>
-                              )
-                            })
-                          ) : (blockedByDay[dayIndex] || []).length === 0 ? (
-                            <p className="pt-4 text-center text-xs text-gray-400">No classes</p>
-                          ) : null}
-                        </div>
-                      ))}
+                      {weekDates.map((_, index) => {
+                        const dayList = classesByDay[index] || []
+                        const dayBlocked = blockedByDay[index] || []
+                        return (
+                          <div key={`day-${index}`} className="min-h-[360px] space-y-2">
+                            {dayBlocked.map((bt) => renderBlockedTime(bt, true))}
+                            {dayList.length > 0
+                              ? dayList.map((cls) => renderClassCard(cls, "compact"))
+                              : dayBlocked.length === 0 && <p className="pt-4 text-center text-xs text-gray-400">No classes</p>}
+                          </div>
+                        )
+                      })}
                     </div>
                   </div>
                 </>
-              ) : (
+              )}
+
+              {viewMode === "day" && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="text-sm text-gray-500">
+                      {dayClasses.length} class{dayClasses.length === 1 ? "" : "es"}
+                      {dayClasses.length > 0 ? ` · ${getFillSummary(dayClasses).booked} booked of ${getFillSummary(dayClasses).capacity} places` : ""}
+                    </p>
+                    {renderDayAction(dayDate)}
+                  </div>
+
+                  {(blockedByDay[dayIndex] || []).length > 0 && (
+                    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                      {(blockedByDay[dayIndex] || []).map((bt) => renderBlockedTime(bt, true))}
+                    </div>
+                  )}
+
+                  {dayClasses.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-gray-200 py-12 text-center">
+                      <p className="font-medium text-gray-700">No classes on this day</p>
+                      <p className="mt-1 text-sm text-gray-500">Use Add to put a class or an event on it.</p>
+                    </div>
+                  ) : (
+                    <>
+                      {/* Phone, or one location: a list by start time */}
+                      <div className={`space-y-4 ${dayColumns ? "md:hidden" : ""}`}>
+                        {dayTimeGroups.map((group) => (
+                          <div key={group.key} className="grid grid-cols-[56px_1fr] gap-3 sm:grid-cols-[72px_1fr]">
+                            <p className="pt-2 text-right text-xs font-semibold tabular-nums text-gray-500">{group.label}</p>
+                            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                              {group.classes.map((cls) => renderClassCard(cls, "roomy"))}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Computer, whole studio: one column per location, rows by start time */}
+                      {dayColumns && (
+                        <div className="app-scrollbar hidden overflow-x-auto pb-1 md:block">
+                          <div
+                            className="grid gap-x-3 gap-y-2"
+                            style={{ gridTemplateColumns: `64px repeat(${dayColumns.length}, minmax(200px, 1fr))`, minWidth: `${64 + dayColumns.length * 212}px` }}
+                          >
+                            <div />
+                            {dayColumns.map((column) => {
+                              const count = dayClasses.filter((cls) => cls.locationId === column.id).length
+                              return (
+                                <button
+                                  key={column.id}
+                                  type="button"
+                                  onClick={() => changeLocation(column.id)}
+                                  title={`Show only ${column.name}`}
+                                  className="sticky top-0 flex items-center gap-1.5 rounded-lg bg-gray-50 px-3 py-2 text-left text-sm font-semibold text-gray-800 hover:bg-violet-50"
+                                >
+                                  <span className={`h-2 w-2 shrink-0 rounded-full ${column.dot}`} aria-hidden="true" />
+                                  <span className="truncate">{column.name}</span>
+                                  <span className="ml-auto text-xs font-normal text-gray-400">{count}</span>
+                                </button>
+                              )
+                            })}
+                            {dayTimeGroups.map((group) => (
+                              <div key={group.key} className="contents">
+                                <p className="pt-2 text-right text-xs font-semibold tabular-nums text-gray-500">{group.label}</p>
+                                {dayColumns.map((column) => (
+                                  <div key={`${group.key}-${column.id}`} className="space-y-2">
+                                    {group.classes.filter((cls) => cls.locationId === column.id).map((cls) => renderClassCard(cls, "roomy", true))}
+                                  </div>
+                                ))}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+
+              {viewMode === "list" && (
                 <div className="space-y-3">
                   <div className="space-y-2 md:hidden">
                     {listFilteredClasses.length === 0 ? (
@@ -1733,60 +1712,22 @@ export default function SchedulePage() {
                         <p className="text-sm text-gray-500 mt-1">Try adjusting search, time scope, or filter selections.</p>
                       </div>
                     ) : (
-                      listFilteredClasses.map((cls) => {
-                        const isSelected = selectedClasses.has(cls.id)
-                        const cardClass = `rounded-lg border border-gray-100 bg-white p-4 ${
-                          selectMode ? "cursor-pointer" : ""
-                        } ${isSelected ? "ring-2 ring-violet-500 bg-violet-50" : ""}`
-                        const content = (
-                          <div className={cardClass}>
-                            <div className="flex items-start justify-between gap-3">
-                              <div className="min-w-0">
-                                <p className="font-medium text-gray-900 truncate">{cls.classType.name}</p>
-                                <p className="text-xs text-gray-500 mt-0.5">
-                                  {formatSessionDateLabel(cls)}
-                                </p>
-                              </div>
-                              <ClassFillRate cls={cls} />
-                            </div>
-                            {(cls.healthAlertCount > 0 || cls.noteAlertCount > 0) && (
-                              <div className="mt-3 flex flex-wrap items-center gap-1">{renderAlertBadges(cls)}</div>
-                            )}
-                            <div className="mt-3 space-y-1 text-sm text-gray-600">
-                              <p>
-                                {formatSessionTimeRange(cls)}
-                              </p>
-                              <p>{cls.teacher.user.firstName} {cls.teacher.user.lastName}</p>
-                              <p>{cls.location.name}</p>
-                            </div>
-                            <RosterPreview cls={cls} />
-                          </div>
-                        )
-
-                        if (selectMode) {
-                          return (
-                            <div key={cls.id} onClick={(e) => toggleSelectClass(cls.id, e)}>
-                              {content}
-                            </div>
-                          )
-                        }
-
-                        return (
-                          <Link key={cls.id} href={`/studio/schedule/${cls.id}`}>
-                            {content}
-                          </Link>
-                        )
-                      })
+                      listFilteredClasses.map((cls) => (
+                        <div key={cls.id}>
+                          <p className="mb-1 text-xs font-medium text-gray-500">{formatSessionDateLabel(cls)}</p>
+                          {renderClassCard(cls, "roomy")}
+                        </div>
+                      ))
                     )}
                   </div>
                   <div className="hidden md:block overflow-x-auto rounded-lg border border-gray-100">
                     <div className="min-w-[820px]">
                       <div className="grid grid-cols-12 gap-3 px-4 py-3 text-xs uppercase tracking-wide text-gray-500 font-medium bg-white sticky top-0 z-10 border-b">
-                        <div className="col-span-3">Date / Time</div>
+                        <div className="col-span-2">Date / Time</div>
                         <div className="col-span-3">Class</div>
                         <div className="col-span-2">Instructor</div>
                         <div className="col-span-2">Location</div>
-                        <div className="col-span-1">Fill</div>
+                        <div className="col-span-2">Booked</div>
                         <div className="col-span-1 text-right">Actions</div>
                       </div>
 
@@ -1798,31 +1739,46 @@ export default function SchedulePage() {
                       ) : (
                         listFilteredClasses.map((cls) => {
                           const isSelected = selectedClasses.has(cls.id)
-                          const rowClass = `grid grid-cols-12 gap-3 px-4 py-3 items-center border-b border-gray-100 bg-white hover:bg-violet-50 transition-colors`
+                          const rowClass = `grid grid-cols-12 gap-3 px-4 py-3 items-center border-b border-gray-100 bg-white hover:bg-violet-50/60 transition-colors`
+                          const cells = (
+                            <>
+                              <div className="col-span-2 text-sm text-gray-700">
+                                <p className="font-medium">{formatSessionDateLabel(cls)}</p>
+                                <p className="text-xs text-gray-500">{formatSessionTimeRange(cls)}</p>
+                              </div>
+                              <div className="col-span-3 min-w-0">
+                                <p className="flex items-center gap-1.5 font-medium text-gray-900">
+                                  <span className="truncate">{cls.classType.name}</span>
+                                  {cls.isEvent ? <span className="shrink-0 rounded-full bg-violet-100 px-1.5 py-px text-[10px] font-semibold text-violet-700">Event</span> : null}
+                                  {(cls.healthAlertCount > 0 || cls.noteAlertCount > 0) && (
+                                    <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-500" aria-label="Client notes" />
+                                  )}
+                                </p>
+                                {showBookedNames && cls._count.bookings > 0 ? (
+                                  <div className="mt-1">
+                                    <BookedFaces cls={cls} max={6} />
+                                  </div>
+                                ) : null}
+                              </div>
+                              <div className="col-span-2 truncate text-sm text-gray-700">{cls.teacher.user.firstName} {cls.teacher.user.lastName}</div>
+                              <div className="col-span-2 flex min-w-0 items-center gap-1.5 text-sm text-gray-700">
+                                <span className={`h-2 w-2 shrink-0 rounded-full ${locationDotMap[cls.locationId] || "bg-gray-300"}`} aria-hidden="true" />
+                                <span className="truncate">{cls.location.name}</span>
+                              </div>
+                              <div className="col-span-2">
+                                <ScheduleFillLine cls={cls} />
+                              </div>
+                            </>
+                          )
 
                           if (selectMode) {
                             return (
                               <div
                                 key={cls.id}
                                 onClick={(e) => toggleSelectClass(cls.id, e)}
-                                className={`${rowClass} cursor-pointer ${isSelected ? 'ring-2 ring-violet-500 bg-violet-50' : ''}`}
+                                className={`${rowClass} cursor-pointer ${isSelected ? 'ring-2 ring-inset ring-violet-500 bg-violet-50' : ''}`}
                               >
-                                <div className="col-span-3 text-sm text-gray-700">
-                                  <p className="font-medium">{formatSessionDateLabel(cls)}</p>
-                                  <p className="text-xs text-gray-500">{formatSessionTimeRange(cls)}</p>
-                                </div>
-                                <div className="col-span-3">
-                                  <p className="font-medium text-gray-900">{cls.classType.name}</p>
-                                  <RosterPreview cls={cls} compact />
-                                </div>
-                                <div className="col-span-2 text-sm text-gray-700">{cls.teacher.user.firstName} {cls.teacher.user.lastName}</div>
-                                <div className="col-span-2 text-sm text-gray-700">{cls.location.name}</div>
-                                <div className="col-span-1 flex items-center gap-2">
-                                  <ClassFillRate cls={cls} compact />
-                                  {(cls.healthAlertCount > 0 || cls.noteAlertCount > 0) && (
-                                    <AlertTriangle className="h-4 w-4 text-amber-500" />
-                                  )}
-                                </div>
+                                <div className="col-span-11 grid grid-cols-11 gap-3 items-center">{cells}</div>
                                 <div className="col-span-1 flex justify-end">
                                   {isSelected ? <CheckSquare className="h-4 w-4 text-violet-600" /> : <Square className="h-4 w-4 text-gray-300" />}
                                 </div>
@@ -1833,27 +1789,12 @@ export default function SchedulePage() {
                           return (
                             <div key={cls.id} className={rowClass}>
                               <Link href={`/studio/schedule/${cls.id}`} className="col-span-11 grid grid-cols-11 gap-3 items-center">
-                                <div className="col-span-3 text-sm text-gray-700">
-                                  <p className="font-medium">{formatSessionDateLabel(cls)}</p>
-                                  <p className="text-xs text-gray-500">{formatSessionTimeRange(cls)}</p>
-                                </div>
-                                <div className="col-span-3">
-                                  <p className="font-medium text-gray-900">{cls.classType.name}</p>
-                                  <RosterPreview cls={cls} compact />
-                                </div>
-                                <div className="col-span-2 text-sm text-gray-700">{cls.teacher.user.firstName} {cls.teacher.user.lastName}</div>
-                                <div className="col-span-2 text-sm text-gray-700">{cls.location.name}</div>
-                                <div className="col-span-1 flex items-center gap-2">
-                                  <ClassFillRate cls={cls} compact />
-                                  {(cls.healthAlertCount > 0 || cls.noteAlertCount > 0) && (
-                                    <AlertTriangle className="h-4 w-4 text-amber-500" />
-                                  )}
-                                </div>
+                                {cells}
                               </Link>
                               <div className="col-span-1 flex justify-end">
                                 <DropdownMenu>
                                   <DropdownMenuTrigger asChild>
-                                    <Button variant="ghost" size="icon" className="h-8 w-8">
+                                    <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`More for ${cls.classType.name}`}>
                                       <MoreHorizontal className="h-4 w-4" />
                                     </Button>
                                   </DropdownMenuTrigger>
@@ -1894,56 +1835,26 @@ export default function SchedulePage() {
               )}
 
               {/* Summary */}
-              <div className="mt-6 pt-6 border-t border-gray-100">
-                <div className="flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:justify-between">
-                  <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-6">
-                    <span className="text-gray-500">
-                      Showing <strong className="text-gray-900">{viewMode === "list" ? listFilteredClasses.length : filteredClasses.length}</strong> classes
-                      {hasActiveFilters && ` (filtered from ${classes.length})`}
-                    </span>
-                    <span className="text-gray-500">
-                      Total bookings: <strong className="text-gray-900">{(viewMode === "list" ? listFilteredClasses : filteredClasses).reduce((sum, c) => sum + c._count.bookings, 0)}</strong>
-                    </span>
-                  </div>
+              <div className="mt-5 flex flex-col gap-2 border-t border-gray-100 pt-4 text-sm text-gray-500 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-6">
+                  <span>
+                    Showing <strong className="text-gray-900">{visibleClasses.length}</strong> classes
+                    {hasActiveFilters && ` (filtered from ${classes.length})`}
+                  </span>
+                  <span>
+                    Total bookings: <strong className="text-gray-900">{visibleClasses.reduce((sum, c) => sum + c._count.bookings, 0)}</strong>
+                  </span>
                 </div>
+                <span className="flex items-center gap-3 text-xs text-gray-400">
+                  <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-emerald-500" />Busy</span>
+                  <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-amber-400" />Filling</span>
+                  <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-rose-400" />Quiet</span>
+                </span>
               </div>
             </>
           )}
         </CardContent>
       </Card>
-
-      {/* Location Stats */}
-      {hasMultipleLocations && filterLocation === "all" && !loading && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mt-6">
-          {locations.map((location) => {
-            const locationClasses = filteredClasses.filter(c => c.locationId === location.id)
-            const totalBookings = locationClasses.reduce((acc, c) => acc + c._count.bookings, 0)
-            return (
-              <Card 
-                key={location.id} 
-                className={`border-0 shadow-sm cursor-pointer hover:shadow-md transition-shadow ${
-                  filterLocation === location.id ? 'ring-2 ring-violet-500' : ''
-                }`}
-                onClick={() => setFilterLocation(filterLocation === location.id ? "all" : location.id)}
-              >
-                <CardContent className="p-4">
-                  <div className="flex items-center gap-3">
-                    <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${locationColorMap[location.id]}`}>
-                      <MapPin className="h-5 w-5" />
-                    </div>
-                    <div className="flex-1">
-                      <p className="font-medium text-gray-900">{location.name}</p>
-                      <p className="text-sm text-gray-500">
-                        {locationClasses.length} classes • {totalBookings} bookings
-                      </p>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            )
-          })}
-        </div>
-      )}
     </div>
   )
 }

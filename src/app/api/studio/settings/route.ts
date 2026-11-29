@@ -24,6 +24,7 @@ import { sanitizeGiftCreditConfig } from "@/lib/gift-credit-config"
 import { MAX_EVENT_CANCELLATION_HOURS } from "@/lib/cancellation-policy"
 import { getStudioFeatureValue, saveStudioFeatureSettings } from "@/lib/studio-features/store"
 import { WAITLIST_PLACE_PUSH_FEATURE } from "@/lib/waitlist-place-push-logic"
+import { SCHEDULE_BOOKED_NAMES_FEATURE } from "@/lib/studio-features/areas/timetable"
 
 const ALLOWED_CURRENCIES = ["usd", "eur", "gbp", "cad", "aud", "nzd"]
 const ALLOWED_COUNTRIES = Object.values(StudioCountry)
@@ -154,10 +155,11 @@ export async function GET() {
       return NextResponse.json({ error: "Studio not found" }, { status: 404 })
     }
 
-    const [policy, eventCancellationHours, waitlistAppNotifications] = await Promise.all([
+    const [policy, eventCancellationHours, waitlistAppNotifications, showBookedNamesOnSchedule] = await Promise.all([
       getEffectiveTimeOffPolicy(auth.studioId),
       getStudioFeatureValue(auth.studioId, "booking.eventCancellationHours"),
       getStudioFeatureValue(auth.studioId, WAITLIST_PLACE_PUSH_FEATURE),
+      getStudioFeatureValue(auth.studioId, SCHEDULE_BOOKED_NAMES_FEATURE),
     ])
     const foundation = buildStudioBrandingFoundation({
       id: studio.id,
@@ -176,6 +178,7 @@ export async function GET() {
       ...studio,
       eventCancellationHours,
       waitlistAppNotifications,
+      showBookedNamesOnSchedule,
       employeesEnabled: isDemoStudio ? false : studio.employeesEnabled,
       brandingFoundation: foundation,
       bookingFlowConfigVersion: bookingFlowConfigVersion(studio.appConfig?.bookingFlowConfig),
@@ -227,6 +230,7 @@ export async function PATCH(request: NextRequest) {
       nonRefundableCancellationHours,
       eventCancellationHours,
       waitlistAppNotifications,
+      showBookedNamesOnSchedule,
       country,
       timezone,
       timeOffPolicy,
@@ -673,6 +677,20 @@ export async function PATCH(request: NextRequest) {
       )
     }
 
+    // Who's booked on the schedule cards: also kept with Features & rules, saved only when it changes.
+    const nextShowBookedNamesOnSchedule = typeof showBookedNamesOnSchedule === "boolean" ? showBookedNamesOnSchedule : undefined
+    const currentShowBookedNamesOnSchedule = await getStudioFeatureValue(auth.studioId, SCHEDULE_BOOKED_NAMES_FEATURE)
+    if (
+      nextShowBookedNamesOnSchedule !== undefined &&
+      nextShowBookedNamesOnSchedule !== currentShowBookedNamesOnSchedule
+    ) {
+      await saveStudioFeatureSettings(
+        auth.studioId,
+        [{ key: SCHEDULE_BOOKED_NAMES_FEATURE, value: nextShowBookedNamesOnSchedule }],
+        auth.userId
+      )
+    }
+
     const effectivePolicy = await getEffectiveTimeOffPolicy(auth.studioId)
     const mergedTypographyConfig = {
       displayFontKey: nextDisplayFontKey ?? studio.typographyConfig?.displayFontKey ?? null,
@@ -736,6 +754,7 @@ export async function PATCH(request: NextRequest) {
       ...studio,
       eventCancellationHours: normalizedEventCancellationHours ?? currentEventCancellationHours,
       waitlistAppNotifications: nextWaitlistAppNotifications ?? currentWaitlistAppNotifications,
+      showBookedNamesOnSchedule: nextShowBookedNamesOnSchedule ?? currentShowBookedNamesOnSchedule,
       appConfig: mergedAppConfig,
       employeesEnabled: isDemoStudio ? false : studio.employeesEnabled,
       brandingFoundation: foundation,
