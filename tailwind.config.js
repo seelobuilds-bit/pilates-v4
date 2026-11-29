@@ -49,6 +49,15 @@ module.exports = {
           DEFAULT: "hsl(var(--card))",
           foreground: "hsl(var(--card-foreground))",
         },
+        // The dashboards' studio colour, by job (see src/lib/dashboard-brand.ts).
+        studio: {
+          brand: "var(--studio-brand)",
+          deep: "var(--studio-deep)",
+          "deep-strong": "var(--studio-deep-strong)",
+          tint: "var(--studio-tint)",
+          "tint-strong": "var(--studio-tint-strong)",
+          line: "var(--studio-line)",
+        },
       },
       borderRadius: {
         lg: "var(--radius)",

@@ -6,7 +6,7 @@ import { DashboardLookFlag } from "@/components/layout/dashboard-look-flag"
 import { DemoEntryScrollReset } from "@/components/layout/demo-entry-scroll-reset"
 import { SupportWidget } from "@/components/support/support-widget"
 import { StudioSupportAccessBanner } from "@/components/layout/studio-support-access-banner"
-import { buildStudioBrandCssVariables } from "@/lib/brand-color"
+import { buildDashboardBrandCssVariables } from "@/lib/dashboard-brand"
 import { DEMO_THEME_PRIMARY_COLOR_COOKIE, resolveDemoThemePrimaryColor } from "@/lib/demo-theme"
 import { getStudioShellContext } from "@/lib/studio-shell-context"
 import type { CSSProperties } from "react"
@@ -37,7 +37,8 @@ export default async function DashboardLayout({
   }
 
   const brandVariables = isStudioScopedRole
-    ? (buildStudioBrandCssVariables(studioPrimaryColor) as CSSProperties)
+    ? // A pale studio colour is deepened for the dashboards so buttons, icons and links stay readable.
+      (buildDashboardBrandCssVariables(studioPrimaryColor) as CSSProperties)
     : undefined
 
   return (
