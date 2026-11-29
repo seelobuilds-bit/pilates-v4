@@ -155,6 +155,19 @@ export default function NewSchedulePage() {
     }
   }, [copyFromClassId, classTypes.length, teachers.length, locations.length])
 
+  // ?classTypeId= comes from "Schedule" / "Add date" on the Classes page: start with that class picked.
+  const prefillClassTypeId = copyFromClassId ? null : searchParams.get("classTypeId")
+  const classTypePrefilled = useRef(false)
+  useEffect(() => {
+    if (!prefillClassTypeId || classTypePrefilled.current || classTypes.length === 0) return
+    classTypePrefilled.current = true
+    const prefill = classTypes.find((classType) => classType.id === prefillClassTypeId)
+    if (!prefill) return
+    setFormData((prev) =>
+      prev.classTypeId ? prev : { ...prev, classTypeId: prefill.id, capacity: prefill.capacity?.toString() || "" }
+    )
+  }, [prefillClassTypeId, classTypes])
+
   // When start date is selected, auto-select that day of week for recurring
   useEffect(() => {
     if (formData.date && isRecurring && selectedDays.length === 0) {
