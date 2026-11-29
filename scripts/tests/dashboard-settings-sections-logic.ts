@@ -125,7 +125,7 @@ const first = (query: string) => searchSettingsIndex(query)[0]
 assert.equal(first("cancellation")?.href, "/studio/classes/booking-rules")
 assert.equal(first("waitlist")?.href, "/studio/classes/booking-rules")
 assert.equal(first("waiver")?.href, "/studio/settings/forms")
-assert.equal(first("logo")?.href, "/studio/settings")
+assert.equal(first("logo")?.href, "/studio/settings?tab=brand-app")
 assert.equal(first("gift")?.href, "/studio/offers?section=gifts")
 assert.equal(first("discount code")?.href, "/studio/offers?section=codes")
 assert.equal(first("stripe")?.href, "/studio/settings/payment-providers")
