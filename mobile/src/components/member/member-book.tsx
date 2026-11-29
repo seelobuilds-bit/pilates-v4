@@ -49,7 +49,10 @@ export function MemberBook() {
   const nextDayWithClasses = (lookahead?.items || [])
     .filter((item) => !hasStarted(item, now) && (!effectiveLocation || item.location.id === effectiveLocation) && startOfDay(new Date(item.startTime)).getTime() > startOfDay(date).getTime())
     .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime())[0]
-  const total = creditSnapshot?.totalUsableCredits ?? 0
+  // Where credits belong to one location, show what can be used at the chosen one.
+  const total = creditSnapshot?.locationScoped && effectiveLocation
+    ? creditSnapshot.locations.find((location) => location.locationId === effectiveLocation)?.usableCredits ?? 0
+    : creditSnapshot?.totalUsableCredits ?? 0
   const creditsPill = creditSnapshot && total > 0 ? creditsText(total) : "Get classes"
   const locationName = effectiveLocation ? locations.find((location) => location.locationId === effectiveLocation)?.locationName || "Location" : "All locations"
 
