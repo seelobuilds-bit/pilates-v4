@@ -1612,7 +1612,7 @@ export default function SchedulePage() {
                           isToday={isDayToday}
                           timeZone={dayTimeZone}
                           onColumnClick={changeLocation}
-                          renderCard={renderTimelineCard}
+                          renderCard={(cls, size, wide) => renderTimelineCard(cls, size, wide)}
                         />
                       </div>
                     </>
