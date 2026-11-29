@@ -26,7 +26,7 @@ export type SettingsArea = (typeof SETTINGS_AREAS)[number]
 const BOOKING_RULES = "/studio/classes/booking-rules"
 const BOOKING_PAGE = "/studio/booking-flow"
 const PRODUCTS = "/studio/products"
-const OFFERS = "/studio/marketing?tab=offers"
+const OFFERS = "/studio/offers"
 const TEAM = "/studio/teachers/team-settings"
 const SCHEDULE = "/studio/schedule/settings"
 const MESSAGES = "/studio/settings/emails"
@@ -47,10 +47,10 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   // Memberships & offers
   { label: "Memberships, class packs and single classes", area: "Memberships & offers", where: "Memberships & packs", href: PRODUCTS, words: "products prices plans pack drop-in subscription price list buy links" },
   { label: "Prices at each location", area: "Memberships & offers", where: "Memberships & packs", href: PRODUCTS, words: "location pricing price per studio" },
-  { label: "Welcome offer (intro offer)", area: "Memberships & offers", where: "Offers & codes › Welcome offer", href: `${OFFERS}&section=welcome`, words: "intro offer new clients first class trial" },
-  { label: "Special offer links", area: "Memberships & offers", where: "Offers & codes › Special offer links", href: `${OFFERS}&section=links`, words: "offer link landing page promotion" },
-  { label: "Discount codes", area: "Memberships & offers", where: "Offers & codes › Discount codes", href: `${OFFERS}&section=codes`, words: "promo code voucher coupon percent off" },
-  { label: "Gift vouchers", area: "Memberships & offers", where: "Offers & codes › Gift vouchers", href: `${OFFERS}&section=gifts`, words: "gift credits gift card present" },
+  { label: "Welcome offer (intro offer)", area: "Memberships & offers", where: "Offers & codes › Welcome offer", href: `${OFFERS}?section=welcome`, words: "intro offer new clients first class trial" },
+  { label: "Special offer links", area: "Memberships & offers", where: "Offers & codes › Special offer links", href: `${OFFERS}?section=links`, words: "offer link landing page promotion" },
+  { label: "Discount codes", area: "Memberships & offers", where: "Offers & codes › Discount codes", href: `${OFFERS}?section=codes`, words: "promo code voucher coupon percent off" },
+  { label: "Gift vouchers", area: "Memberships & offers", where: "Offers & codes › Gift vouchers", href: `${OFFERS}?section=gifts`, words: "gift credits gift card present" },
 
   // Clients
   { label: "Forms and waivers", area: "Clients", where: "Clients › Forms & waivers", href: "/studio/settings/forms", words: "waiver sign-up health form par-q consent signature" },

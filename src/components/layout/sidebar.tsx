@@ -187,6 +187,8 @@ function filterStudioLinkGroupsByModules(groups: NavGroup[], moduleAccess: Modul
       links: group.links.filter((link) => {
         // New menu only: a link straight to a tab of Marketing follows Marketing's own switch.
         if (link.href.startsWith("/studio/marketing?")) return moduleAccess.marketingEnabled
+        // Offers grew out of Marketing and still follows its switch.
+        if (link.href === "/studio/offers") return moduleAccess.marketingEnabled
         if (link.href === "/studio/marketing/ads") return moduleAccess.adsEnabled === true && moduleAccess.marketingEnabled
         if (link.href === "/studio/classes?view=events") return moduleAccess.eventsTabEnabled === true
         if (link.href === "/studio/invoices") return moduleAccess.invoicesEnabled
