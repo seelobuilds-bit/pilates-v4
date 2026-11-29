@@ -19,6 +19,7 @@ import {
   MEMBERSHIP_ARRANGEMENT_MAX_FUTURE_START_DAYS,
   resolveMembershipArrangementPeriod,
 } from "@/lib/payments/membership-arrangement-period"
+import { friendlyErrorMessage } from "@/lib/plain-words"
 
 type CatalogueItem = {
   key: string
@@ -153,7 +154,7 @@ export function ClientMembershipArrangementPanel({ clientId }: { clientId: strin
       setCatalogueKey((current) => current || body.catalogue.items[0]?.key || "")
       setCreatedLink("")
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : "Membership options could not be loaded")
+      setError(friendlyErrorMessage(loadError, "Membership options could not be loaded"))
     } finally {
       setLoading(false)
     }

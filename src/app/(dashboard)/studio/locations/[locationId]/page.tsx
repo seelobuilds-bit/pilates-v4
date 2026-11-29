@@ -27,6 +27,7 @@ import {
   Star,
   BookOpen
 } from "lucide-react"
+import { BookingPhotoField } from "@/components/studio/booking-photo-field"
 
 interface Location {
   id: string
@@ -37,6 +38,7 @@ interface Location {
   zipCode: string
   phone: string | null
   timezone: string | null
+  imageUrl?: string | null
   isActive: boolean
 }
 
@@ -501,6 +503,8 @@ export default function EditLocationPage({
               <h2 className="text-lg font-semibold text-gray-900 mb-4">Location Details</h2>
 
               <form onSubmit={handleSubmit} className="space-y-4">
+                <BookingPhotoField kind="location" id={location.id} initialUrl={location.imageUrl} help="Optional. Shown on this studio's card when customers choose where to book. A wide photo works best." />
+
                 <div className="space-y-2">
                   <Label htmlFor="name">Location Name</Label>
                   <Input

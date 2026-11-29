@@ -4,7 +4,6 @@ import { SystemEmailType } from "@prisma/client"
 import { isWaitlistTextReady, sendWaitlistPlaceText } from "@/lib/texts/automatic"
 import { sendWaitlistPlacePush } from "@/lib/waitlist-place-push"
 import { buildShades, resolveStudioPrimaryColor } from "@/lib/brand-color"
-import { formatDateInTimeZone, formatTimeInTimeZone } from "@/lib/timezone"
 import {
   REPLY_EMAIL_DOMAIN,
   formatFromAddress,
@@ -41,6 +40,7 @@ import { loadStudioEmailBranding, studioEmailBrandingSelect, toEmailBranding } f
 import { getDefaultSystemEmailTemplate, upgradeLegacySystemEmailTemplate } from "@/lib/system-email-templates"
 import { getAppBaseUrl } from "@/lib/studio-links"
 import { hidePasswordLinkTokens } from "./password-link-redaction"
+import { describeCancellationType, formatFriendlyDate, formatFriendlyTime } from "./plain-words"
 
 // Initialize Resend client
 const resend = process.env.RESEND_API_KEY
@@ -653,6 +653,13 @@ function emailBaseUrl() {
   return getAppBaseUrl()
 }
 
+/** The class's own time zone, else the studio's, so an email never shows a UTC time. */
+async function resolveEmailTimeZone(studioId: string, timeZone: string | null | undefined) {
+  if (timeZone) return timeZone
+  const studio = await db.studio.findUnique({ where: { id: studioId }, select: { timezone: true } }).catch(() => null)
+  return studio?.timezone || "Europe/Dublin"
+}
+
 /** Branding + theme + links for one studio, loaded once per email. */
 async function loadStudioEmailContext(studioId: string) {
   const studio = await db.studio.findUnique({
@@ -797,14 +804,10 @@ export async function sendBookingConfirmationEmail(params: {
 }): Promise<SendEmailResult> {
   const { studioId, studioName, clientEmail, clientName, booking, manageBookingUrl } = params
 
-  const timeZone = booking.timeZone || "UTC"
-  const dateStr = formatDateInTimeZone(booking.startTime, timeZone, {
-    weekday: 'long',
-    month: 'long',
-    day: 'numeric'
-  })
-  const timeStr = formatTimeInTimeZone(booking.startTime, timeZone, { hour12: true })
-  const endTimeStr = formatTimeInTimeZone(booking.endTime, timeZone, { hour12: true })
+  const timeZone = await resolveEmailTimeZone(studioId, booking.timeZone)
+  const dateStr = formatFriendlyDate(booking.startTime, timeZone)
+  const timeStr = formatFriendlyTime(booking.startTime, timeZone)
+  const endTimeStr = formatFriendlyTime(booking.endTime, timeZone)
 
   const templateResult = await sendSystemTemplateEmail({
     studioId,
@@ -945,13 +948,9 @@ export async function sendWaitlistNotificationEmail(params: {
   const theme = resolveEmailTheme(branding)
   const effectiveStudioName = studio?.name || studioName
 
-  const timeZone = params.timeZone || "UTC"
-  const dateStr = formatDateInTimeZone(startTime, timeZone, {
-    weekday: 'long',
-    month: 'long',
-    day: 'numeric'
-  })
-  const timeStr = formatTimeInTimeZone(startTime, timeZone, { hour12: true })
+  const timeZone = await resolveEmailTimeZone(studioId, params.timeZone)
+  const dateStr = formatFriendlyDate(startTime, timeZone)
+  const timeStr = formatFriendlyTime(startTime, timeZone)
   const claimMessage = `A spot opened for ${className} on ${dateStr} at ${timeStr} with ${teacherName} in ${locationName}. Spots are first come, first served: ${claimUrl}`
 
   const html = renderEmailShell({
@@ -1017,7 +1016,7 @@ export async function sendWaitlistNotificationEmail(params: {
     if (!emailResult.success) {
       emailResult = await sendStudioEmail(studioId, {
         to: normalizedClientEmail,
-        subject: `Spot Available: ${className} - ${dateStr}`,
+        subject: `Spot available: ${className} on ${dateStr}`,
         html,
         text: claimMessage,
       })
@@ -1089,15 +1088,9 @@ export async function sendBookingCancellationEmail(params: {
 }): Promise<SendEmailResult> {
   const { studioId, studioName, clientEmail, clientName, booking, refundAmount, refundCurrency, cancellationType, creditReturned = false } = params
 
-  const timeZone = booking.timeZone || "UTC"
-  const dateStr = formatDateInTimeZone(booking.startTime, timeZone, {
-    weekday: 'long',
-    month: 'long',
-    day: 'numeric'
-  })
-  const timeStr = formatTimeInTimeZone(booking.startTime, timeZone, {
-    hour12: true
-  })
+  const timeZone = await resolveEmailTimeZone(studioId, booking.timeZone)
+  const dateStr = formatFriendlyDate(booking.startTime, timeZone)
+  const timeStr = formatFriendlyTime(booking.startTime, timeZone)
 
   const formattedRefundAmount = refundAmount ? formatCurrency(refundAmount, refundCurrency || "usd") : null
   let refundMessage = ""
@@ -1112,8 +1105,10 @@ export async function sendBookingCancellationEmail(params: {
     refundMessage = `Because this was a late cancellation, a partial refund of ${formattedRefundAmount} will be processed.`
     refundTone = "warning"
   } else if (cancellationType === 'NO_REFUND') {
-    refundMessage = "This cancellation is inside the studio's cancellation window, so no refund is available."
+    refundMessage = "This was cancelled too close to the class start, so there's no refund or credit back this time."
     refundTone = "warning"
+  } else if (cancellationType === 'FREE') {
+    refundMessage = "This booking didn't use a class credit or a payment, so there's nothing to give back."
   }
 
   // Templates written before class credits existed can promise a cash refund.
@@ -1133,9 +1128,10 @@ export async function sendBookingCancellationEmail(params: {
       locationName: booking.locationName,
       teacherName: booking.teacherName,
       studioName,
-      refundAmount: refundAmount ? formatCurrency(refundAmount, refundCurrency || "usd") : "N/A",
+      refundAmount: refundAmount ? formatCurrency(refundAmount, refundCurrency || "usd") : "No refund",
       refundMessage,
-      cancellationType,
+      // A studio template may print this: plain words, never the stored code.
+      cancellationType: describeCancellationType(cancellationType),
     }
   })
 
@@ -1173,7 +1169,7 @@ export async function sendBookingCancellationEmail(params: {
 
   return sendStudioEmail(studioId, {
     to: clientEmail,
-    subject: `Booking Cancelled: ${booking.className} - ${dateStr}`,
+    subject: `Booking cancelled: ${booking.className} on ${dateStr}`,
     html
   })
 }

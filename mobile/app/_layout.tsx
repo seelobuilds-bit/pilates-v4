@@ -9,6 +9,7 @@ import { useIncomingLinks } from "@/src/hooks/use-incoming-links"
 import { isAllowedAppRoute, parseRequestedAppRoute, resolveActiveAppRouteRedirect, resolvePostLoginRoute, type AppRoute } from "@/src/lib/auth-routing"
 import { configurePushPresentation, routeFromPushPayload } from "@/src/lib/push"
 import { getStudioPrimaryColor, getStudioThemeColors } from "@/src/lib/theme"
+import { isMemberNewLook } from "@/src/components/member/member-theme"
 
 function RootNavigator() {
   const router = useRouter()
@@ -19,9 +20,10 @@ function RootNavigator() {
   const [postLoginRoute, setPostLoginRoute] = useState<AppRoute | null>(null)
   const [pendingPushRoute, setPendingPushRoute] = useState<AppRoute | null>(null)
   const handledNotificationIdRef = useRef<string | null>(null)
+  const memberNewLook = isMemberNewLook(user?.role, bootstrap)
   const routeContext = useMemo(
-    () => ({ role: user?.role, features: bootstrap?.features }),
-    [bootstrap?.features, user?.role]
+    () => ({ role: user?.role, features: bootstrap?.features, memberNewLook }),
+    [bootstrap?.features, memberNewLook, user?.role]
   )
   const requestedAppRoute = useMemo(() => parseRequestedAppRoute(segments, routeContext), [routeContext, segments])
   // Scanned QR codes for this studio open the class or timetable here (after sign-in if needed).

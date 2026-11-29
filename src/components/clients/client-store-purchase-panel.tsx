@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { cn, formatCurrency } from "@/lib/utils"
+import { friendlyErrorMessage } from "@/lib/plain-words"
 
 type StoreProduct = {
   id: string
@@ -204,7 +205,7 @@ export function ClientStorePurchasePanel({
       await onPurchaseCreated?.()
     } catch (saveError) {
       console.error("Failed to create client store purchase:", saveError)
-      setError(saveError instanceof Error ? saveError.message : "Failed to create purchase")
+      setError(friendlyErrorMessage(saveError, "Failed to create purchase"))
     } finally {
       setSaving(false)
     }

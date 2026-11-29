@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { CalendarDays, Loader2, Plus, XCircle } from "lucide-react"
+import { describeStatus, humanizeCode } from "@/lib/plain-words"
 
 type RequestStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED"
 type RequestType = "HOLIDAY" | "SICK" | "UNPAID" | "OTHER"
@@ -302,8 +303,8 @@ export default function TeacherTimeOffPage() {
                     <p className="text-sm font-semibold text-gray-900">
                       {formatDate(request.startDate)} → {formatDate(request.endDate)}
                     </p>
-                    <Badge className={statusBadgeClass(request.status)}>{request.status}</Badge>
-                    <Badge variant="outline">{request.type}</Badge>
+                    <Badge className={statusBadgeClass(request.status)}>{describeStatus("request", request.status)}</Badge>
+                    <Badge variant="outline">{humanizeCode(request.type)}</Badge>
                     <Badge variant="secondary">{request.durationDays} day(s)</Badge>
                   </div>
                   <p className="text-sm text-gray-600">{request.reasonText}</p>

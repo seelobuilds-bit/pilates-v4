@@ -8,6 +8,7 @@ import { Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { friendlyErrorMessage } from "@/lib/plain-words"
 
 type EmbeddedSetupPresentation = {
   kind: "EMBEDDED_WEB"
@@ -90,7 +91,7 @@ function SumUpSetup(props: SetupProps & { presentation: EmbeddedSetupPresentatio
       }))
     } catch (caught) {
       setSubmitting(false)
-      setError(caught instanceof Error ? caught.message : "SumUp did not confirm the saved card.")
+      setError(friendlyErrorMessage(caught, "SumUp did not confirm the saved card."))
     }
   }, [
     endpoint,
@@ -202,7 +203,7 @@ function SquareSetup(props: SetupProps & { presentation: EmbeddedSetupPresentati
       })
       if (token.status !== "OK" || !token.token) throw new Error("Square could not verify this card.")
       props.onSuccess(await confirmSetup({ endpoint: props.endpoint, operationId: props.state.operationId, providerSetupId: props.state.providerSetupId, providerConfirmationToken: token.token }))
-    } catch (caught) { setSubmitting(false); setError(caught instanceof Error ? caught.message : "Square could not save this card.") }
+    } catch (caught) { setSubmitting(false); setError(friendlyErrorMessage(caught, "Square could not save this card.")) }
   }
   return <div className="space-y-4">
     <p className="text-sm text-stone-600">Square will securely verify and store this card. No additional charge is made.</p>
@@ -235,7 +236,7 @@ function RevolutSetup(props: SetupProps & { presentation: EmbeddedSetupPresentat
       if (!active || !mountRef.current) return instance.destroy()
       fieldRef.current = instance.createCardField({
         target: mountRef.current,
-        onSuccess: () => void confirmSetup({ endpoint: props.endpoint, operationId: props.state.operationId, providerSetupId: props.state.providerSetupId }).then(props.onSuccess).catch((caught) => { setSubmitting(false); setError(caught instanceof Error ? caught.message : "Revolut did not confirm the card.") }),
+        onSuccess: () => void confirmSetup({ endpoint: props.endpoint, operationId: props.state.operationId, providerSetupId: props.state.providerSetupId }).then(props.onSuccess).catch((caught) => { setSubmitting(false); setError(friendlyErrorMessage(caught, "Revolut did not confirm the card.")) }),
         onError: () => { setSubmitting(false); setError("Revolut could not verify this card.") },
         onCancel: () => { setSubmitting(false); setError("The Revolut authorisation was cancelled.") },
       })
@@ -285,7 +286,7 @@ function PayPalSetup(props: SetupProps & { presentation: EmbeddedSetupPresentati
         onApprove: (data: unknown) => {
           const token = data && typeof data === "object" && "vaultSetupToken" in data ? String((data as { vaultSetupToken: unknown }).vaultSetupToken) : ""
           if (!token) { setSubmitting(false); return setError("PayPal did not return the approved card reference.") }
-          void confirmSetup({ endpoint: props.endpoint, operationId: props.state.operationId, providerSetupId: props.state.providerSetupId, providerConfirmationToken: token }).then(props.onSuccess).catch((caught) => { setSubmitting(false); setError(caught instanceof Error ? caught.message : "PayPal did not confirm the card.") })
+          void confirmSetup({ endpoint: props.endpoint, operationId: props.state.operationId, providerSetupId: props.state.providerSetupId, providerConfirmationToken: token }).then(props.onSuccess).catch((caught) => { setSubmitting(false); setError(friendlyErrorMessage(caught, "PayPal did not confirm the card.")) })
         },
         onError: () => { setSubmitting(false); setError("PayPal could not verify this card.") },
         onCancel: () => { setSubmitting(false); setError("The PayPal verification was cancelled.") },
@@ -334,7 +335,7 @@ function StripeSetupForm(props: SetupProps & { presentation: EmbeddedSetupPresen
     if (result.error) { setSubmitting(false); return setError(result.error.message || "The card could not be verified.") }
     if (!result.setupIntent || result.setupIntent.id !== props.state.providerSetupId || result.setupIntent.status !== "succeeded") { setSubmitting(false); return setError("Stripe has not confirmed this card yet.") }
     try { props.onSuccess(await confirmSetup({ endpoint: props.endpoint, operationId: props.state.operationId, providerSetupId: props.state.providerSetupId })) }
-    catch (caught) { setSubmitting(false); setError(caught instanceof Error ? caught.message : "Stripe did not confirm the card.") }
+    catch (caught) { setSubmitting(false); setError(friendlyErrorMessage(caught, "Stripe did not confirm the card.")) }
   }
   return <div className="space-y-4"><p className="text-sm text-stone-600">Stripe will securely save this card for future renewals. No additional charge is made.</p><PaymentElement options={{ layout: "tabs" }} /><ErrorBox message={error} /><div className="flex gap-2"><Button variant="outline" className="flex-1" disabled={submitting} onClick={props.onCancel}>Cancel</Button><Button className="flex-1" disabled={!stripe || !elements || submitting} onClick={() => void submit()}>{submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Authorise card</Button></div></div>
 }

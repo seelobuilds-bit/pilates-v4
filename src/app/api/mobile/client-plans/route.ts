@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { describeBillingProblem } from "@/lib/plain-words"
 import { db } from "@/lib/db"
 import { resolveMobileStudioAuthContext } from "@/lib/mobile-auth-context"
 import { toMobileStudioSummary } from "@/lib/studio-read-models"
@@ -99,6 +100,8 @@ export async function GET(request: NextRequest) {
 
       return {
         ...plan,
+        // Members read this in the app: plain words, still empty only when there's no problem.
+        billingFailureMessage: describeBillingProblem(plan.billingFailureMessage, "member"),
         remainingCredits: membershipCreditProjection?.remainingCredits ?? null,
         currentIntervalBonusCredits:
           membershipCreditProjection?.currentIntervalBonusCredits ?? 0,

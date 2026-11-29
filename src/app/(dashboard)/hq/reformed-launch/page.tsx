@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
+import { friendlyErrorMessage } from "@/lib/plain-words"
 
 type Audience = "CLIENT" | "TEACHER"
 
@@ -174,7 +175,7 @@ export default function ReformedLaunchPage() {
       setFeedback({ type: "success", text: "Launch audit updated." })
       return data
     } catch (error) {
-      setFeedback({ type: "error", text: error instanceof Error ? error.message : "Launch action failed" })
+      setFeedback({ type: "error", text: friendlyErrorMessage(error, "Launch action failed") })
       return null
     } finally {
       setBusy(null)

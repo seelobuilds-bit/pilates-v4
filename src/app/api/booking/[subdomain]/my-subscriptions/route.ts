@@ -551,7 +551,7 @@ export async function GET(
               eligible: false,
               reason: "AMBIGUOUS_BILLING_AUTHORITY",
               message:
-                "Billing remains stopped because more than one payment authority may still exist. The studio must review this subscription.",
+                "Automatic payments are on hold while the studio checks your subscription. Nothing extra will be charged.",
               paidAccessUntil: subscription.currentPeriodEnd,
             },
           }
@@ -563,7 +563,7 @@ export async function GET(
               eligible: false,
               reason: "BILLING_AUTHORITY_REVIEW_REQUIRED",
               message:
-                "Billing remains stopped until the studio reviews the previous payment account.",
+                "Automatic payments are on hold while the studio checks your subscription. Nothing extra will be charged.",
               paidAccessUntil: subscription.currentPeriodEnd,
             },
           }
@@ -594,7 +594,7 @@ export async function GET(
               eligible: true,
               reason: "NEW_PAYMENT_METHOD_REQUIRED",
               message:
-                "Add a new payment method for the studio's current processor. Your paid access is unchanged and no charge is made today.",
+                "The studio has changed how it takes payments. Please add your card again. You keep your access, and nothing is charged today.",
               paidAccessUntil: subscription.currentPeriodEnd,
               resumesAt: boundary.effectiveAt,
             },

@@ -18,6 +18,7 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
+import { MoreOptions } from "./more-options"
 
 type ScopeOption = { id: string; name: string }
 type Promotion = {
@@ -45,7 +46,7 @@ type Promotion = {
 
 const PURCHASE_TYPES = [
   ["SINGLE", "Single classes"],
-  ["INTRO", "Intro offers"],
+  ["INTRO", "Welcome offer"],
   ["PACK", "Class packs"],
   ["MEMBERSHIP", "First membership payment"],
 ] as const
@@ -141,7 +142,7 @@ function PromotionFields({
     <>
       <div className="grid gap-4 md:grid-cols-2">
         <div className="space-y-2">
-          <Label>Internal name</Label>
+          <Label>Name (only you see this)</Label>
           <Input required value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="Summer email offer" />
         </div>
         <div className="space-y-2">
@@ -154,10 +155,6 @@ function PromotionFields({
             placeholder="SUMMER20"
           />
           {codeIsLocked ? <p className="text-xs text-gray-500">The code stays fixed so existing links continue to work.</p> : null}
-        </div>
-        <div className="space-y-2 md:col-span-2">
-          <Label>Description</Label>
-          <Input value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} placeholder="Optional internal note" />
         </div>
         <div className="space-y-2">
           <Label>Discount type</Label>
@@ -186,87 +183,124 @@ function PromotionFields({
             </div>
           </div>
         )}
-        <div className="space-y-2">
-          <Label>Minimum spend ({form.currency.toUpperCase()})</Label>
-          <Input type="number" min="0" step="0.01" value={form.minimumSubtotalMajor} onChange={(event) => setForm({ ...form, minimumSubtotalMajor: event.target.value })} placeholder="No minimum" />
-        </div>
-        <div className="grid grid-cols-2 gap-2">
-          <div className="space-y-2">
-            <Label>Total uses</Label>
-            <Input type="number" min="1" value={form.maxRedemptions} onChange={(event) => setForm({ ...form, maxRedemptions: event.target.value })} placeholder="Unlimited" />
-          </div>
-          <div className="space-y-2">
-            <Label>Per client</Label>
-            <Input type="number" min="1" value={form.maxRedemptionsPerClient} onChange={(event) => setForm({ ...form, maxRedemptionsPerClient: event.target.value })} />
-          </div>
-        </div>
-        <div className="space-y-2">
-          <Label>Starts</Label>
-          <Input type="datetime-local" value={form.startsAt} onChange={(event) => setForm({ ...form, startsAt: event.target.value })} />
-        </div>
-        <div className="space-y-2">
-          <Label>Ends</Label>
-          <Input type="datetime-local" value={form.endsAt} onChange={(event) => setForm({ ...form, endsAt: event.target.value })} />
+      </div>
+
+      <div>
+        <Label>Works on</Label>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {PURCHASE_TYPES.map(([value, label]) => {
+            const on = form.appliesTo.includes(value)
+            return (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={on}
+                onClick={() => toggleArray("appliesTo", value)}
+                className={`rounded-full border px-3 py-1.5 text-sm font-medium transition ${
+                  on ? "border-violet-200 bg-violet-50 text-violet-700" : "border-gray-200 bg-white text-gray-500"
+                }`}
+              >
+                {on ? <Check className="mr-1 inline h-3.5 w-3.5" /> : null}
+                {label}
+              </button>
+            )
+          })}
         </div>
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-3">
-        <div>
-          <Label>Eligible purchases</Label>
-          <div className="mt-2 space-y-2">
-            {PURCHASE_TYPES.map(([value, label]) => (
-              <label key={value} className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={form.appliesTo.includes(value)} onChange={() => toggleArray("appliesTo", value)} /> {label}
-              </label>
-            ))}
-          </div>
-        </div>
-        <div>
-          <Label>Locations</Label>
-          <p className="text-xs text-gray-500">None selected means all.</p>
-          <div className="mt-2 max-h-32 space-y-2 overflow-auto">
-            {locations.map((option) => (
-              <label key={option.id} className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={form.locationIds.includes(option.id)} onChange={() => toggleArray("locationIds", option.id)} /> {option.name}
-              </label>
-            ))}
-          </div>
-        </div>
-        <div>
-          <Label>Class types</Label>
-          <p className="text-xs text-gray-500">None selected means all.</p>
-          <div className="mt-2 max-h-32 space-y-2 overflow-auto">
-            {classTypes.map((option) => (
-              <label key={option.id} className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={form.classTypeIds.includes(option.id)} onChange={() => toggleArray("classTypeIds", option.id)} /> {option.name}
-              </label>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      <label className="flex items-center justify-between rounded-xl border border-gray-200 p-4">
+      <label className="flex items-center justify-between gap-4 rounded-xl border border-gray-200 p-4">
         <span>
-          <span className="block text-sm font-medium">New clients only</span>
-          <span className="block text-xs text-gray-500">Requires no previous non-cancelled booking.</span>
+          <span className="block text-sm font-medium">New customers only</span>
+          <span className="block text-xs text-gray-500">Only people who have never booked a class with you (cancelled bookings don&apos;t count).</span>
         </span>
         <Switch checked={form.newClientsOnly} onCheckedChange={(newClientsOnly) => setForm({ ...form, newClientsOnly })} />
       </label>
 
-      <label className="flex items-center justify-between gap-4 rounded-xl border border-gray-200 p-4">
-        <span>
-          <span className="block text-sm font-medium">Give the use back if a free booking is cancelled in time</span>
-          <span className="block text-xs text-gray-500">
-            A fixed amount off that covers a drop-in class&apos;s whole price books it for free. If the customer cancels in time, they can use the code again. Late cancels and no-shows keep the use; the studio removing them or cancelling the class always gives it back.
+      <MoreOptions
+        hint="A note, minimum spend, how many times it can be used, dates, locations and classes"
+        startOpen={Boolean(
+          form.description ||
+            form.minimumSubtotalMajor ||
+            form.maxRedemptions ||
+            form.maxRedemptionsPerClient !== "1" ||
+            form.startsAt ||
+            form.endsAt ||
+            form.locationIds.length > 0 ||
+            form.classTypeIds.length > 0 ||
+            !form.releaseOnFreeCancel
+        )}
+        testId="code-more-options"
+      >
+        <div className="grid gap-4 md:grid-cols-2">
+          <div className="space-y-2 md:col-span-2">
+            <Label>Note (only you see this)</Label>
+            <Input value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} placeholder="Optional" />
+          </div>
+          <div className="space-y-2">
+            <Label>Minimum spend ({form.currency.toUpperCase()})</Label>
+            <Input type="number" min="0" step="0.01" value={form.minimumSubtotalMajor} onChange={(event) => setForm({ ...form, minimumSubtotalMajor: event.target.value })} placeholder="No minimum" />
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div className="space-y-2">
+              <Label>Total uses</Label>
+              <Input type="number" min="1" value={form.maxRedemptions} onChange={(event) => setForm({ ...form, maxRedemptions: event.target.value })} placeholder="No limit" />
+            </div>
+            <div className="space-y-2">
+              <Label>Uses per customer</Label>
+              <Input type="number" min="1" value={form.maxRedemptionsPerClient} onChange={(event) => setForm({ ...form, maxRedemptionsPerClient: event.target.value })} />
+            </div>
+          </div>
+          <div className="space-y-2">
+            <Label>Starts</Label>
+            <Input type="datetime-local" value={form.startsAt} onChange={(event) => setForm({ ...form, startsAt: event.target.value })} />
+          </div>
+          <div className="space-y-2">
+            <Label>Ends</Label>
+            <Input type="datetime-local" value={form.endsAt} onChange={(event) => setForm({ ...form, endsAt: event.target.value })} />
+          </div>
+        </div>
+
+        <div className="grid gap-5 lg:grid-cols-2">
+          <div>
+            <Label>Locations</Label>
+            <p className="text-xs text-gray-500">None ticked means all.</p>
+            <div className="mt-2 max-h-32 space-y-2 overflow-auto">
+              {locations.map((option) => (
+                <label key={option.id} className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={form.locationIds.includes(option.id)} onChange={() => toggleArray("locationIds", option.id)} /> {option.name}
+                </label>
+              ))}
+            </div>
+          </div>
+          <div>
+            <Label>Classes</Label>
+            <p className="text-xs text-gray-500">None ticked means all.</p>
+            <div className="mt-2 max-h-32 space-y-2 overflow-auto">
+              {classTypes.map((option) => (
+                <label key={option.id} className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={form.classTypeIds.includes(option.id)} onChange={() => toggleArray("classTypeIds", option.id)} /> {option.name}
+                </label>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <label className="flex items-center justify-between gap-4 rounded-xl border border-gray-200 p-4">
+          <span>
+            <span className="block text-sm font-medium">Give the use back if a free booking is cancelled in time</span>
+            <span className="block text-xs text-gray-500">
+              A fixed amount off that covers a drop-in class&apos;s whole price books it for free. If the customer cancels in time, they can use the code again. Late cancels and no-shows keep the use; the studio removing them or cancelling the class always gives it back.
+            </span>
           </span>
-        </span>
-        <Switch checked={form.releaseOnFreeCancel} onCheckedChange={(releaseOnFreeCancel) => setForm({ ...form, releaseOnFreeCancel })} />
-      </label>
+          <Switch checked={form.releaseOnFreeCancel} onCheckedChange={(releaseOnFreeCancel) => setForm({ ...form, releaseOnFreeCancel })} />
+        </label>
+      </MoreOptions>
     </>
   )
 }
 
 // Marketing > Offers > Discount codes: codes customers type at checkout or get in a link.
+// The list comes first; "New code" opens the form, and its rarely used settings are folded away.
 export function DiscountCodesSection() {
   const [promotions, setPromotions] = useState<Promotion[]>([])
   const [locations, setLocations] = useState<ScopeOption[]>([])
@@ -278,6 +312,7 @@ export function DiscountCodesSection() {
   const [editForm, setEditForm] = useState<PromotionForm | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [creating, setCreating] = useState(false)
   const [editSaving, setEditSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [editError, setEditError] = useState<string | null>(null)
@@ -324,6 +359,7 @@ export function DiscountCodesSection() {
         return
       }
       setForm({ ...initialForm, currency: studioCurrency })
+      setCreating(false)
       await load()
     } catch {
       setError("Failed to create discount code")
@@ -404,39 +440,22 @@ export function DiscountCodesSection() {
           <h2 className="text-lg font-semibold text-gray-900">Discount codes</h2>
           <p className="mt-1 text-sm text-gray-500">Codes customers type at checkout, or get in a booking link, email or text. Includes free-class voucher codes.</p>
         </div>
-        <Badge variant="outline" className="w-fit rounded-full">{activeCount} active</Badge>
+        <div className="flex flex-wrap items-center gap-3">
+          <Badge variant="outline" className="w-fit rounded-full">{activeCount} active</Badge>
+          <Button type="button" onClick={() => { setError(null); setCreating(true) }} data-testid="code-new">
+            <Plus className="mr-2 h-4 w-4" />New code
+          </Button>
+        </div>
       </div>
 
-      <Card className="border-0 shadow-sm">
-        <CardContent className="p-5 sm:p-6">
-          <div className="mb-5 flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-violet-100">
-              <Plus className="h-5 w-5 text-violet-700" />
-            </div>
-            <div>
-              <h2 className="font-semibold text-gray-900">Create discount code</h2>
-              <p className="text-sm text-gray-500">Codes are case-insensitive and cannot stack.</p>
-            </div>
-          </div>
-          <form onSubmit={createPromotion} className="space-y-5">
-            <PromotionFields form={form} setForm={setForm} locations={locations} classTypes={classTypes} />
-            {error ? <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
-            <Button type="submit" disabled={saving}>
-              {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Tag className="mr-2 h-4 w-4" />}
-              Create code
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
-
       <div className="space-y-3">
-        <h2 className="font-semibold text-gray-900">Existing codes</h2>
+        <h2 className="font-semibold text-gray-900">Your codes</h2>
         {loading ? (
           <div className="py-8 text-center text-gray-500">
             <Loader2 className="mx-auto mb-2 h-5 w-5 animate-spin" />Loading codes…
           </div>
         ) : promotions.length === 0 ? (
-          <p className="rounded-xl border border-dashed p-8 text-center text-sm text-gray-500">No discount codes yet.</p>
+          <p className="rounded-xl border border-dashed p-8 text-center text-sm text-gray-500">No discount codes yet. Press &quot;New code&quot; to make your first one.</p>
         ) : promotions.map((promotion) => (
           <Card key={promotion.id} className="border-0 shadow-sm">
             <CardContent className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
@@ -446,7 +465,7 @@ export function DiscountCodesSection() {
                   <Badge variant={promotion.active ? "default" : "outline"}>{promotion.active ? "Active" : "Paused"}</Badge>
                 </div>
                 <p className="mt-2 font-medium text-gray-900">{promotion.name}</p>
-                <p className="text-sm text-gray-500">{discountLabel(promotion)} · {promotion._count.redemptions} redeemed · {promotion._count.campaigns} campaigns</p>
+                <p className="text-sm text-gray-500">{discountLabel(promotion)} · used {promotion._count.redemptions} time{promotion._count.redemptions === 1 ? "" : "s"} · in {promotion._count.campaigns} campaign{promotion._count.campaigns === 1 ? "" : "s"}</p>
               </div>
               <div className="flex flex-wrap items-center gap-3">
                 <Button type="button" variant="outline" onClick={() => openEditor(promotion)}>
@@ -466,6 +485,26 @@ export function DiscountCodesSection() {
           </Card>
         ))}
       </div>
+
+      <Dialog open={creating} onOpenChange={(open) => { if (!open && !saving) setCreating(false) }}>
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl">
+          <DialogHeader>
+            <DialogTitle>New discount code</DialogTitle>
+            <DialogDescription>Capitals don&apos;t matter when a customer types it, and only one code can be used per purchase.</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={createPromotion} className="space-y-5">
+            <PromotionFields form={form} setForm={setForm} locations={locations} classTypes={classTypes} />
+            {error ? <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setCreating(false)} disabled={saving}>Cancel</Button>
+              <Button type="submit" disabled={saving}>
+                {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Tag className="mr-2 h-4 w-4" />}
+                Create code
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={Boolean(editingPromotion)} onOpenChange={(open) => { if (!open) closeEditor() }}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl">

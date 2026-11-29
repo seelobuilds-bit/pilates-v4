@@ -28,7 +28,7 @@ for (const marker of [
 }
 
 for (const marker of [
-  "Enable vault embed",
+  "Show the video library box",
   "showSubscriptionPlans",
   "showBundles",
   "showCourses",

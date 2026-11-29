@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import type { StudioFeatureArea, StudioFeatureDefinition, StudioFeatureValue, StudioFeatureValues } from "@/lib/studio-features/types"
+import { friendlyErrorMessage } from "@/lib/plain-words"
 
 type FeaturesPayload = {
   studio: { id: string; name: string }
@@ -53,7 +54,7 @@ export function StudioFeaturesPanel({ studioId }: { studioId: string }) {
       setData(payload)
       setDraft(payload.values)
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : "Could not load this studio's features.")
+      setError(friendlyErrorMessage(loadError, "Could not load this studio's features."))
     } finally {
       setLoading(false)
     }
@@ -93,7 +94,7 @@ export function StudioFeaturesPanel({ studioId }: { studioId: string }) {
       setDraft(payload.values)
       setNotice(`Saved ${changedKeys.length === 1 ? "1 change" : `${changedKeys.length} changes`} for ${data.studio.name}. They apply straight away.`)
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : "Could not save these settings.")
+      setError(friendlyErrorMessage(saveError, "Could not save these settings."))
     } finally {
       setSaving(false)
     }

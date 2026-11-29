@@ -1,6 +1,7 @@
 import { isAccountancyOn } from "@/lib/accountancy/access"
 import { db } from "@/lib/db"
 import { getDemoStudioContext } from "@/lib/demo-studio"
+import { isStudioFeatureOn } from "@/lib/studio-features/store"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
 
 export type StudioScopedSessionUser = {
@@ -34,6 +35,8 @@ export type StudioShellContext = {
   taskTrackerEnabled: boolean
   /** Shows Commerce > Accounting in the owner's menu. */
   accountingEnabled: boolean
+  /** The owner's new grouped menu and simpler home page (the "New menu and home page" switch). */
+  simpleMenuEnabled: boolean
   isTeacherEmployee: boolean
   canAccessTeacherInvoices: boolean
   studioName: string | null
@@ -65,6 +68,7 @@ const DEFAULT_CONTEXT: StudioShellContext = {
   formsEnabled: true,
   taskTrackerEnabled: true,
   accountingEnabled: false,
+  simpleMenuEnabled: false,
   isTeacherEmployee: false,
   canAccessTeacherInvoices: true,
   studioName: null,
@@ -88,11 +92,15 @@ async function getStudioShellSnapshot(
   teacherId: string | null,
   isDemoSession: boolean
 ): Promise<StudioShellSnapshot> {
-  const [modules, demoStudioContext, accountancyOn] = await Promise.all([
+  const [modules, demoStudioContext, accountancyOn, simpleMenuEnabled] = await Promise.all([
     getStudioModuleAccess(studioId),
     isDemoSession ? getDemoStudioContext() : Promise.resolve(null),
     // Accounting is the owner's own money page: never for teachers or the demo.
     role === "OWNER" && !isDemoSession ? isAccountancyOn(studioId).catch(() => false) : Promise.resolve(false),
+    // The new menu is the owner's only; teachers and the demo keep the menu they have.
+    role === "OWNER" && !isDemoSession
+      ? isStudioFeatureOn(studioId, "dashboard.simpleMenu").catch(() => false)
+      : Promise.resolve(false),
   ])
   // Its screens read through the Reports gate, so with Reports off it stays hidden (as it was
   // when it lived on the Reports page).
@@ -144,6 +152,7 @@ async function getStudioShellSnapshot(
     formsEnabled: modules.formsEnabled,
     taskTrackerEnabled: modules.taskTrackerEnabled,
     accountingEnabled,
+    simpleMenuEnabled,
     isTeacherEmployee,
     canAccessTeacherInvoices: modules.invoicesEnabled && !isTeacherEmployee,
     studioName: isDemoSession

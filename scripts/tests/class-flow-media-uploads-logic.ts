@@ -33,12 +33,20 @@ assert.equal(logic.absoluteClassFlowUrl("//evil.example/a", "https://www.thecurr
 assert.equal(logic.absoluteClassFlowUrl(null, "https://www.thecurrent.app"), null)
 
 // 3. Class-flow upload screens send files straight to storage, never through /api/upload.
+// Since the 29 Nov 2026 redesign the drop zone and the player are shared pieces in
+// src/components/class-flows, so each page is read together with them.
+const sharedPieces = ["media-field.tsx", "player.tsx", "content-form-dialog.tsx", "thumbnail.tsx"]
+  .map((file) => readSource(`src/components/class-flows/${file}`))
+  .join("\n")
+assert.ok(!sharedPieces.includes('"/api/upload"') && !sharedPieces.includes("uploadEndpoint"), "shared class-flow pieces must not post files to /api/upload")
+assert.ok(sharedPieces.includes('accept="video/*"'), "the shared drop zone lets phones record a video")
+assert.ok(sharedPieces.includes("playbackVideoUrl ||"), "the shared player plays the signed link")
 for (const page of ["src/app/(dashboard)/teacher/class-flows/page.tsx", "src/components/studio/class-flows-admin-view.tsx"]) {
   const source = readSource(page)
   assert.ok(!source.includes('"/api/upload"') && !source.includes("uploadEndpoint"), `${page} must not post files to /api/upload`)
   assert.ok(source.includes("uploadFileDirect("), `${page} uploads with uploadFileDirect`)
-  assert.ok(source.includes('accept="video/*"'), `${page} lets phones record a video`)
-  assert.ok(source.includes("playbackVideoUrl ||"), `${page} plays the signed link`)
+  assert.ok(source.includes("<ClassFlowContentFormDialog"), `${page} uses the shared form with the drop zone`)
+  assert.ok(source.includes("<ClassFlowPlayer"), `${page} plays with the shared player`)
 }
 
 // 4. Every class-flow read route hands out signed links.

@@ -106,6 +106,14 @@
     line-height: 1.25;
   }
 
+  /* Pop-ups open outside .app-ui-scope, so their titles missed the dashboard's heading font and
+     came out in the display serif. New look only (see DashboardLookFlag); today's look is untouched. */
+  html[data-dash-look="simple"] :is([role="dialog"], [role="alertdialog"]) :is(h1, h2, h3, h4, h5, h6) {
+    font-family: var(--font-body), sans-serif;
+    letter-spacing: 0.005em;
+    line-height: 1.25;
+  }
+
   .booking-font-scope {
     font-family: var(--booking-font-family, var(--font-body), sans-serif);
   }

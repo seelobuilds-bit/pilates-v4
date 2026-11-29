@@ -37,6 +37,7 @@ import {
   Copy,
   Users
 } from "lucide-react"
+import { describeStatus, friendlyErrorMessage } from "@/lib/plain-words"
 
 interface Product {
   id: string
@@ -359,7 +360,7 @@ export default function StudioStorePage() {
       await fetchData()
     } catch (err) {
       console.error("Failed to create custom product:", err)
-      alert(err instanceof Error ? err.message : "Failed to create custom product")
+      alert(friendlyErrorMessage(err, "Failed to create custom product"))
     }
     setSavingCustomProduct(false)
   }
@@ -392,7 +393,7 @@ export default function StudioStorePage() {
       )
     } catch (err) {
       console.error("Failed to update embed product:", err)
-      alert(err instanceof Error ? err.message : "Failed to update booking add-on")
+      alert(friendlyErrorMessage(err, "Failed to update booking add-on"))
     }
     setSavingEmbedProductId(null)
   }
@@ -482,7 +483,7 @@ export default function StudioStorePage() {
       )
     } catch (err) {
       console.error("Failed to update inventory:", err)
-      alert(err instanceof Error ? err.message : "Failed to update inventory")
+      alert(friendlyErrorMessage(err, "Failed to update inventory"))
       await fetchData()
     }
     setSavingInventoryProductId(null)
@@ -596,7 +597,7 @@ export default function StudioStorePage() {
       )
     } catch (err) {
       console.error("Failed to update order status:", err)
-      alert(err instanceof Error ? err.message : "Failed to update fulfillment status")
+      alert(friendlyErrorMessage(err, "Failed to update fulfillment status"))
     }
     setSavingOrderId(null)
   }
@@ -1125,10 +1126,10 @@ export default function StudioStorePage() {
                           order.status === "PROCESSING" ? "bg-amber-100 text-amber-700" :
                           "bg-gray-100 text-gray-700"
                         }`}>
-                          {order.status}
+                          {describeStatus("order", order.status)}
                         </Badge>
                         <p className="mt-2 text-xs text-gray-500">
-                          Payment {order.paymentStatus}
+                          Payment: {describeStatus("payment", order.paymentStatus).toLowerCase()}
                         </p>
                         <div className="mt-3 w-full sm:w-40">
                           <Select
@@ -1189,7 +1190,7 @@ export default function StudioStorePage() {
                           order.status === "SHIPPED" ? "bg-blue-100 text-blue-700" :
                           "bg-amber-100 text-amber-700"
                         }`}>
-                          {order.status}
+                          {describeStatus("order", order.status)}
                         </Badge>
                       </div>
                     </div>

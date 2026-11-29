@@ -7,6 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { storedClientAuthHeaders } from "@/lib/client-browser-session"
+import { friendlyErrorMessage } from "@/lib/plain-words"
 
 export function ClientPasswordSettings({
   subdomain,
@@ -56,7 +57,7 @@ export function ClientPasswordSettings({
       setConfirmPassword("")
       setSuccess(data?.message || "Password changed successfully")
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "We couldn't change your password. Please try again.")
+      setError(friendlyErrorMessage(reason, "We couldn't change your password. Please try again."))
     } finally {
       setSaving(false)
     }

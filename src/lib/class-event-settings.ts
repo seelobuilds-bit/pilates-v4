@@ -5,11 +5,16 @@
 //   and listed in the studio's events booking box for its website.
 // - showOnBookingPage: also listed on the normal booking page, timetable and app schedule.
 // - creditsCanPay: class credits (pack, membership, gift or added credits) may pay for it.
+// - showDescription (29 Nov 2026): the class type's description is shown on the event's booking
+//   page and in the events box. On unless unticked; stored only when off, as hideDescription: true,
+//   so events saved before keep their stored shape and show their description.
 
 export type ClassEventSettings = {
   isEvent: boolean
   showOnBookingPage: boolean
   creditsCanPay: boolean
+  /** Undefined means shown (the default). */
+  showDescription?: boolean
 }
 
 export const NOT_AN_EVENT: ClassEventSettings = { isEvent: false, showOnBookingPage: false, creditsCanPay: false }
@@ -33,7 +38,20 @@ export function parseClassEventSettings(value: unknown): ClassEventSettings {
     isEvent: true,
     showOnBookingPage: record.showOnBookingPage === true,
     creditsCanPay: record.creditsCanPay === true,
+    ...(record.hideDescription === true ? { showDescription: false } : {}),
   }
+}
+
+/** Whether an event's description is shown to customers (booking page, events box). */
+export function eventShowsDescription(settings: Pick<ClassEventSettings, "isEvent" | "showDescription">) {
+  return !settings.isEvent || settings.showDescription !== false
+}
+
+/** The description customers may see for this class type: null when an event hides it. */
+export function publicClassTypeDescription(classType: { description: string | null | undefined; bookingFlowConfig?: unknown }) {
+  const description = classType.description?.trim() || null
+  if (!description) return null
+  return eventShowsDescription(classEventSettingsFromConfig(classType.bookingFlowConfig)) ? description : null
 }
 
 /** Reads the event ticks from a class type's whole bookingFlowConfig. */
@@ -41,11 +59,23 @@ export function classEventSettingsFromConfig(bookingFlowConfig: unknown): ClassE
   return parseClassEventSettings(asRecord(bookingFlowConfig)?.event)
 }
 
+/** The "event" block as stored on the class type. */
+export type StoredClassEventSettings = {
+  isEvent: true
+  showOnBookingPage: boolean
+  creditsCanPay: boolean
+  hideDescription?: true
+}
+
 /** The value stored on the class type, or null when it isn't an event. */
-export function serializeClassEventSettings(settings: ClassEventSettings) {
-  return settings.isEvent
-    ? { isEvent: true, showOnBookingPage: settings.showOnBookingPage, creditsCanPay: settings.creditsCanPay }
-    : null
+export function serializeClassEventSettings(settings: ClassEventSettings): StoredClassEventSettings | null {
+  if (!settings.isEvent) return null
+  return {
+    isEvent: true,
+    showOnBookingPage: settings.showOnBookingPage,
+    creditsCanPay: settings.creditsCanPay,
+    ...(settings.showDescription === false ? { hideDescription: true as const } : {}),
+  }
 }
 
 /** Events that are not also shown on the booking page stay off the normal timetable and app. */

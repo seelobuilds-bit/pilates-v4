@@ -33,7 +33,8 @@ import { buildMarketingOptOutUrl } from "@/lib/marketing/opt-out"
 import { canReachMarketingClient } from "@/lib/marketing/reachability"
 import { evaluateStoredSegment } from "@/lib/segments"
 import { buildTeacherReviewLink, createTeacherReviewToken } from "@/lib/teacher-reviews"
-import { formatDateInTimeZone, formatTimeInTimeZone, resolveClassSessionTimeZone, zonedDateTimeToUtc } from "@/lib/timezone"
+import { formatDateInTimeZone, resolveClassSessionTimeZone, zonedDateTimeToUtc } from "@/lib/timezone"
+import { formatFriendlyDateWithYear, formatFriendlyTime } from "@/lib/plain-words"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
 import {
   AUTOMATION_MESSAGE_SUCCESS_STATUSES,
@@ -53,6 +54,21 @@ import {
 } from "./automation-job-logic"
 import { cleanAppBaseUrl, getAppBaseUrl } from "@/lib/studio-links"
 import { getOrCreateReferralLink, isMissingReferralTable, loadLiveReferralProgram, referralShareUrl } from "@/lib/referrals"
+import { isStudioFeatureOn } from "@/lib/studio-features/store"
+import {
+  FILL_QUIET_CLASSES_SWITCH,
+  describeClassDay,
+  describeSpotsLeft,
+  fillQuietClassIdempotencyKey,
+  isWithinFillQuietClassesSendingHours,
+  nextFillQuietClassesSendingStart,
+  normalizeFillQuietClassesSettings,
+} from "@/lib/marketing/fill-quiet-classes"
+import {
+  fillQuietClassStopReason,
+  loadFillQuietClassesStudio,
+  planFillQuietClasses,
+} from "@/lib/marketing/fill-quiet-classes-planner"
 
 /** Why a message with a personal refer a friend link was not sent. */
 export const REFERRAL_LINK_OFF_SKIP_REASON = "Refer a friend is off for members, so there was no personal link to send"
@@ -220,17 +236,13 @@ type DispatchResult =
   | { ok: true; messageId: string | null }
   | { ok: false; reason: string }
 
+// "Monday 30 November 2026" and "6:30pm", in the studio's time zone.
 function toDateLabel(date: Date, timeZone?: string | null) {
-  return formatDateInTimeZone(date, timeZone || "UTC", {
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-    year: "numeric",
-  })
+  return formatFriendlyDateWithYear(date, timeZone || "Europe/Dublin")
 }
 
 function toTimeLabel(date: Date, timeZone?: string | null) {
-  return formatTimeInTimeZone(date, timeZone || "UTC")
+  return formatFriendlyTime(date, timeZone || "Europe/Dublin")
 }
 
 // Only these triggers stop when the customer books. A booking must never cancel a class
@@ -1107,6 +1119,76 @@ export async function syncSegmentJoinedAutomations(options: { studioId?: string;
     }
   }
   return { automationCount: automations.length, queuedJobs }
+}
+
+// "Fill quiet classes" (src/lib/marketing/fill-quiet-classes*.ts). Like "joins a group" there is no
+// event to hook, so the worker looks on its own clock: every run, for each switched-on automation of a
+// studio with CURRENT's switch on, between 09:00 and 21:00 studio time, it finds the classes in the
+// window that are running low and queues one email per regular, sent straight away. The job key is
+// per class and per person (whichever automation), so nobody can get two emails about one class.
+const FILL_QUIET_CLASSES_SWEEP_BUDGET_MS = 30 * 1000
+
+export async function syncFillQuietClassesAutomations(options: { now?: Date; studioId?: string } = {}) {
+  const now = options.now ?? new Date()
+  const startedAt = Date.now()
+  const automations = await db.automation.findMany({
+    where: { status: "ACTIVE", trigger: "FILL_QUIET_CLASSES", ...(options.studioId ? { studioId: options.studioId } : {}) },
+    select: { id: true, studioId: true },
+    orderBy: { id: "asc" },
+  })
+  let queuedJobs = 0
+  for (const row of automations) {
+    if (Date.now() - startedAt >= FILL_QUIET_CLASSES_SWEEP_BUDGET_MS) break
+    try {
+      queuedJobs += await sweepFillQuietClassesAutomation(row.id, now)
+    } catch (error) {
+      console.error(`[automation] fill-quiet-classes sweep failed for ${row.id}`, error)
+    }
+  }
+  return { automationCount: automations.length, queuedJobs }
+}
+
+async function sweepFillQuietClassesAutomation(automationId: string, now: Date) {
+  const automation = await loadActiveAutomation(automationId)
+  if (!automation || automation.status !== "ACTIVE" || automation.trigger !== "FILL_QUIET_CLASSES") return 0
+  if (!(await isStudioFeatureOn(automation.studioId, FILL_QUIET_CLASSES_SWITCH))) return 0
+  if (!(await getStudioModuleAccess(automation.studioId)).marketingEnabled) return 0
+  const studio = await loadFillQuietClassesStudio(automation.studioId)
+  if (!studio || !isWithinFillQuietClassesSendingHours(now, studio.timeZone)) return 0
+
+  const [firstStep] = getAutomationSteps(automation)
+  if (!firstStep || firstStep.channel !== "EMAIL") return 0
+  const settings = normalizeFillQuietClassesSettings(automation.fillClassSettings)
+  const plans = await planFillQuietClasses({
+    studio,
+    automation: { id: automation.id, locationId: automation.locationId },
+    settings,
+    now,
+    baseUrl: getAppBaseUrl(),
+    filterToGroups: (clientIds) => filterClientIdsByAutomationSegments(automation, clientIds),
+  })
+
+  const seeds: JobSeed[] = []
+  for (const plan of plans) {
+    for (const recipient of plan.recipients) {
+      // One email, sent now: only the first step of the sequence is used for this trigger.
+      const [seed] = buildJobSeeds({
+        automation,
+        client: recipient.client,
+        templateVars: { ...plan.vars, timesBooked: String(recipient.visits) },
+        triggeredAt: now,
+        idempotencyPrefix: fillQuietClassIdempotencyKey(plan.classSessionId, recipient.client.id),
+        classSessionId: plan.classSessionId,
+      })
+      if (!seed) continue
+      seeds.push({
+        ...seed,
+        runAt: now,
+        idempotencyKey: fillQuietClassIdempotencyKey(plan.classSessionId, recipient.client.id),
+      })
+    }
+  }
+  return createJobs(seeds)
 }
 
 /**
@@ -2945,6 +3027,59 @@ async function sendAutomationJob(jobId: string) {
     }
   }
 
+  // "Fill quiet classes": checked again at the moment of sending. Not sent once the class is full,
+  // cancelled or about to start, once they have booked it or joined its waiting list, or when they
+  // had another of these emails within the cool-down. Outside 09:00-21:00 studio time it waits for
+  // the next morning (when the class is still far enough away), so nobody is emailed at night.
+  let fillQuietClassRefresh: { classDay: string; spotsLeft: string } | null = null
+  if (job.trigger === "FILL_QUIET_CLASSES") {
+    const now = new Date()
+    if (!(await isStudioFeatureOn(job.studioId, FILL_QUIET_CLASSES_SWITCH))) {
+      await markJob(job.id, {
+        status: "CANCELLED",
+        cancelledAt: now,
+        skippedReason: "Fill quiet classes is switched off for this studio",
+        processedAt: now,
+      })
+      return { handled: true, status: "cancelled" as const }
+    }
+    const settings = normalizeFillQuietClassesSettings(job.automation.fillClassSettings)
+    const check = await fillQuietClassStopReason({
+      classSessionId: job.classSessionId,
+      clientId: job.clientId,
+      jobId: job.id,
+      studioId: job.studioId,
+      cooldownDays: settings.cooldownDays,
+      now,
+    })
+    if (check.reason !== null) {
+      await markJob(job.id, { status: "SKIPPED", skippedReason: check.reason, processedAt: now })
+      return { handled: true, status: "skipped" as const }
+    }
+    const studio = await loadFillQuietClassesStudio(job.studioId)
+    const timeZone = studio?.timeZone || "UTC"
+    if (!isWithinFillQuietClassesSendingHours(now, timeZone)) {
+      const nextStart = nextFillQuietClassesSendingStart(now, timeZone)
+      if (check.startTime.getTime() - nextStart.getTime() < 2 * 60 * 60000) {
+        await markJob(job.id, { status: "SKIPPED", skippedReason: "Outside sending hours, too close to the class", processedAt: now })
+        return { handled: true, status: "skipped" as const }
+      }
+      // Back in the queue (not a used attempt) for 09:00.
+      await markJob(job.id, {
+        status: "PENDING",
+        runAt: nextStart,
+        attempts: Math.max(0, job.attempts - 1),
+        processedAt: null,
+        dispatchScheduledAt: null,
+      })
+      return { handled: true, status: "retry" as const }
+    }
+    fillQuietClassRefresh = {
+      classDay: describeClassDay(check.startTime, now, check.timeZone),
+      spotsLeft: describeSpotsLeft(check.spotsLeft),
+    }
+  }
+
   if (job.trigger === "SIGNUP_NO_BOOKING" && (await clientHasAnyBooking(job.studioId, job.clientId))) {
     await markJob(job.id, {
       status: "SKIPPED",
@@ -2974,6 +3109,7 @@ async function sendAutomationJob(jobId: string) {
 
   const vars = JSON.parse(job.templateVars || "{}") as TemplateVars
   if (creditsLeftNow !== null) vars.creditsLeft = describeCreditsLeft(creditsLeftNow)
+  if (fillQuietClassRefresh) Object.assign(vars, fillQuietClassRefresh)
   const formsBaseUrl = getAppBaseUrl()
   const existingMessage = await db.message.findFirst({
     where: {
@@ -3352,6 +3488,10 @@ export async function processDueAutomationJobs(limit = 100) {
   // here on the worker's clock (throttled per automation) before sending.
   await syncSegmentJoinedAutomations().catch((error) => {
     console.error("[automation] segment-joined sync failed", error)
+  })
+  // "Fill quiet classes" looks for classes running low on the same clock.
+  await syncFillQuietClassesAutomations().catch((error) => {
+    console.error("[automation] fill-quiet-classes sync failed", error)
   })
   const dueNow = { status: "PENDING" as const, runAt: { lte: new Date() } }
   const urgentJobs = await db.automationJob.findMany({

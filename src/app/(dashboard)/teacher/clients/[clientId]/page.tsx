@@ -35,6 +35,7 @@ import {
 } from "lucide-react"
 import type { ClientCreditSnapshot } from "@/lib/client-credit-snapshot"
 import { phoneLinkTarget } from "@/lib/teacher-client-contact"
+import { describeStatus, friendlyErrorMessage } from "@/lib/plain-words"
 
 const MANUAL_PAYMENT_CURRENCIES = ["gbp", "eur", "usd"]
 type TeacherProfileBookingMode = "existing_external" | "existing_card" | "existing_credit" | "existing_comp"
@@ -226,7 +227,7 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
       await fetchClient()
     } catch (error) {
       console.error("Failed to adjust credits:", error)
-      window.alert(error instanceof Error ? error.message : "Failed to update credits")
+      window.alert(friendlyErrorMessage(error, "Failed to update credits"))
     } finally {
       setUpdatingCredits(false)
     }
@@ -307,7 +308,7 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
       await fetchClient()
     } catch (error) {
       console.error("Failed to cancel booking plan:", error)
-      alert(error instanceof Error ? error.message : "Failed to cancel plan")
+      alert(friendlyErrorMessage(error, "Failed to cancel plan"))
     } finally {
       setCancellingPlanId(null)
     }
@@ -376,7 +377,7 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
       setShowBookClientModal(false)
       await fetchClient()
     } catch (error) {
-      setProfileBookingError(error instanceof Error ? error.message : "Failed to book client")
+      setProfileBookingError(friendlyErrorMessage(error, "Failed to book client"))
     } finally {
       setProfileBookingSubmitting(false)
     }
@@ -1035,7 +1036,7 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
                           </p>
                           {plan.locationName ? <p className="text-xs text-gray-500">{plan.locationName}</p> : null}
                         </div>
-                        <Badge variant={plan.status === "active" ? "success" : "secondary"}>{plan.status}</Badge>
+                        <Badge variant={plan.status === "active" ? "success" : "secondary"}>{describeStatus("membership", plan.status)}</Badge>
                       </div>
                       <div className="mt-2 grid gap-2 text-xs text-gray-600">
                         <div className="flex justify-between gap-2">

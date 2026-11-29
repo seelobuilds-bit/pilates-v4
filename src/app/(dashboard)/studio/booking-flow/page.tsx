@@ -29,13 +29,6 @@ type BookingFlowStudioState = {
   currency: string
 }
 
-type LocationPriceOption = {
-  id: string
-  name: string
-  currency?: string | null
-  isActive?: boolean
-}
-
 type ClassTypeVisibilityOption = {
   id: string
   name: string
@@ -52,7 +45,6 @@ export default function StudioBookingFlowPage() {
   const { data: session } = useSession()
   const isDemoSession = session?.user?.isDemoSession === true
   const [studio, setStudio] = useState<BookingFlowStudioState | null>(null)
-  const [locations, setLocations] = useState<LocationPriceOption[]>([])
   const [classTypes, setClassTypes] = useState<ClassTypeVisibilityOption[]>([])
   const [teachers, setTeachers] = useState<TeacherVisibilityOption[]>([])
   const [loading, setLoading] = useState(true)
@@ -72,7 +64,7 @@ export default function StudioBookingFlowPage() {
     try {
       const res = await fetch("/api/studio/settings", { cache: "no-store" })
       if (!res.ok) {
-        setMessage({ type: "error", text: "Failed to load booking flow settings." })
+        setMessage({ type: "error", text: "Your booking page settings could not be loaded." })
         return
       }
       const data = await res.json()
@@ -87,52 +79,12 @@ export default function StudioBookingFlowPage() {
           ? data.brandingFoundation.typography.bodyFontKey
           : "inter",
       })
-      await Promise.all([
-        fetchLocationPricingOptions(String(data.stripeCurrency || "usd").toLowerCase()),
-        fetchCustomerVisibilityOptions(),
-      ])
+      await fetchCustomerVisibilityOptions()
     } catch (error) {
       console.error("Failed to load booking flow settings", error)
-      setMessage({ type: "error", text: "Failed to load booking flow settings." })
+      setMessage({ type: "error", text: "Your booking page settings could not be loaded." })
     } finally {
       setLoading(false)
-    }
-  }
-
-  async function fetchLocationPricingOptions(defaultCurrency: string) {
-    try {
-      const [locationsRes, routesRes] = await Promise.all([
-        fetch("/api/studio/locations", { cache: "no-store" }),
-        fetch("/api/studio/payment-providers/routes", { cache: "no-store" }),
-      ])
-
-      if (!locationsRes.ok) return
-      const locationsData = await locationsRes.json()
-      const routesData = routesRes.ok ? await routesRes.json().catch(() => null) : null
-      const currencyByLocation = new Map<string, string>()
-      if (Array.isArray(routesData?.routes)) {
-        for (const route of routesData.routes) {
-          if (route?.locationId && route?.currency && route.purpose === "ON_SESSION" && route.status === "ACTIVE") {
-            currencyByLocation.set(String(route.locationId), String(route.currency).toLowerCase())
-          }
-        }
-      }
-
-      if (Array.isArray(locationsData)) {
-        setLocations(
-          locationsData.map((location) => {
-            const id = String(location.id)
-            return {
-              id,
-              name: String(location.name || "Location"),
-              currency: currencyByLocation.get(id) || defaultCurrency,
-              isActive: location.isActive !== false,
-            }
-          })
-        )
-      }
-    } catch (error) {
-      console.error("Failed to load location pricing options", error)
     }
   }
 
@@ -195,9 +147,9 @@ export default function StudioBookingFlowPage() {
 
       if (!res.ok) {
         const data = await res.json().catch(() => null)
-        // BOOKING_FLOW_CHANGED: saved elsewhere since this page opened (for example the welcome offer
-        // in Marketing > Offers). Nothing was overwritten; the message asks for a reload.
-        setMessage({ type: "error", text: data?.error || "Failed to save booking flow." })
+        // BOOKING_FLOW_CHANGED: saved elsewhere since this page opened (for example on Products, or the
+        // welcome offer in Marketing > Offers). Nothing was overwritten; the message asks for a reload.
+        setMessage({ type: "error", text: data?.error || "Your booking page settings could not be saved." })
         return
       }
 
@@ -214,10 +166,10 @@ export default function StudioBookingFlowPage() {
             }
           : current
       )
-      setMessage({ type: "success", text: "Booking flow saved." })
+      setMessage({ type: "success", text: "Booking page settings saved." })
     } catch (error) {
       console.error("Failed to save booking flow", error)
-      setMessage({ type: "error", text: "Failed to save booking flow." })
+      setMessage({ type: "error", text: "Your booking page settings could not be saved." })
     } finally {
       setSaving(false)
     }
@@ -308,7 +260,7 @@ ${buildEmbedResizeScript(iframeId, 1100)}`
   }
 
   if (!studio) {
-    return <div className="p-6 text-sm text-gray-500">Could not load booking flow settings.</div>
+    return <div className="p-6 text-sm text-gray-500">Your booking page settings could not be loaded.</div>
   }
 
   return (
@@ -319,7 +271,7 @@ ${buildEmbedResizeScript(iframeId, 1100)}`
             <ArrowLeft className="h-4 w-4" /> Back to settings
           </Link>
           <div className="mt-3 flex items-center gap-3">
-            <h1 className="text-3xl font-bold tracking-tight text-gray-900">Booking Flow</h1>
+            <h1 className="text-3xl font-bold tracking-tight text-gray-900">Booking page</h1>
             <Badge
               className="border-0"
               style={{
@@ -331,7 +283,7 @@ ${buildEmbedResizeScript(iframeId, 1100)}`
             </Badge>
           </div>
           <p className="mt-2 max-w-3xl text-sm text-gray-600">
-            Control exactly what checkout options appear for classes and manage the separate vault/course embed from one place.
+            How booking works for your customers: what they see first, how far ahead they can book, and the links and codes for your website.
           </p>
         </div>
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
@@ -340,7 +292,7 @@ ${buildEmbedResizeScript(iframeId, 1100)}`
           ) : null}
           <Button variant="outline" asChild>
             <Link href={bookingUrl} target="_blank">
-              Open Booking Flow <ExternalLink className="ml-2 h-4 w-4" />
+              Open booking page <ExternalLink className="ml-2 h-4 w-4" />
             </Link>
           </Button>
           <Button
@@ -350,41 +302,49 @@ ${buildEmbedResizeScript(iframeId, 1100)}`
             style={{ backgroundColor: studio.primaryColor }}
           >
             {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-            Save Booking Flow
+            Save changes
           </Button>
         </div>
       </div>
 
-      <div className="flex flex-col gap-3 rounded-xl border border-violet-100 bg-violet-50 p-4 text-sm text-violet-900 sm:flex-row sm:items-center sm:justify-between">
-        <p>The intro offer is also shown as the welcome offer in Marketing › Offers, where you can see and change it for each location. Both places change the same setting.</p>
-        <Link href="/studio/marketing?tab=offers&section=welcome" className="shrink-0 font-medium underline">
-          Open Offers
-        </Link>
+      {/* What a studio sells moved off this page on 29 Nov 2026; these two cards say where. */}
+      <div className="grid gap-3 md:grid-cols-2" data-testid="booking-settings-moved">
+        <div className="flex items-center justify-between gap-4 rounded-xl border border-gray-200 bg-white p-4 text-sm">
+          <p className="text-gray-600">
+            <span className="block font-semibold text-gray-900">Memberships, class packs and prices</span>
+            Everything you sell, with prices for each location, is on Products.
+          </p>
+          <Link href="/studio/products" className="shrink-0 font-medium text-gray-900 underline">Open Products</Link>
+        </div>
+        <div className="flex items-center justify-between gap-4 rounded-xl border border-gray-200 bg-white p-4 text-sm">
+          <p className="text-gray-600">
+            <span className="block font-semibold text-gray-900">Welcome offer</span>
+            Switch it on or off and set it up with your other offers.
+          </p>
+          <Link href="/studio/marketing?tab=offers&section=welcome" className="shrink-0 font-medium text-gray-900 underline">Open Offers</Link>
+        </div>
       </div>
 
       <StudioBookingFlowEditor
         value={studio.bookingFlow}
-        accentColor={studio.primaryColor}
-        locations={locations.filter((location) => location.isActive !== false)}
         classTypes={classTypes}
         teachers={teachers}
-        defaultCurrency={studio.currency}
         disabled={saving || isDemoSession}
         onChange={(bookingFlow) => setStudio((current) => (current ? { ...current, bookingFlow } : current))}
       />
 
       <Card className="border-0 shadow-sm">
         <CardHeader>
-          <CardTitle>Embed & Share Links</CardTitle>
-          <CardDescription>Everything needed to launch or embed the live booking and vault flows.</CardDescription>
+          <CardTitle>Website links and codes</CardTitle>
+          <CardDescription>Your booking page link, and the codes your web person pastes into your own website.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
           {([
-            ["Public booking page", bookingUrl, null],
-            ["Booking embed", bookingEmbedUrl, bookingEmbedCode],
+            ["Your booking page", bookingUrl, null],
+            ["Booking box for your website", bookingEmbedUrl, bookingEmbedCode],
             ["Events box (all events, for your website's events page)", eventsEmbedUrl, eventsEmbedCode],
-            ["Account sign-in embed", accountEmbedUrl, accountEmbedCode],
-            ["Vault embed", vaultEmbedUrl, vaultEmbedCode],
+            ["Customer sign-in box", accountEmbedUrl, accountEmbedCode],
+            ["Video library box", vaultEmbedUrl, vaultEmbedCode],
           ] as const).map(([label, url, code]) => (
             <div key={label} className="space-y-2 rounded-xl border border-gray-200 bg-gray-50 p-4">
               <Label>{label}</Label>
@@ -405,7 +365,7 @@ ${buildEmbedResizeScript(iframeId, 1100)}`
                 <>
                   <textarea readOnly className="h-28 w-full resize-none rounded-lg border bg-white p-3 font-mono text-xs" value={code} />
                   <Button type="button" variant="outline" onClick={() => copy(code)}>
-                    <Copy className="mr-2 h-4 w-4" />Copy Embed Code
+                    <Copy className="mr-2 h-4 w-4" />Copy website code
                   </Button>
                 </>
               ) : null}

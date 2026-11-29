@@ -160,9 +160,9 @@ export function ClassBookingFlowOverrideEditor(props: {
     <div className="space-y-4 rounded-xl border border-gray-200 bg-gray-50 p-4">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h3 className="text-sm font-semibold text-gray-900">Class Booking Flow Override</h3>
+          <h3 className="text-sm font-semibold text-gray-900">This class has its own prices</h3>
           <p className="mt-1 text-xs text-gray-500">
-            Let this class use its own purchase flow instead of the studio default.
+            Off: it follows your studio&apos;s products and prices. On: set which ways to buy show for this class, and its own prices.
           </p>
         </div>
         <Switch
@@ -176,7 +176,7 @@ export function ClassBookingFlowOverrideEditor(props: {
 
       {!useOverride ? (
         <div className="rounded-lg border border-dashed border-gray-300 bg-white px-4 py-3 text-sm text-gray-500">
-          This class currently inherits the studio booking flow defaults.
+          This class follows your studio&apos;s products and prices.
         </div>
       ) : (
         <div className="space-y-4">

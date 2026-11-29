@@ -62,6 +62,7 @@ import {
   removeCachedCampaignAudiencePreview,
   writeCachedCampaignAudiencePreview,
 } from "@/lib/marketing/campaign-audience-cache"
+import { friendlyErrorMessage } from "@/lib/plain-words"
 
 type CampaignDetail = {
   id: string
@@ -720,7 +721,7 @@ export default function CampaignDetailPage() {
       }
       setTestSendStatus(`${campaign.channel === "EMAIL" ? "Email" : "SMS"} test sent to ${recipient}.`)
     } catch (err) {
-      setTestSendStatus(err instanceof Error ? err.message : "Failed to send test")
+      setTestSendStatus(friendlyErrorMessage(err, "Failed to send test"))
     } finally {
       setTestSending(false)
     }
