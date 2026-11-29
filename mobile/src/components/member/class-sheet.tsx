@@ -40,6 +40,7 @@ function ClassSheetBody({ base, theme }: { base: MobileScheduleItem; theme: Memb
   const { findItem, spacesFor, clampQuantity, creditCovers, closeClass, busy, creditSnapshot, bookingSettings } = booking
   const item = findItem(base.id) || base
   const [chosenQuantity, setChosenQuantity] = useState(1)
+  const [payOpen, setPayOpen] = useState(false)
   const [selectedOptionId, setSelectedOptionId] = useState<string | null>(null)
   const [autoRenew, setAutoRenew] = useState(false)
   const [working, setWorking] = useState(false)
@@ -194,11 +195,14 @@ function ClassSheetBody({ base, theme }: { base: MobileScheduleItem; theme: Memb
       </View>}
 
       {mode === "options" && option && consent && <View>
-        <SectionLabel title="PAYING WITH" theme={theme} />
+        <SectionLabel title="PAYING WITH" theme={theme}
+          action={options.length > 1 ? { label: payOpen ? "Done" : "Change", onPress: () => { haptic.tap(); setPayOpen((open) => !open) } } : undefined} />
         {quantity > 1 && <Text style={{ color: theme.text, fontWeight: "600", marginTop: 4, paddingHorizontal: 4 }}>Booking {quantity} spaces. Prices show today&apos;s total for all spaces.</Text>}
         <View style={{ gap: 8, marginTop: 8 }}>
-          <RadioRow theme={theme} selected title={`${option.label} · ${optionTotal(option, quantity)}`} sub={option.description || null}
-            extra={`${option.credits} credit${option.credits === 1 ? "" : "s"}${option.recurring ? " each billing period" : ""}`} />
+          {options.filter((entry) => payOpen || entry.id === option.id).map((entry) => <RadioRow key={entry.id} theme={theme} selected={entry.id === option.id}
+            title={`${entry.label} · ${optionTotal(entry, quantity)}`} sub={entry.description || null}
+            extra={`${entry.credits} credit${entry.credits === 1 ? "" : "s"}${entry.recurring ? " each billing period" : ""}`}
+            onPress={payOpen ? () => { haptic.tap(); setSelectedOptionId(entry.id); setAutoRenew(false); setPayOpen(false) } : undefined} />)}
         </View>
         <View style={{ marginTop: 12 }}>
           <ConsentBlock consent={consent} autoRenewAvailable={option.autoRenewAvailable} autoRenew={autoRenew} onAutoRenew={setAutoRenew} theme={theme} />
@@ -207,16 +211,6 @@ function ClassSheetBody({ base, theme }: { base: MobileScheduleItem; theme: Memb
           <BigButton title={`${option.recurring ? "Join for" : "Pay"} ${optionTotal(option, quantity)} and book`} theme={theme} busy={working} disabled={disabled}
             onPress={() => void run(() => booking.book(item, quantity, option, consent))} />
         </View>
-        {/* Every other way to pay the studio allows for this class, in plain view under the button. */}
-        {options.length > 1 && <View style={{ marginTop: 6 }}>
-          <SectionLabel title="OR PAY ANOTHER WAY" theme={theme} />
-          <View style={{ gap: 8, marginTop: 8 }}>
-            {options.filter((entry) => entry.id !== option.id).map((entry) => <RadioRow key={entry.id} theme={theme} selected={false}
-              title={`${entry.label} · ${optionTotal(entry, quantity)}`} sub={entry.description || null}
-              extra={`${entry.credits} credit${entry.credits === 1 ? "" : "s"}${entry.recurring ? " each billing period" : ""}`}
-              onPress={() => { haptic.tap(); setSelectedOptionId(entry.id); setAutoRenew(false) }} />)}
-          </View>
-        </View>}
       </View>}
 
       {mode === "plain" && <View style={{ marginTop: 16 }}>
