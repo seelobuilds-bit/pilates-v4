@@ -629,6 +629,7 @@ async function resetExisting() {
       await tx.leaderboardEntry.deleteMany({ where: { studioId } })
       await tx.studioReportSnapshot.deleteMany({ where: { studioId } })
       await tx.studioReportFreshness.deleteMany({ where: { studioId } })
+      await tx.instagramStoryBackgroundPhoto.deleteMany({ where: { studioId } })
       await tx.promotionRedemption.deleteMany({ where: { studioId } })
       await tx.qrCode.deleteMany({ where: { studioId } })
       await tx.studioReferralProgram.deleteMany({ where: { studioId } })
@@ -845,9 +846,44 @@ async function main() {
     ["offers.offerLinks", true],
     ["memberships.memberEndsPauseEarly", true],
     ["accounts.accountancyTab", true],
+    // The balance push (29 Nov): the new features' switches, on for this demo only. A switch whose code
+    // isn't deployed yet is ignored, so setting them early is harmless.
+    ["dashboard.simpleMenu", true],
+    ["staff.inboxShortLinks", true],
+    ["staff.inboxWaitingBoard", true],
+    ["timetable.eventsAndPopupsTab", true],
+    ["marketing.fillQuietClasses", true],
+    ["ads.contentLibrary", true],
+    ["apps.memberNewLook", true],
   ] as const) {
     await prisma.studioFeatureSetting.create({ data: { studioId, key, value } })
   }
+
+  // Her website's photos as the story backgrounds; the new member app also uses them as class pictures.
+  // Linked from her site like the logo (nothing is uploaded: previews write uploads to the live storage).
+  const photos: Array<[string, number, number, number]> = [
+    ["studio-leg-raise-BXq3ftuK.jpg", 1600, 1067, 238163],
+    ["limerick-studio-2-BLnhHenn.jpg", 1312, 1600, 327500],
+    ["studio-instructor-helping-BEvRsPSn.jpg", 1600, 1067, 227417],
+    ["studio-lunge-workout-CPBQYO3s.jpg", 1600, 1067, 229273],
+    ["studio-clane-D7cqL1YX.jpg", 1600, 1051, 191985],
+    ["stock-mat-pilates-Cj_LoTYs.jpg", 1034, 1600, 107278],
+    ["stock-barre-CjBr3svm.jpg", 928, 1600, 274414],
+    ["studio-reformers-wide-CXwtCoV4.jpg", 1600, 1067, 269041],
+  ]
+  await prisma.instagramStoryBackgroundPhoto.createMany({
+    data: photos.map(([file, width, height, bytes], index) => ({
+      id: id("bal_photo"),
+      studioId,
+      url: `${SITE}/assets/${file}`,
+      storagePath: `external/member-app-demo/${file}`,
+      width,
+      height,
+      bytes,
+      createdById: owner.id,
+      createdAt: new Date(now.getTime() - (photos.length - index) * 1000),
+    })),
+  })
 
   // ----- Instructors -----
   type SeedTeacher = { id: string; userId: string; name: string; home: LocationKey; rate: number; employee: boolean }
