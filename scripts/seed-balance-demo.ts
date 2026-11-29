@@ -795,6 +795,7 @@ async function main() {
   )
   const locationByKey = new Map<LocationKey, (typeof locationRows)[number]>(LOCATIONS.map((l, i) => [l.key, locationRows[i]]))
 
+  const mbyLocationIds = (["Kildare Town", "Limerick"] as const).map((key) => locationByKey.get(key)!.id)
   const classTypeRows = await Promise.all(
     CLASS_TYPES.map((classType) =>
       prisma.classType.create({
@@ -805,7 +806,11 @@ async function main() {
           duration: classType.duration,
           capacity: classType.capacity,
           price: classType.price,
-          bookingFlowConfig: MBY_KEYS.has(classType.key) ? (mbyClassBookingFlowConfig() as Prisma.InputJsonValue) : Prisma.JsonNull,
+          // Mat, Barre & Yoga are only offered where they run (her site: Limerick and Kildare Town), using the
+          // class's "Available locations" (availableLocationIds; ignored by code that doesn't know it).
+          bookingFlowConfig: MBY_KEYS.has(classType.key)
+            ? ({ ...mbyClassBookingFlowConfig(), availableLocationIds: mbyLocationIds } as Prisma.InputJsonValue)
+            : Prisma.JsonNull,
         },
       })
     )
@@ -821,7 +826,11 @@ async function main() {
         duration: 60,
         capacity: 10,
         price: event.price,
-        bookingFlowConfig: eventBookingFlowConfig(event) as Prisma.InputJsonValue,
+        bookingFlowConfig: {
+          ...eventBookingFlowConfig(event),
+          // A pop-up is only offered at the studios that run it, unless it runs at all six.
+          ...(event.locations.length < LOCATIONS.length ? { availableLocationIds: event.locations.map((key) => locationByKey.get(key)!.id) } : {}),
+        } as Prisma.InputJsonValue,
       },
     })
     classTypeByKey.set(`event:${event.key}`, row)
