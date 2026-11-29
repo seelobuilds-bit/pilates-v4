@@ -106,7 +106,7 @@ export function MemberBook() {
         {!!error && <View style={{ marginHorizontal: 16, marginTop: 10 }}><InlineError message={error} theme={theme} /></View>}
         <View style={{ gap: 10, paddingHorizontal: 16, paddingTop: 10 }}>
           {loading && classes.length === 0 ? <ActivityIndicator color={theme.deep} style={{ paddingVertical: 30 }} /> : null}
-          {classes.map((item) => <ClassRow key={item.id} item={item} photo={photoFor(photos, item.id)} theme={theme} threshold={bookingSettings?.lowAvailabilityThreshold} onPress={() => open(item)} />)}
+          {classes.map((item) => <ClassRow key={item.id} item={item} photo={photoFor(photos, item.id)} theme={theme} threshold={bookingSettings?.lowAvailabilityThreshold} showLocation={!effectiveLocation && locations.length > 1} onPress={() => open(item)} />)}
           {!loading && !!available && classes.length === 0 && <View style={[styles.empty, { backgroundColor: theme.surface }, memberShadow.card]}>
             <Text style={{ color: theme.text, fontSize: 20, fontWeight: "800", letterSpacing: -0.4 }}>No classes this day</Text>
             <Text style={{ color: theme.muted, fontSize: 15, fontWeight: "500" }}>{nextDayWithClasses ? "There are classes coming up soon." : "Try another day."}</Text>
@@ -132,11 +132,11 @@ export function MemberBook() {
 }
 
 function locationChoices(locations: { locationId: string; locationName: string; usableCredits: number }[], allowAll: boolean) {
-  const choices: { id: string | null; name: string; credits: number | null }[] = locations.map((location) => ({ id: location.locationId, name: location.locationName, credits: location.usableCredits }))
+  const choices: { id: string | null; name: string; credits: number | null }[] = locations.map((location) => ({ id: location.locationId, name: location.locationName, credits: location.usableCredits < 0 ? null : location.usableCredits }))
   return allowAll ? [{ id: null, name: "All locations", credits: null }, ...choices] : choices
 }
 
-function ClassRow({ item, photo, theme, threshold, onPress }: { item: MobileScheduleItem; photo: string | null; theme: MemberTheme; threshold?: number; onPress: () => void }) {
+function ClassRow({ item, photo, theme, threshold, showLocation = false, onPress }: { item: MobileScheduleItem; photo: string | null; theme: MemberTheme; threshold?: number; showLocation?: boolean; onPress: () => void }) {
   const minutes = durationMinutes(item)
   const teacher = teacherFirstName(item)
   const spots = item.bookingId ? null : spotsText(item)
@@ -148,7 +148,7 @@ function ClassRow({ item, photo, theme, threshold, onPress }: { item: MobileSche
     <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
       <Text style={{ color: theme.muted, fontSize: 13, fontWeight: "700" }}>{top}</Text>
       <Text numberOfLines={1} style={{ color: theme.text, fontSize: 17, fontWeight: "700", letterSpacing: -0.34 }}>{item.classType.name}</Text>
-      <Text numberOfLines={1} style={{ color: low ? theme.warn : theme.muted, fontSize: 13, fontWeight: "600" }}>{[teacher, spots].filter(Boolean).join(" · ")}</Text>
+      <Text numberOfLines={1} style={{ color: low ? theme.warn : theme.muted, fontSize: 13, fontWeight: "600" }}>{[teacher, showLocation ? item.location.name : null, spots].filter(Boolean).join(" · ")}</Text>
     </View>
     <ClassPill item={item} theme={theme} />
   </Pressable>

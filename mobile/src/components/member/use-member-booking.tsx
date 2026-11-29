@@ -84,10 +84,27 @@ export function MemberBookingProvider({ children }: { children: React.ReactNode 
   // there are several; the schedule view (or the view switch) also offers "All locations".
   const defaultView: "flow" | "schedule" = bookingSettings?.defaultPublicView === "schedule" ? "schedule" : "flow"
   const viewToggleEnabled = bookingSettings?.publicViewToggleEnabled !== false
-  const locations = useMemo(() => creditSnapshot?.locations || [], [creditSnapshot])
-  const effectiveLocation = locationId || (locations.length === 1 ? locations[0].locationId : null)
-  const allLocationsAllowed = viewToggleEnabled || defaultView === "schedule"
+  // Every location the member can see: the ones with a credit balance, plus any with classes or bookings
+  // (a studio whose credits work everywhere sends no per-location balances). -1 = no balance to show.
+  const locations = useMemo(() => {
+    const list = [...(creditSnapshot?.locations || [])]
+    const seen = new Set(list.map((location) => location.locationId))
+    for (const item of [...(upcoming?.items || []), ...(available?.items || []), ...(lookahead?.items || [])]) {
+      if (item.location?.id && !seen.has(item.location.id)) {
+        seen.add(item.location.id)
+        list.push({ locationId: item.location.id, locationName: item.location.name, usableCredits: -1 })
+      }
+    }
+    return list
+  }, [available?.items, creditSnapshot, lookahead?.items, upcoming?.items])
   const [allLocationsChosen, setAllLocationsChosen] = useState(false)
+  // Before the member picks, start where their next class is.
+  const usualLocation = useMemo(() => {
+    const next = [...(upcoming?.items || [])].sort((a, b) => a.startTime.localeCompare(b.startTime))[0]
+    return next && locations.some((location) => location.locationId === next.location.id) ? next.location.id : null
+  }, [locations, upcoming?.items])
+  const effectiveLocation = locationId || (locations.length === 1 ? locations[0].locationId : allLocationsChosen ? null : usualLocation)
+  const allLocationsAllowed = viewToggleEnabled || defaultView === "schedule"
   const mustChooseLocation = defaultView === "flow" && !effectiveLocation && locations.length > 1 && !allLocationsChosen
   const chooseLocation = useCallback((next: string | null) => {
     setLocationId(next)

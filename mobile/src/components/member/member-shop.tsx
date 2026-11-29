@@ -116,7 +116,11 @@ export function MemberShop() {
     const result: Record<GroupId, MobileBookingCatalogEntry[]> = { memberships: [], packs: [], single: [] }
     for (const entry of offers) result[groupFor(entry.bookingOption.bookingType)].push(entry)
     // Intro offers first among the packs.
-    result.packs.sort((a, b) => (a.bookingOption.bookingType === "intro" ? 0 : 1) - (b.bookingOption.bookingType === "intro" ? 0 : 1))
+    // Cheapest first in every group; intro offers lead the packs.
+    const byPrice = (a: MobileBookingCatalogEntry, b: MobileBookingCatalogEntry) => a.bookingOption.price - b.bookingOption.price
+    result.memberships.sort(byPrice)
+    result.single.sort(byPrice)
+    result.packs.sort((a, b) => (a.bookingOption.bookingType === "intro" ? 0 : 1) - (b.bookingOption.bookingType === "intro" ? 0 : 1) || byPrice(a, b))
     return result
   }, [offers])
   const groups = GROUPS.filter((group) => grouped[group.id].length > 0)

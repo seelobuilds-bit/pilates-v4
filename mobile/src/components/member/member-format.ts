@@ -79,7 +79,9 @@ export function hasStarted(item: Pick<MobileScheduleItem, "startTime">, now = Da
 }
 
 export function money(amount: number, currency: string) {
-  return new Intl.NumberFormat("en-IE", { style: "currency", currency: currency.toUpperCase() }).format(amount)
+  // Whole amounts read as "€85", not "€85.00".
+  const whole = Math.round(amount * 100) % 100 === 0
+  return new Intl.NumberFormat("en-IE", { style: "currency", currency: currency.toUpperCase(), minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: 2 }).format(amount)
 }
 
 /** Today's total for this option and number of spaces, the same sum the old options screen shows. */

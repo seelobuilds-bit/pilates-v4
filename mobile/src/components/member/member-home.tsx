@@ -67,7 +67,7 @@ export function MemberHome() {
     refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void refresh()} tintColor={theme.deep} colors={[theme.deep]} />}>
     <View style={styles.topRow}>
       {logoUrl && !logoFailed
-        ? <Image source={{ uri: logoUrl }} contentFit="contain" contentPosition="left" style={{ width: 150, height: 40 }} accessibilityLabel={studioName} onError={() => setLogoFailed(true)} />
+        ? <Image source={{ uri: logoUrl }} contentFit="contain" contentPosition="left" style={{ width: 170, height: 54 }} accessibilityLabel={studioName} onError={() => setLogoFailed(true)} />
         : <Text accessibilityRole="header" numberOfLines={1} style={{ flex: 1, color: theme.text, fontSize: 26, fontWeight: "800", letterSpacing: -1.1 }}>{studioName}</Text>}
       {inboxEnabled && <Pressable accessibilityRole="button" accessibilityLabel="Messages" onPress={() => { haptic.tap(); router.push("/(app)/inbox" as never) }}
         style={[styles.roundButton, { backgroundColor: theme.surface }, memberShadow.card]}>
