@@ -7,7 +7,7 @@ import { DemoEntryScrollReset } from "@/components/layout/demo-entry-scroll-rese
 import { StudioDateLocale } from "@/components/layout/studio-date-locale"
 import { SupportWidget } from "@/components/support/support-widget"
 import { StudioSupportAccessBanner } from "@/components/layout/studio-support-access-banner"
-import { buildStudioBrandCssVariables } from "@/lib/brand-color"
+import { buildDashboardBrandCssVariables, resolveDashboardDeepColor } from "@/lib/dashboard-brand"
 import { DEMO_THEME_PRIMARY_COLOR_COOKIE, resolveDemoThemePrimaryColor } from "@/lib/demo-theme"
 import { getStudioShellContext } from "@/lib/studio-shell-context"
 import type { CSSProperties } from "react"
@@ -38,7 +38,8 @@ export default async function DashboardLayout({
   }
 
   const brandVariables = isStudioScopedRole
-    ? (buildStudioBrandCssVariables(studioPrimaryColor) as CSSProperties)
+    ? // A pale studio colour is deepened for the dashboards so buttons, icons and links stay readable.
+      (buildDashboardBrandCssVariables(studioPrimaryColor) as CSSProperties)
     : undefined
 
   return (
@@ -69,7 +70,8 @@ export default async function DashboardLayout({
         ) : null}
         <DashboardLookFlag look={studioShellContext?.simpleMenuEnabled ? "simple" : null}>{children}</DashboardLookFlag>
       </main>
-      <SupportWidget brandColor={studioPrimaryColor || undefined} />
+      {/* The help button is a solid circle with a white icon, so it uses the deepened colour too. */}
+      <SupportWidget brandColor={isStudioScopedRole ? resolveDashboardDeepColor(studioPrimaryColor) : studioPrimaryColor || undefined} />
     </div>
   )
 }

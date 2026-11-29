@@ -1,5 +1,6 @@
 import * as React from "react"
 import { cn } from "@/lib/utils"
+import { DASH_CARD_CLASS } from "@/components/ui/dash-card"
 import { IconTile } from "@/components/ui/icon-tile"
 
 /**
@@ -16,7 +17,7 @@ export interface SectionCardProps extends Omit<React.HTMLAttributes<HTMLElement>
 
 function SectionCard({ title, description, icon, action, className, children, ...props }: SectionCardProps) {
   return (
-    <section className={cn("rounded-lg border border-[#d7d2ca] bg-white p-5 shadow-sm sm:p-6", className)} {...props}>
+    <section className={cn(DASH_CARD_CLASS, "p-5 sm:p-6", className)} {...props}>
       <div className="mb-4 flex items-center justify-between gap-3">
         <div className="flex min-w-0 flex-1 items-center gap-3">
           {icon ? <IconTile>{icon}</IconTile> : null}
@@ -34,6 +35,6 @@ function SectionCard({ title, description, icon, action, className, children, ..
 
 /** The look of a "View all" style link in a SectionCard header. */
 export const SECTION_LINK_CLASS =
-  "inline-flex items-center gap-1 rounded text-sm font-medium text-violet-600 hover:text-violet-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+  "inline-flex items-center gap-1 rounded text-sm font-medium text-studio-deep hover:text-studio-deep-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 
 export { SectionCard }
