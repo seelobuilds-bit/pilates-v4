@@ -647,9 +647,9 @@ export default function SchedulePage() {
         if (locRes.ok) {
           const locData: Location[] = await locRes.json()
           setLocations(locData)
-          // Open on the location the owner looked at last time, while it still exists.
+          // Open on the location the owner looked at last time, while it is still open.
           const rememberedLocation = readStored(LOCATION_STORAGE_KEY)
-          if (rememberedLocation && locData.some((loc) => loc.id === rememberedLocation)) {
+          if (rememberedLocation && locData.some((loc) => loc.id === rememberedLocation && loc.isActive !== false)) {
             setFilterLocation((current) => (current === "all" ? rememberedLocation : current))
           }
         }
