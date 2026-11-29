@@ -26,6 +26,7 @@ import {
 } from "@/lib/booking-flow-config"
 import { ClassEventSettingsFields } from "@/components/demo/class-event-settings-fields"
 import { ClassTypeBasicsFields } from "@/components/demo/class-type-basics-fields"
+import { BookingPhotoField } from "@/components/demo/booking-photo-field"
 import { NOT_AN_EVENT, classEventSettingsFromConfig, serializeClassEventSettings, type ClassEventSettings } from "@/lib/class-event-settings"
 import { inferLocationCurrency } from "@/lib/location-currency"
 import { 
@@ -55,6 +56,7 @@ interface ClassType {
   price: number
   isActive: boolean
   bookingFlowConfig?: unknown
+  imageUrl?: string | null
   lifecycleCounts?: ClassTypeLifecycleCounts
 }
 
@@ -464,6 +466,8 @@ export default function EditClassTypePage({
                   />
 
                   <ClassEventSettingsFields value={eventSettings} onChange={setEventSettings} prices={eventPrices} />
+
+                  {classType ? <BookingPhotoField kind="classType" id={classType.id} initialUrl={classType.imageUrl} /> : null}
 
                   {/* Active Status */}
                   <div className="flex items-center justify-between gap-3 rounded-lg border border-gray-200 px-3 py-2.5 sm:px-4">
