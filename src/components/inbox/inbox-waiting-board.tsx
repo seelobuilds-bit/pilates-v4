@@ -1,85 +1,133 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
-import { CheckCircle2, ChevronDown, ChevronUp, Clock, Loader2, Mail, MapPin, MessageSquare, Phone } from "lucide-react"
+import { CheckCircle2, CornerUpLeft, Loader2, Mail, MapPin, MessageSquare, Phone } from "lucide-react"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { SegmentedControl } from "@/components/ui/segmented-control"
+import { dashEnterStyle } from "@/components/ui/dash-card"
 import { shortLinksText } from "@/components/ui/linkified-text"
-import { formatInboxWaitingTime } from "@/lib/inbox-follow-up-logic"
 import {
   INBOX_WAITING_TAGS,
   INBOX_WAITING_TAG_HINTS,
   INBOX_WAITING_TAG_LABELS,
+  splitWaitingTime,
   type InboxWaitingTag,
 } from "@/lib/inbox-waiting-board-logic"
 import type { InboxWaitingBoard, InboxWaitingBoardItem } from "@/lib/inbox-waiting-board"
-import { getBrowserLocalStorage, readStorageValue, writeStorageValue } from "@/lib/browser-storage"
 import { formatLocalDateTime } from "@/lib/date-locale"
 
-// "Waiting for a reply" board at the top of the studio inbox: everyone waiting on the studio,
-// longest wait first, with tags, counts, tag and location filters, and one click to open the
-// conversation. Shown when the studio's "Waiting for a reply board" switch is on.
+// "Waiting for a reply": everyone waiting on the studio, longest wait first.
+// - "wide" fills the inbox when no conversation is open: one calm card per person showing how
+//   long they have waited, who they are, what they asked, and a Reply button.
+// - "compact" is the same list in the left column while a conversation is open.
+// Shown when the studio's "Waiting for a reply board" switch is on (polish round 1, 29 Nov 2026).
 
-const COLLAPSED_STORAGE_KEY = "current:studio-inbox:waiting-board-collapsed"
-const DAY_MS = 24 * 60 * 60 * 1000
+const HOUR_MS = 60 * 60 * 1000
+const DAY_MS = 24 * HOUR_MS
 
 type BoardResponse = ({ enabled: true } & InboxWaitingBoard) | { enabled: false }
 
 const TAG_CLASSES: Record<InboxWaitingTag, string> = {
-  over_a_day: "bg-red-50 text-red-700",
-  new_lead: "bg-emerald-50 text-emerald-700",
-  booking_question: "bg-blue-50 text-blue-700",
-  payment_question: "bg-amber-50 text-amber-800",
-  reopened: "bg-violet-50 text-violet-700",
-  unassigned: "bg-gray-100 text-gray-600",
-  mine: "bg-violet-100 text-violet-800",
+  over_a_day: "bg-red-50 text-red-700 ring-red-100",
+  new_lead: "bg-emerald-50 text-emerald-700 ring-emerald-100",
+  booking_question: "bg-sky-50 text-sky-700 ring-sky-100",
+  payment_question: "bg-amber-50 text-amber-800 ring-amber-100",
+  reopened: "bg-violet-50 text-violet-700 ring-violet-100",
+  unassigned: "bg-gray-50 text-gray-600 ring-gray-200",
+  mine: "bg-violet-50 text-violet-700 ring-violet-100",
 }
 
-// Shown on each row; "Nobody following up" and "Mine" are shown as the name instead.
+// What each card shows as "what about". The wait colour already says "over a day", and the
+// person following up is shown by name.
 const ROW_TAGS: InboxWaitingTag[] = ["new_lead", "booking_question", "payment_question", "reopened"]
 
-function ChannelIcon({ channel }: { channel: "CHAT" | "EMAIL" | "SMS" }) {
-  if (channel === "EMAIL") return <Mail aria-label="Email" className="h-3.5 w-3.5 shrink-0 text-gray-400" />
-  if (channel === "SMS") return <Phone aria-label="Text" className="h-3.5 w-3.5 shrink-0 text-gray-400" />
-  return <MessageSquare aria-label="Chat" className="h-3.5 w-3.5 shrink-0 text-gray-400" />
+// Short chip names for the filter row.
+const FILTER_LABELS: Record<InboxWaitingTag, string> = {
+  over_a_day: "Over a day",
+  new_lead: "New leads",
+  booking_question: "Bookings",
+  payment_question: "Payments",
+  reopened: "Wrote again",
+  unassigned: "Nobody following up",
+  mine: "Mine",
+}
+
+const CHANNEL_LABELS = { CHAT: "Chat", EMAIL: "Email", SMS: "Text" } as const
+
+function ChannelIcon({ channel, className = "h-3.5 w-3.5" }: { channel: "CHAT" | "EMAIL" | "SMS"; className?: string }) {
+  if (channel === "EMAIL") return <Mail aria-hidden="true" className={`${className} shrink-0`} />
+  if (channel === "SMS") return <Phone aria-hidden="true" className={`${className} shrink-0`} />
+  return <MessageSquare aria-hidden="true" className={`${className} shrink-0`} />
+}
+
+type Urgency = "late" | "soon" | "fresh"
+
+function urgencyOf(since: Date, now: Date): Urgency {
+  const waited = now.getTime() - since.getTime()
+  if (waited >= DAY_MS) return "late"
+  if (waited >= 4 * HOUR_MS) return "soon"
+  return "fresh"
+}
+
+const URGENCY_BLOCK: Record<Urgency, string> = {
+  late: "bg-red-50 text-red-700",
+  soon: "bg-amber-50 text-amber-800",
+  fresh: "bg-gray-100 text-gray-700",
+}
+
+const URGENCY_TEXT: Record<Urgency, string> = {
+  late: "text-red-700",
+  soon: "text-amber-700",
+  fresh: "text-gray-500",
+}
+
+function shortWait(since: Date, now: Date) {
+  const { value, unit } = splitWaitingTime(since, now)
+  if (!unit) return "now"
+  const short = unit.startsWith("min") ? "m" : unit.startsWith("hour") ? "h" : unit.startsWith("day") ? "d" : unit.startsWith("week") ? "w" : "mo"
+  return `${value}${short}`
+}
+
+function initials(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean)
+  return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase() || "?"
+}
+
+function previewOf(item: InboxWaitingBoardItem) {
+  const preview = item.preview
+  if (!preview) return ""
+  const body = shortLinksText(preview.body).replace(/\s+/g, " ").trim()
+  const subject = preview.subject?.trim()
+  // Emails: the subject alone ("Question") says little, so show the words they wrote.
+  if (subject && body && !/^re:/i.test(subject) && subject.length > 24) return `${subject}: ${body}`
+  return body || subject || ""
 }
 
 export function InboxWaitingBoardPanel({
+  layout,
   refreshKey,
   now,
   selectedClientId,
   onOpen,
-  onAvailabilityChange,
+  onShowAll,
 }: {
-  /** Change it to reload the board (new messages, a reply sent, a state changed). */
+  /** "wide" when no conversation is open; "compact" beside an open conversation. */
+  layout: "wide" | "compact"
+  /** Change it to reload the list (new messages, a reply sent, a state changed). */
   refreshKey: number
   now: Date
   selectedClientId: string | null
   onOpen: (item: InboxWaitingBoardItem) => void
-  /** Tells the page whether the board is switched on for this studio. */
-  onAvailabilityChange?: (enabled: boolean) => void
+  /** "See all conversations" when nobody is waiting. */
+  onShowAll: () => void
 }) {
   const [board, setBoard] = useState<InboxWaitingBoard | null>(null)
-  const [enabled, setEnabled] = useState<boolean | null>(null)
   const [tag, setTag] = useState<InboxWaitingTag | null>(null)
   const [locationId, setLocationId] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [collapsed, setCollapsed] = useState(false)
   const requestRef = useRef(0)
-  const availabilityRef = useRef(onAvailabilityChange)
-  availabilityRef.current = onAvailabilityChange
-
-  useEffect(() => {
-    setCollapsed(readStorageValue(getBrowserLocalStorage(), COLLAPSED_STORAGE_KEY) === "1")
-  }, [])
-
-  const toggleCollapsed = () => {
-    setCollapsed((current) => {
-      writeStorageValue(getBrowserLocalStorage(), COLLAPSED_STORAGE_KEY, current ? "0" : "1")
-      return !current
-    })
-  }
 
   const load = useCallback(
     async (options: { cursor?: string | null; quiet?: boolean } = {}) => {
@@ -94,14 +142,11 @@ export function InboxWaitingBoardPanel({
         const res = await fetch(`/api/studio/inbox/waiting?${params.toString()}`, { cache: "no-store" })
         const data = (await res.json().catch(() => null)) as BoardResponse | { error?: string } | null
         if (requestId !== requestRef.current) return
-        if (!res.ok || !data || !("enabled" in data)) {
+        if (!res.ok || !data || !("enabled" in data) || !data.enabled) {
           setError((data && "error" in data && data.error) || "Could not load who is waiting for a reply.")
           return
         }
         setError(null)
-        setEnabled(data.enabled)
-        availabilityRef.current?.(data.enabled)
-        if (!data.enabled) return
         setBoard((current) =>
           options.cursor && current ? { ...data, items: [...current.items, ...data.items] } : data
         )
@@ -132,152 +177,218 @@ export function InboxWaitingBoardPanel({
     void load({ quiet: true })
   }, [refreshKey])
 
-  if (enabled === false || (enabled === null && !error)) return null
-
+  const wide = layout === "wide"
   const total = board?.total ?? 0
   const visibleTags = INBOX_WAITING_TAGS.filter((value) => value === tag || (board?.tagCounts[value] ?? 0) > 0)
   const showLocations = (board?.locations.length ?? 0) > 1
+  const oldest = board?.items[0] && !tag && !locationId ? splitWaitingTime(new Date(board.items[0].waitingSince), now) : null
+  const oldestText = oldest && oldest.unit ? `${oldest.value} ${oldest.unit}` : null
 
   return (
     <section
       aria-label="Waiting for a reply"
-      className="shrink-0 border-b border-gray-200 bg-white px-4 py-3"
       data-testid="inbox-waiting-board"
+      data-layout={layout}
+      className="flex min-h-0 w-full flex-1 flex-col bg-gray-50"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={toggleCollapsed}
-          aria-expanded={!collapsed}
-          className="flex min-w-0 items-center gap-2 rounded-md text-left"
-        >
-          <Clock className="h-4 w-4 shrink-0 text-violet-600" aria-hidden="true" />
-          <span className="text-sm font-semibold text-gray-900">Waiting for a reply</span>
-          <span
-            className={`rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ${
-              total > 0 ? "bg-red-50 text-red-700" : "bg-emerald-50 text-emerald-700"
-            }`}
-          >
-            {total}
-          </span>
-          {total > 0 && !collapsed ? <span className="hidden text-xs text-gray-500 sm:inline">Longest wait first</span> : null}
-          {collapsed ? <ChevronDown className="h-4 w-4 text-gray-400" /> : <ChevronUp className="h-4 w-4 text-gray-400" />}
-        </button>
-        {!collapsed && showLocations && board ? (
-          <Select value={locationId ?? "all"} onValueChange={(value) => setLocationId(value === "all" ? null : value)}>
-            <SelectTrigger className="h-8 w-full bg-white text-xs sm:w-48" aria-label="Location">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All locations ({board.total})</SelectItem>
-              {board.locations.map((location) => (
-                <SelectItem key={location.id} value={location.id}>
-                  {location.name} ({location.count})
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+      {/* Header: what this is, how many, and the location picker. */}
+      <div className={wide ? "px-4 pt-5 sm:px-6" : "border-b border-gray-200 bg-white px-4 pt-3"}>
+        <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
+          <div className="min-w-0">
+            <h2 className={wide ? "text-lg font-semibold text-gray-900" : "text-sm font-semibold text-gray-900"}>
+              Waiting for a reply
+            </h2>
+            {wide ? (
+              <p className="text-sm text-gray-500">
+                {board === null
+                  ? "Everyone who wrote in and has not had an answer yet."
+                  : total === 0
+                    ? "Everyone has had an answer."
+                    : `${total} ${total === 1 ? "person" : "people"}${oldestText ? `, the longest for ${oldestText}` : ""}. Longest wait first.`}
+              </p>
+            ) : null}
+          </div>
+          {showLocations && board ? (
+            <Select value={locationId ?? "all"} onValueChange={(value) => setLocationId(value === "all" ? null : value)}>
+              <SelectTrigger
+                className={`bg-white ${wide ? "h-9 w-full text-sm sm:w-56" : "h-8 w-full text-xs"}`}
+                aria-label="Location"
+              >
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <MapPin className="h-3.5 w-3.5 shrink-0 text-gray-400" aria-hidden="true" />
+                  <SelectValue />
+                </span>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All locations ({board.total})</SelectItem>
+                {board.locations.map((location) => (
+                  <SelectItem key={location.id} value={location.id}>
+                    {location.name} ({location.count})
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : null}
+        </div>
+
+        {/* What about: one row of chips with counts. */}
+        {board && (total > 0 || tag || locationId) ? (
+          <div className={`app-scrollbar -mx-1 overflow-x-auto px-1 ${wide ? "mt-4 pb-1" : "mt-2 pb-2"}`}>
+            <SegmentedControl
+              label="Show only"
+              look="chips"
+              size="sm"
+              className="flex-nowrap"
+              value={tag ?? "everyone"}
+              onChange={(value) => setTag(value === "everyone" ? null : value)}
+              options={[
+                { value: "everyone", label: "Everyone", count: board.totalInLocation },
+                ...visibleTags.map((value) => ({ value, label: FILTER_LABELS[value], count: board.tagCounts[value] })),
+              ]}
+            />
+          </div>
         ) : null}
+        {wide && tag ? <p className="mt-1 text-xs text-gray-500">{INBOX_WAITING_TAG_HINTS[tag]}</p> : null}
       </div>
 
-      {collapsed ? null : (
-        <>
-          {board && (total > 0 || tag || locationId) ? (
-            <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Show only">
-              <TagChip active={tag === null} label="All" count={board.totalInLocation} onClick={() => setTag(null)} />
-              {visibleTags.map((value) => (
-                <TagChip
-                  key={value}
-                  active={tag === value}
-                  label={INBOX_WAITING_TAG_LABELS[value]}
-                  hint={INBOX_WAITING_TAG_HINTS[value]}
-                  count={board.tagCounts[value]}
-                  urgent={value === "over_a_day"}
-                  onClick={() => setTag(tag === value ? null : value)}
-                />
-              ))}
-            </div>
-          ) : null}
+      {error ? (
+        <p className={`text-sm text-red-600 ${wide ? "px-4 pt-3 sm:px-6" : "px-4 pt-2"}`} role="alert">
+          {error}
+        </p>
+      ) : null}
 
-          {error ? (
-            <p className="mt-2 text-xs text-red-600" role="alert">
-              {error}
-            </p>
-          ) : null}
-
-          {loading && !board ? (
-            <div className="flex items-center gap-2 py-3 text-sm text-gray-500">
-              <Loader2 className="h-4 w-4 animate-spin" /> Loading…
-            </div>
-          ) : board && board.items.length === 0 ? (
-            <p className="mt-2 flex items-center gap-1.5 text-sm text-gray-500">
-              <CheckCircle2 className="h-4 w-4 text-emerald-600" aria-hidden="true" />
-              {total === 0 ? "Nobody is waiting for a reply." : "Nobody here. Try another tag or location."}
-            </p>
-          ) : board ? (
-            <ul className={`mt-2 max-h-[min(14rem,20vh)] divide-y divide-gray-100 overflow-y-auto rounded-lg border border-gray-100 ${loading ? "opacity-60" : ""}`}>
-              {board.items.map((item) => (
-                <li key={item.clientId}>
-                  <WaitingRow item={item} now={now} selected={item.clientId === selectedClientId} onOpen={onOpen} />
-                </li>
-              ))}
-              {board.nextCursor ? (
-                <li>
-                  <button
-                    type="button"
-                    disabled={loadingMore}
-                    onClick={() => void load({ cursor: board.nextCursor })}
-                    className="flex w-full items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-violet-700 hover:bg-violet-50"
-                  >
-                    {loadingMore ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-                    Show more ({board.matching - board.items.length} more)
-                  </button>
-                </li>
-              ) : null}
-            </ul>
-          ) : null}
-        </>
-      )}
+      <div className={`min-h-0 flex-1 overflow-y-auto ${wide ? "px-4 pb-24 pt-3 sm:px-6 sm:pb-6" : ""}`}>
+        {loading && !board ? (
+          <div className="flex items-center justify-center gap-2 py-16 text-sm text-gray-500">
+            <Loader2 className="h-4 w-4 animate-spin" /> Loading…
+          </div>
+        ) : board && board.items.length === 0 ? (
+          <AllCaughtUp filtered={total > 0} onShowAll={onShowAll} onClearFilters={() => { setTag(null); setLocationId(null) }} wide={wide} />
+        ) : board ? (
+          <ul
+            className={`${wide ? "grid gap-2" : "divide-y divide-gray-100 bg-white"} transition-opacity ${loading ? "opacity-60" : ""}`}
+          >
+            {board.items.map((item, index) => (
+              <li key={item.clientId}>
+                {wide ? (
+                  <WaitingCard item={item} index={index} now={now} onOpen={onOpen} />
+                ) : (
+                  <WaitingCompactRow item={item} now={now} selected={item.clientId === selectedClientId} onOpen={onOpen} />
+                )}
+              </li>
+            ))}
+            {board.nextCursor ? (
+              <li className={wide ? "pt-1" : ""}>
+                <button
+                  type="button"
+                  disabled={loadingMore}
+                  onClick={() => void load({ cursor: board.nextCursor })}
+                  className={`flex w-full items-center justify-center gap-1.5 text-sm font-medium text-violet-700 transition-colors hover:bg-violet-50 ${
+                    wide ? "rounded-xl border border-dashed border-gray-300 py-2.5" : "px-3 py-3"
+                  }`}
+                >
+                  {loadingMore ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                  Show {Math.min(25, board.matching - board.items.length)} more
+                </button>
+              </li>
+            ) : null}
+          </ul>
+        ) : null}
+      </div>
     </section>
   )
 }
 
-function TagChip({
-  active,
-  label,
-  count,
-  hint,
-  urgent,
-  onClick,
+function RowTags({ item, small }: { item: InboxWaitingBoardItem; small?: boolean }) {
+  const tags = item.tags.filter((tag) => ROW_TAGS.includes(tag))
+  if (tags.length === 0) return null
+  return (
+    <>
+      {tags.map((tag) => (
+        <span
+          key={tag}
+          className={`rounded-md px-1.5 py-0.5 font-medium ring-1 ring-inset ${small ? "text-[11px]" : "text-xs"} ${TAG_CLASSES[tag]}`}
+        >
+          {INBOX_WAITING_TAG_LABELS[tag]}
+        </span>
+      ))}
+    </>
+  )
+}
+
+function WaitingCard({
+  item,
+  index,
+  now,
+  onOpen,
 }: {
-  active: boolean
-  label: string
-  count: number
-  hint?: string
-  urgent?: boolean
-  onClick: () => void
+  item: InboxWaitingBoardItem
+  index: number
+  now: Date
+  onOpen: (item: InboxWaitingBoardItem) => void
 }) {
+  const since = new Date(item.waitingSince)
+  const urgency = urgencyOf(since, now)
+  const wait = splitWaitingTime(since, now)
+  const text = previewOf(item)
+  const mine = item.tags.includes("mine")
   return (
     <button
       type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      title={hint}
-      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
-        active
-          ? "border-violet-600 bg-violet-600 text-white"
-          : urgent && count > 0
-            ? "border-red-200 bg-red-50 text-red-700 hover:bg-red-100"
-            : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50"
-      }`}
+      data-testid="waiting-row"
+      onClick={() => onOpen(item)}
+      style={dashEnterStyle(index)}
+      className="dash-card dash-card-hover dash-enter group flex w-full items-stretch gap-3 p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 sm:gap-4 sm:px-4"
     >
-      {label}
-      <span className="font-semibold tabular-nums">{count}</span>
+      {/* How long: the first thing the eye lands on. */}
+      <span
+        className={`flex w-14 shrink-0 flex-col items-center justify-center rounded-lg py-1.5 sm:w-[4.5rem] ${URGENCY_BLOCK[urgency]}`}
+        title={`Waiting since ${formatLocalDateTime(since)}`}
+      >
+        <span className="text-xl font-semibold leading-none tabular-nums sm:text-2xl">{wait.value}</span>
+        {wait.unit ? <span className="mt-1 text-[11px] font-medium leading-none">{wait.unit}</span> : null}
+      </span>
+
+      <span className="min-w-0 flex-1">
+        {/* Who */}
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+          <span className="truncate text-[15px] font-semibold text-gray-900">{item.clientName}</span>
+          <span className="inline-flex items-center gap-1 text-xs text-gray-500">
+            {item.preview ? (
+              <>
+                <ChannelIcon channel={item.preview.channel} className="h-3.5 w-3.5" />
+                {CHANNEL_LABELS[item.preview.channel]}
+              </>
+            ) : null}
+            {item.location ? (
+              <>
+                <span aria-hidden="true">·</span>
+                {item.location.name}
+              </>
+            ) : null}
+            {item.assignedTo ? (
+              <>
+                <span aria-hidden="true">·</span>
+                {mine ? "You are following up" : `${item.assignedTo.name} is following up`}
+              </>
+            ) : null}
+          </span>
+          <RowTags item={item} />
+        </span>
+        {/* What about */}
+        <span className="mt-1 line-clamp-2 block text-sm leading-snug text-gray-600">{text || "No text"}</span>
+      </span>
+
+      {/* One click to reply */}
+      <span className="hidden shrink-0 items-center self-center rounded-lg border border-gray-200 px-3 py-1.5 text-sm font-medium text-gray-700 transition-colors group-hover:border-violet-600 group-hover:bg-violet-600 group-hover:text-white sm:inline-flex">
+        <CornerUpLeft className="mr-1.5 h-4 w-4" aria-hidden="true" />
+        Reply
+      </span>
     </button>
   )
 }
 
-function WaitingRow({
+function WaitingCompactRow({
   item,
   now,
   selected,
@@ -289,51 +400,72 @@ function WaitingRow({
   onOpen: (item: InboxWaitingBoardItem) => void
 }) {
   const since = new Date(item.waitingSince)
-  const overADay = now.getTime() - since.getTime() > DAY_MS
-  const preview = item.preview
-  const previewText = preview ? shortLinksText(preview.subject?.trim() || preview.body).replace(/\s+/g, " ").trim() : ""
+  const urgency = urgencyOf(since, now)
+  const text = previewOf(item)
   return (
     <button
       type="button"
+      data-testid="waiting-row"
       onClick={() => onOpen(item)}
       aria-current={selected ? "true" : undefined}
-      className={`grid w-full grid-cols-[1fr_auto] items-start gap-x-3 gap-y-1 px-3 py-2 text-left transition-colors hover:bg-gray-50 sm:grid-cols-[11rem_1fr_auto] ${
-        selected ? "bg-violet-50" : ""
+      className={`flex w-full gap-3 border-l-[3px] px-4 py-3 text-left transition-colors hover:bg-gray-50 ${
+        selected ? "border-l-violet-600 bg-violet-50/60" : "border-l-transparent"
       }`}
     >
-      <span className="truncate text-sm font-medium text-gray-900">{item.clientName}</span>
-      <span className="col-span-2 row-start-2 flex min-w-0 items-center gap-1.5 text-sm text-gray-600 sm:col-span-1 sm:col-start-2 sm:row-start-1">
-        {preview ? <ChannelIcon channel={preview.channel} /> : null}
-        <span className="truncate">{previewText || "No text"}</span>
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gray-100 text-xs font-semibold text-gray-600">
+        {initials(item.clientName)}
       </span>
-      <span
-        className={`col-start-2 row-start-1 whitespace-nowrap text-xs font-semibold tabular-nums sm:col-start-3 ${
-          overADay ? "text-red-700" : "text-gray-500"
-        }`}
-        title={`First unanswered message: ${formatLocalDateTime(since)}`}
-      >
-        {formatInboxWaitingTime(since, now)}
-      </span>
-      <span className="col-span-2 row-start-3 flex flex-wrap items-center gap-1 sm:col-span-2 sm:col-start-2 sm:row-start-2">
-        {item.tags
-          .filter((tag) => ROW_TAGS.includes(tag))
-          .map((tag) => (
-            <span key={tag} className={`rounded-md px-1.5 py-0.5 text-[11px] font-medium ${TAG_CLASSES[tag]}`}>
-              {INBOX_WAITING_TAG_LABELS[tag]}
-            </span>
-          ))}
-        {item.assignedTo ? (
-          <span className={`rounded-md px-1.5 py-0.5 text-[11px] ${item.tags.includes("mine") ? TAG_CLASSES.mine : "bg-gray-100 text-gray-600"}`}>
-            {item.tags.includes("mine") ? "You" : item.assignedTo.name}
+      <span className="min-w-0 flex-1">
+        <span className="flex items-baseline justify-between gap-2">
+          <span className="truncate text-sm font-semibold text-gray-900">{item.clientName}</span>
+          <span
+            className={`shrink-0 text-xs font-semibold tabular-nums ${URGENCY_TEXT[urgency]}`}
+            title={`Waiting since ${formatLocalDateTime(since)}`}
+          >
+            {shortWait(since, now)}
           </span>
-        ) : null}
-        {item.location ? (
-          <span className="inline-flex items-center gap-0.5 text-[11px] text-gray-500">
-            <MapPin className="h-3 w-3" aria-hidden="true" />
-            {item.location.name}
+        </span>
+        <span className="mt-0.5 flex min-w-0 items-center gap-1 text-sm text-gray-600">
+          {item.preview ? <ChannelIcon channel={item.preview.channel} className="h-3.5 w-3.5 text-gray-400" /> : null}
+          <span className="truncate">{text || "No text"}</span>
+        </span>
+        {item.tags.some((tag) => ROW_TAGS.includes(tag)) ? (
+          <span className="mt-1.5 flex flex-wrap gap-1">
+            <RowTags item={item} small />
           </span>
         ) : null}
       </span>
     </button>
+  )
+}
+
+function AllCaughtUp({
+  filtered,
+  wide,
+  onShowAll,
+  onClearFilters,
+}: {
+  filtered: boolean
+  wide: boolean
+  onShowAll: () => void
+  onClearFilters: () => void
+}) {
+  return (
+    <div className={`flex flex-col items-center justify-center text-center ${wide ? "py-20" : "px-4 py-10"}`}>
+      <span className="flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50">
+        <CheckCircle2 className="h-6 w-6 text-emerald-600" aria-hidden="true" />
+      </span>
+      <p className="mt-3 font-semibold text-gray-900">{filtered ? "Nobody here" : "All caught up"}</p>
+      <p className="mt-1 text-sm text-gray-500">
+        {filtered ? "Nobody waiting matches this filter." : "Nobody is waiting for a reply."}
+      </p>
+      <button
+        type="button"
+        onClick={filtered ? onClearFilters : onShowAll}
+        className="mt-4 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
+      >
+        {filtered ? "Show everyone waiting" : "See all conversations"}
+      </button>
+    </div>
   )
 }
