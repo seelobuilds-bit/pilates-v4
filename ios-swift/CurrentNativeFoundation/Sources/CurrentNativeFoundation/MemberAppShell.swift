@@ -34,7 +34,6 @@ struct MemberAppShell: View {
     @State private var sheetOffer: NativeBookingOffer?
     @State private var showInbox = false
     @State private var didPickStartDay = false
-    @Namespace private var tabPill
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.nativeIncomingLinkRouter) private var incomingLinks
     @Environment(\.nativePushRegistrar) private var pushRegistrar
@@ -217,44 +216,17 @@ struct MemberAppShell: View {
     // MARK: Tab bar
 
     private func tabBar(_ palette: MemberPalette) -> some View {
-        HStack(spacing: 2) {
-            ForEach(tabs, id: \.self) { item in
-                let isOn = item == tab
-                Button {
-                    select(item)
-                } label: {
-                    VStack(spacing: 3) {
-                        Image(systemName: Self.symbol(item, active: isOn))
-                            .font(.system(size: 19, weight: .semibold))
-                            .frame(height: 23)
-                        Text(Self.title(item))
-                            .font(.system(size: 11, weight: .bold))
-                    }
-                    .foregroundStyle(isOn ? palette.deep : palette.muted)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 52)
-                    .background {
-                        if isOn {
-                            Capsule().fill(palette.soft).matchedGeometryEffect(id: "pill", in: tabPill)
-                        }
-                    }
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(MemberPressStyle())
-                .accessibilityLabel(Self.title(item))
-                .accessibilityAddTraits(isOn ? .isSelected : [])
-            }
-        }
-        .padding(.horizontal, 8)
-        .frame(height: 68)
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.black.opacity(0.05), lineWidth: 1))
-        .shadow(color: .black.opacity(0.14), radius: 16, y: 12)
-        .padding(.horizontal, 16)
-        .padding(.bottom, 2)
+        MemberTabBarRow(tabs: tabs, selected: tab, palette: palette) { select($0) }
+            .padding(.horizontal, 8)
+            .frame(height: 68)
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.black.opacity(0.05), lineWidth: 1))
+            .shadow(color: .black.opacity(0.14), radius: 16, y: 12)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 2)
     }
 
-    private static func title(_ tab: Tab) -> String {
+    fileprivate static func title(_ tab: Tab) -> String {
         switch tab {
         case .home: return "Home"
         case .book: return "Book"
@@ -264,7 +236,7 @@ struct MemberAppShell: View {
         }
     }
 
-    private static func symbol(_ tab: Tab, active: Bool) -> String {
+    fileprivate static func symbol(_ tab: Tab, active: Bool) -> String {
         switch tab {
         case .home: return active ? "house.fill" : "house"
         case .book: return "calendar"
@@ -316,6 +288,91 @@ struct MemberAppShell: View {
 }
 
 // MARK: - Shared screen parts
+
+/// The floating bar's row of tabs. Tap a tab, or press and slide: the highlight follows the finger across the
+/// tabs and the screen changes to the one it is let go on.
+private struct MemberTabBarRow: View {
+    typealias Tab = MemberAppShell.Tab
+
+    let tabs: [Tab]
+    let selected: Tab
+    let palette: MemberPalette
+    let onSelect: (Tab) -> Void
+
+    /// Where the finger is along the row while it is pressed; nil when nothing is touching the bar.
+    @State private var fingerX: CGFloat?
+    @State private var hovered: Tab?
+
+    var body: some View {
+        GeometryReader { geometry in
+            let width = geometry.size.width
+            let slot = width / CGFloat(max(tabs.count, 1))
+            let restX = (CGFloat(tabs.firstIndex(of: selected) ?? 0) + 0.5) * slot
+            let pillX = fingerX.map { min(max($0, slot / 2), width - slot / 2) } ?? restX
+            let lit = hovered ?? selected
+
+            ZStack {
+                Capsule()
+                    .fill(palette.soft)
+                    .frame(width: max(slot - 2, 0), height: 52)
+                    .scaleEffect(fingerX == nil ? 1 : 1.07)
+                    .shadow(color: .black.opacity(fingerX == nil ? 0 : 0.10), radius: 8, y: 3)
+                    .position(x: pillX, y: geometry.size.height / 2)
+
+                HStack(spacing: 0) {
+                    ForEach(tabs, id: \.self) { item in
+                        let isOn = item == lit
+                        VStack(spacing: 3) {
+                            Image(systemName: MemberAppShell.symbol(item, active: isOn))
+                                .font(.system(size: 19, weight: .semibold))
+                                .frame(height: 23)
+                            Text(MemberAppShell.title(item))
+                                .font(.system(size: 11, weight: .bold))
+                        }
+                        .foregroundStyle(isOn ? palette.deep : palette.muted)
+                        .frame(width: slot, height: 52)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(MemberAppShell.title(item))
+                        .accessibilityAddTraits(item == selected ? [.isButton, .isSelected] : .isButton)
+                        .accessibilityAction { onSelect(item) }
+                    }
+                }
+                .animation(.easeOut(duration: 0.14), value: lit)
+            }
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0, coordinateSpace: .local)
+                    .onChanged { value in
+                        let over = tab(at: value.location.x, slot: slot)
+                        if hovered != over {
+                            // A tick each time the highlight crosses onto another tab.
+                            if hovered != nil { MemberHaptics.select() }
+                            hovered = over
+                        }
+                        if fingerX == nil {
+                            withAnimation(.spring(response: 0.26, dampingFraction: 0.78)) { fingerX = value.location.x }
+                        } else {
+                            fingerX = value.location.x
+                        }
+                    }
+                    .onEnded { value in
+                        let target = tab(at: value.location.x, slot: slot)
+                        withAnimation(.spring(response: 0.38, dampingFraction: 0.8)) {
+                            fingerX = nil
+                            hovered = nil
+                            onSelect(target)
+                        }
+                    }
+            )
+        }
+        .frame(height: 52)
+    }
+
+    private func tab(at x: CGFloat, slot: CGFloat) -> Tab {
+        guard slot > 0, !tabs.isEmpty else { return selected }
+        return tabs[min(max(Int(x / slot), 0), tabs.count - 1)]
+    }
+}
 
 private struct MemberScreenTitle: View {
     let text: String
