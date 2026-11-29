@@ -56,10 +56,18 @@ struct MemberAppShell: View {
             palette.canvas.ignoresSafeArea()
             screen(palette)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // A frosted strip behind the clock, so scrolled content never runs into it.
+                .overlay(alignment: .top) {
+                    Color.clear
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 0)
+                        .background(.ultraThinMaterial, ignoresSafeAreaEdges: .top)
+                }
             tabBar(palette)
         }
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .tint(palette.deep)
+        .environment(\.nativeTypography, plainTypography)
         .sheet(item: $sheetCard, onDismiss: { Task { await reload(force: false) } }) { card in
             MemberClassSheet(
                 card: card,
@@ -94,6 +102,7 @@ struct MemberAppShell: View {
                 store: inbox
             )
             .environment(\.memberShortLinks, true)
+            .environment(\.nativeTypography, plainTypography)
             .presentationDragIndicator(.visible)
         }
         .task {
