@@ -26,6 +26,14 @@ public final class StudioAppConfigStore: ObservableObject {
         self.baseURL = baseURL
         self.client = client
         self.fallbackTheme = fallbackTheme
+        // A member whose studio has the new look opens straight into it (the shell only shows it to members).
+        if
+            let cached = UserDefaults.standard.data(forKey: "CurrentNative.memberApp.\(baseURL.host ?? "")"),
+            let envelope = try? JSONDecoder().decode(NativeMemberAppEnvelope.self, from: cached),
+            envelope.memberApp?.newLook == true
+        {
+            applyMemberApp(envelope)
+        }
     }
 
     public var theme: StudioTheme {
@@ -99,18 +107,60 @@ public final class StudioAppConfigStore: ObservableObject {
         }
         isLoading = false
         // Members only: owners and instructors never get the member look, so they skip the extra read.
-        if authenticatedBootstrap == nil || authenticatedBootstrap?.role == .client {
-            if let settings = try? await client.fetchMemberAppSettings(baseURL: baseURL, bearerToken: token) {
-                memberApp = settings
-            }
-        } else {
+        guard authenticatedBootstrap == nil || authenticatedBootstrap?.role == .client else {
             memberApp = .off
+            UserDefaults.standard.removeObject(forKey: memberAppCacheKey)
+            return
         }
+        guard let envelope = try? await client.fetchMemberAppSettings(baseURL: baseURL, bearerToken: token) else { return }
+        applyMemberApp(envelope)
+        // Remembered only while the new look is on, so the app opens straight into it next time.
+        if memberApp.newLook, let rawData = envelope.rawData {
+            UserDefaults.standard.set(rawData, forKey: memberAppCacheKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: memberAppCacheKey)
+        }
+    }
+
+    private var memberAppCacheKey: String {
+        "CurrentNative.memberApp.\(baseURL.host ?? "")"
+    }
+
+    private func applyMemberApp(_ envelope: NativeMemberAppEnvelope) {
+        var settings = envelope.memberApp ?? .off
+#if DEBUG
+        // Test builds only: show the new member look against a server that doesn't send the switch yet.
+        if ProcessInfo.processInfo.environment["CURRENT_MEMBER_NEW_LOOK"] == "1" {
+            let photos = (ProcessInfo.processInfo.environment["CURRENT_MEMBER_PHOTOS"] ?? "")
+                .split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }
+            settings = NativeMemberAppSettings(newLook: true, photos: photos)
+        }
+#endif
+        if settings.newLook {
+            settings.features = envelope.features
+            if let branding = envelope.branding {
+                settings.theme = StudioTheme(
+                    primaryColorHex: branding.primaryColor,
+                    primaryStrongHex: branding.primaryStrong,
+                    accentSoftHex: branding.accentSoft,
+                    canvasColorHex: branding.canvasColor,
+                    surfaceColorHex: branding.surfaceColor,
+                    subtleColorHex: branding.subtleColor,
+                    textPrimaryHex: branding.textPrimary,
+                    textMutedHex: branding.textMuted,
+                    logoURL: URL(string: branding.logoUrl ?? ""),
+                    logoInverseURL: URL(string: branding.logoInverseUrl ?? ""),
+                    logoScale: branding.logoScale
+                )
+            }
+        }
+        memberApp = settings
     }
 
     public func resetSession() {
         authenticatedBootstrap = nil
         memberApp = .off
+        UserDefaults.standard.removeObject(forKey: memberAppCacheKey)
     }
 
     public func clearPublicConfig() {

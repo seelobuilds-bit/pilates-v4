@@ -40,6 +40,8 @@ struct MemberAppShell: View {
     @Environment(\.nativePushRegistrar) private var pushRegistrar
 
     private var palette: MemberPalette { MemberPalette(theme: theme) }
+    /// The screens kept from the current look (Profile, Vault, Messages) use the phone's own font here too.
+    private var plainTypography: StudioTypography { StudioTypography(displayFontKey: "dm-sans", bodyFontKey: "dm-sans") }
     private var photos: [URL] { settings.photoURLs }
     private var tabs: [Tab] {
         var list: [Tab] = [.home, .book, .shop]
@@ -61,7 +63,7 @@ struct MemberAppShell: View {
         .sheet(item: $sheetCard, onDismiss: { Task { await reload(force: false) } }) { card in
             MemberClassSheet(
                 card: card,
-                photo: MemberFormat.photo(for: card.title, in: photos),
+                photo: MemberFormat.photo(for: card, in: photos),
                 palette: palette,
                 theme: theme,
                 store: bookings,
@@ -86,19 +88,17 @@ struct MemberAppShell: View {
                 context: context,
                 role: .client,
                 theme: theme,
-                typography: typography,
+                typography: plainTypography,
                 title: "Messages",
                 summary: "Chat with your studio.",
                 store: inbox
             )
+            .environment(\.memberShortLinks, true)
             .presentationDragIndicator(.visible)
         }
         .task {
-            if bookings.snapshot == nil {
-                if !bookings.isLoading { await bookings.load(availableDate: selectedDate) }
-            } else {
-                await bookings.load(availableDate: selectedDate, forceRefresh: true)
-            }
+            // Always ask: the screens this shell replaced may have had their own load cut short.
+            await bookings.load(availableDate: selectedDate, forceRefresh: bookings.snapshot != nil)
             await pickStartDayIfNeeded()
         }
         .task {
@@ -187,7 +187,7 @@ struct MemberAppShell: View {
                 }
             )
         case .vault:
-            ClientVaultFoldersLiveScreen(context: context, theme: theme, typography: typography, store: vault)
+            ClientVaultFoldersLiveScreen(context: context, theme: theme, typography: plainTypography, store: vault)
                 .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 84) }
         case .profile:
             LiveProfileScreen(
@@ -197,7 +197,7 @@ struct MemberAppShell: View {
                 appLinks: appLinks,
                 context: context,
                 theme: theme,
-                typography: typography,
+                typography: plainTypography,
                 viewSwitch: viewSwitch,
                 onSignOut: onSignOut
             )
@@ -341,6 +341,7 @@ private struct MemberClassRow: View {
     let photo: URL?
     let palette: MemberPalette
     let showsDay: Bool
+    var showsLocation = false
     let action: () -> Void
 
     private var isBooked: Bool { card.actionKind == .cancel }
@@ -400,8 +401,9 @@ private struct MemberClassRow: View {
     private var detailLine: String {
         let teacher = MemberFormat.firstName(card.teacherName)
         if isBooked { return "\(teacher) · \(card.locationName)" }
-        if let label = card.availabilityLabel, !label.isEmpty { return "\(teacher) · \(label)" }
-        return teacher
+        let who = showsLocation ? "\(teacher) · \(card.locationName)" : teacher
+        if let label = card.availabilityLabel, !label.isEmpty { return "\(who) · \(label)" }
+        return who
     }
 }
 
@@ -461,6 +463,11 @@ private struct MemberHomeScreen: View {
 
                 if let errorMessage, snapshot == nil {
                     MemberNotice(message: errorMessage, palette: palette).padding(.top, 18)
+                    Button("Try again") { Task { await onRefresh() } }
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(palette.deep)
+                        .frame(minHeight: 44)
+                        .padding(.horizontal, 24)
                 }
 
                 if let next = upcoming.first {
@@ -512,7 +519,7 @@ private struct MemberHomeScreen: View {
                         ForEach(upcoming.dropFirst()) { card in
                             MemberClassRow(
                                 card: card,
-                                photo: MemberFormat.photo(for: card.title, in: photos),
+                                photo: MemberFormat.photo(for: card, in: photos),
                                 palette: palette,
                                 showsDay: true
                             ) { onOpenCard(card) }
@@ -539,7 +546,7 @@ private struct MemberHomeScreen: View {
                     Color.clear
                 }
             }
-            .frame(maxWidth: 150, maxHeight: 38, alignment: .leading)
+            .frame(maxWidth: 170, maxHeight: 54, alignment: .leading)
             .accessibilityLabel(studioName)
         } else {
             Text(studioName)
@@ -550,7 +557,7 @@ private struct MemberHomeScreen: View {
     }
 
     private func hero(_ card: NativeBookingCard) -> some View {
-        let photo = MemberFormat.photo(for: card.title, in: photos)
+        let photo = MemberFormat.photo(for: card, in: photos)
         let hasPhoto = photo != nil
         let foreground: Color = hasPhoto ? .white : palette.onBrand
         return Button {
@@ -626,7 +633,7 @@ private struct MemberHomeScreen: View {
     }
 
     private func pickCard(_ card: NativeBookingCard) -> some View {
-        let photo = MemberFormat.photo(for: card.title, in: photos)
+        let photo = MemberFormat.photo(for: card, in: photos)
         return Button {
             onOpenCard(card)
         } label: {
@@ -653,7 +660,9 @@ private struct MemberHomeScreen: View {
                 .padding(.top, 12)
                 .padding(.bottom, 14)
                 .frame(width: 168, alignment: .leading)
+                Spacer(minLength: 0)
             }
+            .frame(maxHeight: .infinity, alignment: .top)
             .background(palette.card)
             .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
             .shadow(color: .black.opacity(0.07), radius: 3, y: 1)
@@ -795,8 +804,14 @@ private struct MemberBookScreen: View {
         return list
     }
 
+    /// The chosen location; before any choice, wherever the member's next class is. "all" means every location.
     private var activeLocation: NativeCreditLocationChoice? {
-        locations.first(where: { $0.id == storedLocation })
+        if storedLocation == "all" { return nil }
+        if let chosen = locations.first(where: { $0.id == storedLocation }) { return chosen }
+        let usual = (snapshot?.upcoming ?? [])
+            .sorted { ($0.startsAt ?? .distantFuture) < ($1.startsAt ?? .distantFuture) }
+            .first?.locationId
+        return locations.first(where: { $0.id == usual })
     }
 
     private var visibleCards: [NativeBookingCard] {
@@ -843,9 +858,10 @@ private struct MemberBookScreen: View {
                     ForEach(visibleCards) { card in
                         MemberClassRow(
                             card: card,
-                            photo: MemberFormat.photo(for: card.title, in: photos),
+                            photo: MemberFormat.photo(for: card, in: photos),
                             palette: palette,
-                            showsDay: false
+                            showsDay: false,
+                            showsLocation: activeLocation == nil && locations.count > 1
                         ) { onOpenCard(card) }
                     }
                     if visibleCards.isEmpty {
@@ -873,7 +889,7 @@ private struct MemberBookScreen: View {
 
     private var locationMenu: some View {
         Menu {
-            Button("All locations") { storedLocation = "" }
+            Button("All locations") { storedLocation = "all" }
             ForEach(locations) { location in
                 Button(location.name) { storedLocation = location.id }
             }
@@ -1004,7 +1020,7 @@ private struct MemberShopScreen: View {
         self.onBuy = onBuy
         self.giftVoucherURL = giftVoucherURL
         self.onRefresh = onRefresh
-        _storedLocation = AppStorage(wrappedValue: "", "CurrentNative.member.shopLocation.\(studioKey)")
+        _storedLocation = AppStorage(wrappedValue: "", "CurrentNative.member.location.\(studioKey)")
     }
 
     /// Locations that sell something, and what each sells: the same rules as today's "Get class credits".
@@ -1012,7 +1028,11 @@ private struct MemberShopScreen: View {
         snapshot.map { ClientBookingsRootScreen.creditLocations(in: $0) } ?? []
     }
     private var activeLocation: NativeCreditLocationChoice? {
-        locations.first(where: { $0.id == storedLocation }) ?? locations.first
+        if let chosen = locations.first(where: { $0.id == storedLocation }) { return chosen }
+        let usual = (snapshot?.upcoming ?? [])
+            .sorted { ($0.startsAt ?? .distantFuture) < ($1.startsAt ?? .distantFuture) }
+            .first?.locationId
+        return locations.first(where: { $0.id == usual }) ?? locations.first
     }
     private var offers: [NativeBookingOffer] {
         guard let snapshot, let activeLocation else { return [] }

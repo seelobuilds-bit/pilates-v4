@@ -4262,13 +4262,23 @@ private struct NativeThreadMessageBubble: View {
     let message: NativeThreadMessage
     let theme: StudioTheme
     let typography: StudioTypography
+    @Environment(\.memberShortLinks) private var shortLinks
+
+    /// In the new member look, web addresses show as short tappable labels. Everywhere else: as written.
+    private var bodyText: Text {
+        guard shortLinks else { return Text(message.body) }
+        return Text(MemberLinkify.attributed(
+            message.body,
+            linkColor: message.isOutgoing ? .white : Color(studioHex: theme.textPrimaryHex)
+        ))
+    }
 
     var body: some View {
         VStack(alignment: message.isOutgoing ? .trailing : .leading, spacing: 6) {
             Text(message.senderLabel)
                 .font(NativeTypographyResolver.font(for: .detail, typography: typography))
                 .foregroundStyle(Color(studioHex: theme.textMutedHex))
-            Text(message.body)
+            bodyText
                 .font(NativeTypographyResolver.font(for: .body, typography: typography))
                 .foregroundStyle(message.isOutgoing ? .white : Color(studioHex: theme.textPrimaryHex))
                 .padding(.horizontal, 16)

@@ -241,6 +241,7 @@
     "test:smoke:mobile": "node scripts/tests/mobile-api-smoke.mjs",
     "test:smoke:mobile:auth-routing": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/mobile-auth-routing-smoke.ts",
     "test:smoke:mobile:routing": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/mobile-push-routing-smoke.ts",
+    "test:mobile:short-links": "npx ts-node --compiler-options '{\"module\":\"CommonJS\",\"moduleResolution\":\"node\"}' scripts/tests/mobile-short-links-logic.ts",
     "test:smoke:studio-content": "node scripts/tests/studio-content-surface-smoke.mjs",
     "test:app-base-url": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/app-base-url-logic.ts",
     "test:waitlist:notifications": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/waitlist-notification-settings-logic.ts",

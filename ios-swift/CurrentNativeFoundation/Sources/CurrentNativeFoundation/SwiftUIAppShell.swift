@@ -144,9 +144,9 @@ public struct SwiftUIAppShell: View {
                 }
                 MemberAppShell(
                     context: context,
-                    theme: theme,
+                    theme: memberApp.theme ?? theme,
                     typography: typography,
-                    features: features,
+                    features: memberApp.features ?? features,
                     settings: memberApp,
                     sessionUser: sessionUser,
                     appMetadata: appMetadata,
@@ -159,7 +159,7 @@ public struct SwiftUIAppShell: View {
                     onSignOut: onSignOut
                 )
             }
-            .background(Color(studioHex: theme.canvasColorHex).ignoresSafeArea())
+            .background(Color(studioHex: (memberApp.theme ?? theme).canvasColorHex).ignoresSafeArea())
             .onAppear { clientStores.prefetch() }
         } else {
             classicBody

@@ -84,16 +84,18 @@ struct MemberPalette: Equatable, Sendable {
         }
 
         let brandIsLight = brand.luminance > 0.4
+        let soft = canvas.mixed(with: brand, amount: brandIsLight ? 0.30 : 0.09)
+        // Accent writing sits on the canvas and on the soft tint: it has to read on both.
         var deep = brand
         var steps = 0
-        while MemberRGB.contrast(deep, canvas) < 4.5, steps < 16 {
-            deep = deep.mixed(with: .black, amount: 0.12)
+        while min(MemberRGB.contrast(deep, canvas), MemberRGB.contrast(deep, soft)) < 4.6, steps < 20 {
+            deep = deep.mixed(with: .black, amount: 0.1)
             steps += 1
         }
 
         brandRGB = brand
         onBrandRGB = brandIsLight ? brand.mixed(with: .black, amount: 0.86) : .white
-        softRGB = canvas.mixed(with: brand, amount: brandIsLight ? 0.30 : 0.09)
+        softRGB = soft
         deepRGB = deep
         canvasRGB = canvas
         cardRGB = card
@@ -176,7 +178,11 @@ enum MemberFormat {
     }
 
     static func price(_ amount: Double, currency: String) -> String {
-        amount.formatted(.currency(code: currency.uppercased()).presentation(.narrow))
+        amount.formatted(
+            .currency(code: currency.uppercased())
+                .presentation(.narrow)
+                .precision(.fractionLength(amount == amount.rounded() ? 0 : 2))
+        )
     }
 
     static func firstName(_ fullName: String) -> String {
@@ -195,6 +201,10 @@ enum MemberFormat {
     }
 
     /// The same studio photo for the same class every time. Nil when the studio has no photos.
+    static func photo(for card: NativeBookingCard, in photos: [URL]) -> URL? {
+        photo(for: card.sessionId ?? card.id, in: photos)
+    }
+
     static func photo(for key: String, in photos: [URL]) -> URL? {
         guard !photos.isEmpty else { return nil }
         var hash: UInt64 = 5381
@@ -209,17 +219,18 @@ struct MemberPhoto: View {
     let palette: MemberPalette
 
     var body: some View {
-        ZStack {
-            palette.soft
-            if let url {
-                AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.25))) { phase in
-                    if let image = phase.image {
-                        image.resizable().scaledToFill()
+        // The picture sits in an overlay so its own size can never push the layout wider than the screen.
+        palette.soft
+            .overlay {
+                if let url {
+                    AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.25))) { phase in
+                        if let image = phase.image {
+                            image.resizable().scaledToFill()
+                        }
                     }
                 }
             }
-        }
-        .clipped()
+            .clipped()
         .accessibilityHidden(true)
     }
 }

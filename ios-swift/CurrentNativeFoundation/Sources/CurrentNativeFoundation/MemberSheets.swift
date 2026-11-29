@@ -408,7 +408,7 @@ struct MemberClassSheet: View {
                 )
             } else if !card.bookingOptions.isEmpty {
                 sectionLabel(
-                    (card.availableCredits ?? 0) == 0 ? "NOTHING TO BOOK WITH YET, SO" : "PAYING WITH",
+                    "PAY WITH",
                     trailing: card.bookingOptions.count > 1 ? (showAllOptions ? "Done" : "Change") : nil
                 )
                 VStack(spacing: 8) {
