@@ -294,7 +294,7 @@ for (const editorSurface of [
 {
   assert.equal(
     REFERRAL_LINK_OFF_WARNING,
-    "This message has a personal refer a friend link, but refer a friend is switched off. It won't send until you switch it on in Marketing > Offers > Refer a friend.",
+    "This message has a personal refer a friend link, but refer a friend is switched off. It won't send until you switch it on in Offers & codes > Refer a friend.",
   )
   assert.equal(shouldWarnReferralLinkOff(false, "Hi", "Pass it on: {referralLink}", null), true, "off + link in the body")
   assert.equal(shouldWarnReferralLinkOff(false, "Your link {referralLink}", "", ""), true, "off + link in the subject")

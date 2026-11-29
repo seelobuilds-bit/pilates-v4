@@ -289,7 +289,7 @@ export function ProductsBoard() {
               </div>
               {isWelcome ? (
                 <Button asChild variant="outline" size="sm">
-                  <Link href="/studio/marketing?tab=offers&section=welcome">Set up in Offers</Link>
+                  <Link href="/studio/offers?section=welcome">Set up in Offers</Link>
                 </Button>
               ) : (
                 <div className="flex flex-wrap items-center gap-4">
@@ -414,7 +414,7 @@ export function ProductsBoard() {
         Your whole booking page is at{" "}
         {bookingUrl ? <a href={bookingUrl} target="_blank" rel="noreferrer" className="font-medium text-gray-900 underline">{bookingUrl.replace(/^https?:\/\//, "")}</a> : "your booking link"}.
         Discounts, special offers and gift vouchers are in{" "}
-        <Link href="/studio/marketing?tab=offers" className="font-medium text-gray-900 underline">Offers</Link>; how booking works is in{" "}
+        <Link href="/studio/offers" className="font-medium text-gray-900 underline">Offers</Link>; how booking works is in{" "}
         <Link href="/studio/booking-flow" className="font-medium text-gray-900 underline">Booking page</Link>.
       </p>
     </div>

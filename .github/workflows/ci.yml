@@ -194,6 +194,9 @@ jobs:
       - name: Products page, product links and Booking page settings
         run: pnpm test:products:overview
 
+      - name: Booking page settings (tabs, previews, website code)
+        run: pnpm test:booking-page:settings
+
       - name: Free-class voucher codes regression
         run: pnpm test:offers:free-class-vouchers
 

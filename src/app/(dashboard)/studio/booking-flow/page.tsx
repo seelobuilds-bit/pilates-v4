@@ -5,19 +5,24 @@ import { buildEventsEmbedCode, buildEventsEmbedUrl } from "@/lib/events-embed-co
 import { useSession } from "next-auth/react"
 import Link from "next/link"
 import { SettingsShortcuts } from "@/components/settings/settings-shortcut"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { StudioBookingFlowEditor } from "@/components/studio/studio-booking-flow-editor"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { PageHeader, PageShell } from "@/components/ui/page-header"
+import { MoreOptions } from "@/components/studio/offers/more-options"
+import { SettingsPanel, StudioBookingFlowEditor, VideoBoxSettings } from "@/components/studio/studio-booking-flow-editor"
+import {
+  BOOKING_SETTINGS_VIEWS,
+  BOOKING_SETTINGS_VIEW_LABELS,
+  resolveBookingSettingsView,
+  type BookingSettingsView,
+} from "@/lib/booking-settings-preview"
 import {
   DEFAULT_STUDIO_BOOKING_FLOW_CONFIG,
   type StudioBookingFlowConfig,
   parseStudioBookingFlowConfig,
 } from "@/lib/booking-flow-config"
 import { isEmbedFontKey, type EmbedFontKey } from "@/lib/embed-fonts"
-import { ArrowLeft, Copy, ExternalLink, Loader2, Sparkles } from "lucide-react"
+import { Check, Code2, Copy, ExternalLink, Loader2 } from "lucide-react"
 
 type BookingFlowStudioState = {
   name: string
@@ -52,10 +57,18 @@ export default function StudioBookingFlowPage() {
   const [saving, setSaving] = useState(false)
   const [baseUrl, setBaseUrl] = useState("")
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null)
+  // One short tab at a time: how people book, what they see, your website.
+  const [view, setView] = useState<BookingSettingsView>("booking")
+  // The settings as last loaded or saved, to know when there is something to save.
+  const [savedFlow, setSavedFlow] = useState<string | null>(null)
+  // The website box whose code is open in the pop-up.
+  const [codeFor, setCodeFor] = useState<string | null>(null)
+  const [copied, setCopied] = useState<string | null>(null)
 
   useEffect(() => {
     if (typeof window !== "undefined") {
       setBaseUrl(window.location.origin)
+      setView(resolveBookingSettingsView(new URLSearchParams(window.location.search).get("view")))
     }
     void fetchData()
   }, [])
@@ -69,6 +82,7 @@ export default function StudioBookingFlowPage() {
         return
       }
       const data = await res.json()
+      setSavedFlow(JSON.stringify(parseStudioBookingFlowConfig(data.appConfig?.bookingFlowConfig ?? DEFAULT_STUDIO_BOOKING_FLOW_CONFIG)))
       setStudio({
         name: data.name,
         subdomain: data.subdomain,
@@ -155,6 +169,7 @@ export default function StudioBookingFlowPage() {
       }
 
       const data = await res.json()
+      setSavedFlow(JSON.stringify(parseStudioBookingFlowConfig(data.appConfig?.bookingFlowConfig ?? studio.bookingFlow)))
       setStudio((current) =>
         current
           ? {
@@ -246,10 +261,25 @@ ${buildEmbedResizeScript(iframeId, 1100)}`
     ? buildEventsEmbedCode({ baseUrl, subdomain: studio.subdomain, fontKey: studio.bodyFontKey })
     : ""
 
-  const copy = async (value: string) => {
+  // "Copied" shows on the button that was pressed, for a couple of seconds.
+  const copy = async (value: string, key: string) => {
     if (!value) return
-    await navigator.clipboard.writeText(value)
-    setMessage({ type: "success", text: "Copied to clipboard." })
+    try {
+      await navigator.clipboard.writeText(value)
+      setCopied(key)
+      window.setTimeout(() => setCopied((current) => (current === key ? null : current)), 2000)
+    } catch {
+      setMessage({ type: "error", text: "Couldn't copy. Select the text and copy it yourself." })
+    }
+  }
+
+  function chooseView(next: BookingSettingsView) {
+    setView(next)
+    // Keep the tab in the address so a refresh or a shared link opens the same place.
+    const url = new URL(window.location.href)
+    if (next === "booking") url.searchParams.delete("view")
+    else url.searchParams.set("view", next)
+    window.history.replaceState(window.history.state, "", url.toString())
   }
 
   if (loading) {
@@ -264,117 +294,173 @@ ${buildEmbedResizeScript(iframeId, 1100)}`
     return <div className="p-6 text-sm text-gray-500">Your booking page settings could not be loaded.</div>
   }
 
+  const unsaved = savedFlow !== null && JSON.stringify(studio.bookingFlow) !== savedFlow
+  const disabled = saving || isDemoSession
+  const setBookingFlow = (bookingFlow: StudioBookingFlowConfig) => setStudio((current) => (current ? { ...current, bookingFlow } : current))
+
+  // The boxes a studio can put on its own website. The code stays out of sight until asked for.
+  const websiteBoxes = [
+    { key: "booking", title: "Booking box", about: "Your whole booking page, inside your own website.", url: bookingEmbedUrl, code: bookingEmbedCode },
+    { key: "events", title: "Events box", about: "All your events, for your website's events page.", url: eventsEmbedUrl, code: eventsEmbedCode },
+    { key: "account", title: "Customer sign-in box", about: "Customers sign in and see their bookings.", url: accountEmbedUrl, code: accountEmbedCode },
+    { key: "vault", title: "Video library box", about: "Your video plans, bundles and courses.", url: vaultEmbedUrl, code: vaultEmbedCode },
+  ] as const
+  const openBox = websiteBoxes.find((box) => box.key === codeFor) || null
+
   return (
-    <div className="mx-auto max-w-6xl space-y-6 px-4 pb-10 pt-4 sm:px-6 lg:px-8">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-        <div>
-          <Link href="/studio/settings" className="inline-flex items-center gap-2 text-sm text-gray-500 hover:text-gray-700">
-            <ArrowLeft className="h-4 w-4" /> Back to settings
-          </Link>
-          <div className="mt-3 flex items-center gap-3">
-            <h1 className="text-3xl font-bold tracking-tight text-gray-900">Booking page</h1>
-            <Badge
-              className="border-0"
-              style={{
-                backgroundColor: `${studio.primaryColor}15`,
-                color: studio.primaryColor,
-              }}
-            >
-              <Sparkles className="mr-1 h-3.5 w-3.5" /> {studio.name}
-            </Badge>
-          </div>
-          <p className="mt-2 max-w-3xl text-sm text-gray-600">
-            How booking works for your customers: what they see first, how far ahead they can book, and the links and codes for your website.
-          </p>
+    <PageShell>
+      <div className="max-w-6xl">
+        <PageHeader
+          title="Booking page"
+          description="How booking works for your customers."
+          actions={
+            <>
+              {message ? (
+                <span className={`text-sm ${message.type === "success" ? "text-emerald-600" : "text-red-600"}`} data-testid="booking-settings-message">{message.text}</span>
+              ) : null}
+              <Button variant="outline" asChild>
+                <Link href={bookingUrl} target="_blank">
+                  Open booking page <ExternalLink className="ml-2 h-4 w-4" />
+                </Link>
+              </Button>
+              <Button onClick={saveBookingFlow} disabled={disabled || !unsaved} data-testid="booking-settings-save">
+                {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                {unsaved || saving ? "Save changes" : "Saved"}
+              </Button>
+            </>
+          }
+        >
           <SettingsShortcuts links={[{ href: "/studio/classes/booking-rules", label: "Booking rules: cancelling and waiting lists" }]} className="mt-3" />
-        </div>
-        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
-          {message ? (
-            <span className={`text-sm ${message.type === "success" ? "text-emerald-600" : "text-red-600"}`}>{message.text}</span>
-          ) : null}
-          <Button variant="outline" asChild>
-            <Link href={bookingUrl} target="_blank">
-              Open booking page <ExternalLink className="ml-2 h-4 w-4" />
-            </Link>
-          </Button>
-          <Button
-            onClick={saveBookingFlow}
-            disabled={saving || isDemoSession}
-            className="border-transparent text-white"
-            style={{ backgroundColor: studio.primaryColor }}
-          >
-            {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-            Save changes
-          </Button>
-        </div>
-      </div>
+        </PageHeader>
 
-      {/* What a studio sells moved off this page on 29 Nov 2026; these two cards say where. */}
-      <div className="grid gap-3 md:grid-cols-2" data-testid="booking-settings-moved">
-        <div className="flex items-center justify-between gap-4 rounded-xl border border-gray-200 bg-white p-4 text-sm">
-          <p className="text-gray-600">
-            <span className="block font-semibold text-gray-900">Memberships, class packs and prices</span>
-            Everything you sell, with prices for each location, is on Products.
+        <div role="tablist" aria-label="Booking page settings" className="mb-6 inline-flex max-w-full gap-1 overflow-x-auto rounded-lg bg-gray-100 p-1">
+          {BOOKING_SETTINGS_VIEWS.map((key) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={view === key}
+              data-testid={`booking-settings-tab-${key}`}
+              onClick={() => chooseView(key)}
+              className={`shrink-0 whitespace-nowrap rounded-md px-4 py-2 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                view === key ? "bg-white text-gray-900 shadow-sm" : "text-gray-600 hover:text-gray-900"
+              }`}
+            >
+              {BOOKING_SETTINGS_VIEW_LABELS[key]}
+            </button>
+          ))}
+        </div>
+
+        {view === "booking" || view === "customers" ? (
+          <StudioBookingFlowEditor
+            view={view}
+            value={studio.bookingFlow}
+            classTypes={classTypes}
+            teachers={teachers}
+            disabled={disabled}
+            onChange={setBookingFlow}
+          />
+        ) : null}
+
+        {view === "booking" ? (
+          // What a studio sells moved off this page on 29 Nov 2026; this line says where.
+          <p className="mt-6 text-sm text-gray-500" data-testid="booking-settings-moved">
+            Prices, memberships and class packs are on{" "}
+            <Link href="/studio/products" className="font-medium text-gray-900 underline">Products</Link>. The welcome offer is in{" "}
+            <Link href="/studio/offers?section=welcome" className="font-medium text-gray-900 underline">Offers</Link>.
           </p>
-          <Link href="/studio/products" className="shrink-0 font-medium text-gray-900 underline">Open Products</Link>
-        </div>
-        <div className="flex items-center justify-between gap-4 rounded-xl border border-gray-200 bg-white p-4 text-sm">
-          <p className="text-gray-600">
-            <span className="block font-semibold text-gray-900">Welcome offer</span>
-            Switch it on or off and set it up with your other offers.
-          </p>
-          <Link href="/studio/marketing?tab=offers&section=welcome" className="shrink-0 font-medium text-gray-900 underline">Open Offers</Link>
-        </div>
-      </div>
+        ) : null}
 
-      <StudioBookingFlowEditor
-        value={studio.bookingFlow}
-        classTypes={classTypes}
-        teachers={teachers}
-        disabled={saving || isDemoSession}
-        onChange={(bookingFlow) => setStudio((current) => (current ? { ...current, bookingFlow } : current))}
-      />
-
-      <Card className="border-0 shadow-sm">
-        <CardHeader>
-          <CardTitle>Website links and codes</CardTitle>
-          <CardDescription>Your booking page link, and the codes your web person pastes into your own website.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-6">
-          {([
-            ["Your booking page", bookingUrl, null],
-            ["Booking box for your website", bookingEmbedUrl, bookingEmbedCode],
-            ["Events box (all events, for your website's events page)", eventsEmbedUrl, eventsEmbedCode],
-            ["Customer sign-in box", accountEmbedUrl, accountEmbedCode],
-            ["Video library box", vaultEmbedUrl, vaultEmbedCode],
-          ] as const).map(([label, url, code]) => (
-            <div key={label} className="space-y-2 rounded-xl border border-gray-200 bg-gray-50 p-4">
-              <Label>{label}</Label>
-              <div className="flex flex-col gap-2 lg:flex-row">
-                <Input readOnly value={url} className="bg-white" />
+        {view === "website" ? (
+          <div className="space-y-6">
+            <SettingsPanel title="Your booking link" hint="Share it anywhere: Instagram, email, a text." testId="booking-settings-link">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                <p className="min-w-0 flex-1 truncate rounded-lg bg-gray-50 px-3 py-2.5 text-sm font-medium text-gray-900" data-testid="booking-link">
+                  {bookingUrl.replace(/^https?:\/\//, "")}
+                </p>
                 <div className="flex gap-2">
-                  <Button type="button" variant="outline" onClick={() => copy(url)}>
-                    <Copy className="mr-2 h-4 w-4" />Copy
+                  <Button type="button" onClick={() => copy(bookingUrl, "link")} data-testid="booking-link-copy">
+                    {copied === "link" ? <Check className="mr-2 h-4 w-4" /> : <Copy className="mr-2 h-4 w-4" />}
+                    {copied === "link" ? "Copied" : "Copy link"}
                   </Button>
                   <Button type="button" variant="outline" asChild>
-                    <Link href={url} target="_blank">
+                    <Link href={bookingUrl} target="_blank">
                       Open <ExternalLink className="ml-2 h-4 w-4" />
                     </Link>
                   </Button>
                 </div>
               </div>
-              {code ? (
-                <>
-                  <textarea readOnly className="h-28 w-full resize-none rounded-lg border bg-white p-3 font-mono text-xs" value={code} />
-                  <Button type="button" variant="outline" onClick={() => copy(code)}>
-                    <Copy className="mr-2 h-4 w-4" />Copy website code
-                  </Button>
-                </>
-              ) : null}
-            </div>
-          ))}
-        </CardContent>
-      </Card>
-    </div>
+            </SettingsPanel>
+
+            <SettingsPanel
+              title="Get the code for your website"
+              hint="Want booking inside your own website? Pick a box and send its code to whoever looks after your site."
+              testId="booking-settings-website-boxes"
+            >
+              <div className="divide-y divide-gray-100">
+                {websiteBoxes.map((box) => (
+                  <div key={box.key} className="py-4 first:pt-0 last:pb-0" data-testid={`website-box-${box.key}`}>
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-gray-900">{box.title}</p>
+                        <p className="mt-0.5 text-sm text-gray-500">{box.about}</p>
+                      </div>
+                      <div className="flex shrink-0 gap-2">
+                        <Button type="button" variant="outline" size="sm" asChild>
+                          <Link href={box.url} target="_blank">
+                            See it <ExternalLink className="ml-2 h-4 w-4" />
+                          </Link>
+                        </Button>
+                        <Button type="button" variant="outline" size="sm" onClick={() => setCodeFor(box.key)} data-testid={`website-box-code-${box.key}`}>
+                          <Code2 className="mr-2 h-4 w-4" />
+                          Get the code
+                        </Button>
+                      </div>
+                    </div>
+                    {box.key === "vault" ? (
+                      <div className="mt-4">
+                        <MoreOptions label="What the video box shows" hint={studio.bookingFlow.vault.enabled ? "Switched on" : "Switched off"} testId="booking-settings-video-box-fold">
+                          <VideoBoxSettings value={studio.bookingFlow} disabled={disabled} onChange={setBookingFlow} />
+                        </MoreOptions>
+                      </div>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            </SettingsPanel>
+          </div>
+        ) : null}
+      </div>
+
+      {/* The code for one website box, only when asked for. */}
+      <Dialog open={openBox !== null} onOpenChange={(open) => (open ? undefined : setCodeFor(null))}>
+        <DialogContent className="max-w-xl" data-testid="website-code-dialog">
+          <DialogHeader>
+            <DialogTitle>Code for your website: {openBox?.title}</DialogTitle>
+            <DialogDescription>
+              Copy it and send it to whoever looks after your website. They paste it where the box should appear.
+            </DialogDescription>
+          </DialogHeader>
+          <Button type="button" onClick={() => copy(openBox?.code || "", "code")} className="w-full sm:w-auto sm:justify-self-start" data-testid="website-code-copy">
+            {copied === "code" ? <Check className="mr-2 h-4 w-4" /> : <Copy className="mr-2 h-4 w-4" />}
+            {copied === "code" ? "Copied" : "Copy the code"}
+          </Button>
+          <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-gray-50 p-3 font-mono text-[11px] leading-relaxed text-gray-500" data-testid="website-code">
+            {openBox?.code}
+          </pre>
+        </DialogContent>
+      </Dialog>
+
+      {/* Nothing is saved until Save is pressed; this bar keeps that in view while scrolling. */}
+      {unsaved ? (
+        <div className="sticky bottom-4 z-30 mt-6 flex max-w-6xl flex-col gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3 shadow-lg sm:flex-row sm:items-center sm:justify-between" data-testid="booking-settings-unsaved">
+          <p className="text-sm text-gray-600">You have changes that aren&apos;t saved yet.</p>
+          <Button onClick={saveBookingFlow} disabled={disabled}>
+            {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+            Save changes
+          </Button>
+        </div>
+      ) : null}
+    </PageShell>
   )
 }

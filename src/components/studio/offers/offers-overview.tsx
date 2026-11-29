@@ -1,9 +1,9 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import Link from "next/link"
 import { ArrowRight, type LucideIcon } from "lucide-react"
-import { Card, CardContent } from "@/components/ui/card"
+import { IconTile } from "@/components/ui/icon-tile"
 import { parseStudioBookingFlowConfig } from "@/lib/booking-flow-config"
 import {
   discountCodesStatus,
@@ -19,7 +19,7 @@ import {
 import { summarizeWelcomeOffers, welcomeOfferOnSaleAnywhere } from "@/lib/welcome-offer-config"
 import { formatCurrency } from "@/lib/utils"
 
-// Marketing > Offers > Overview: one card per thing a studio might be trying to do, each with a
+// Offers & codes > Overview (also shown on Marketing's Offers tab): one card per thing a studio might be trying to do, each with a
 // line saying what's live right now. Every line is read from the same place its own section reads.
 
 type Section = OfferSectionInfo & { icon: LucideIcon }
@@ -81,7 +81,16 @@ const LOADERS: Record<OfferSectionKey, () => Promise<OfferStatus>> = {
   },
 }
 
-export function OffersOverview({ sections, onOpen }: { sections: readonly Section[]; onOpen: (key: OfferSectionKey) => void }) {
+export function OffersOverview({
+  sections,
+  onOpen,
+  heading,
+}: {
+  sections: readonly Section[]
+  onOpen: (key: OfferSectionKey) => void
+  /** Replaces the default title (Marketing shows its own, with a button to the Offers page). */
+  heading?: ReactNode
+}) {
   const [status, setStatus] = useState<Partial<Record<OfferSectionKey, OfferStatus | "failed">>>({})
   const keys = sections.map((section) => section.key).join(",")
 
@@ -103,15 +112,12 @@ export function OffersOverview({ sections, onOpen }: { sections: readonly Sectio
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-lg font-semibold text-gray-900">Offers</h2>
-        <p className="mt-1 max-w-2xl text-sm text-gray-500">
-          Every way you sell for less, by what you&apos;re trying to do. Pick one to set it up or change it.
-        </p>
-      </div>
+      {heading ?? (
+        <p className="max-w-2xl text-sm text-gray-500">Every way you sell for less. Pick one to set it up or change it.</p>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" data-testid="offers-overview">
-        {sections.map(({ key, label, goal, blurb, icon: Icon }) => {
+        {sections.map(({ key, label, goal, icon: Icon }, index) => {
           const line = status[key]
           return (
             <button
@@ -119,42 +125,36 @@ export function OffersOverview({ sections, onOpen }: { sections: readonly Sectio
               type="button"
               onClick={() => onOpen(key)}
               data-testid={`offers-card-${key}`}
-              className="group rounded-xl text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+              style={{ animationDelay: `${index * 40}ms` }}
+              className="group flex h-full flex-col rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm transition duration-200 animate-in fade-in slide-in-from-bottom-1 fill-mode-both hover:-translate-y-0.5 hover:border-gray-300 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transform-none motion-reduce:animate-none"
             >
-              <Card className="h-full border-0 shadow-sm transition group-hover:shadow-md">
-                <CardContent className="flex h-full flex-col gap-3 p-5">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-gray-100">
-                      <Icon className="h-5 w-5 text-gray-700" />
-                    </div>
-                    <ArrowRight className="mt-1 h-4 w-4 text-gray-300 transition group-hover:text-gray-600" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="font-semibold text-gray-900">{goal}</p>
-                    <p className="text-xs font-medium uppercase tracking-wide text-gray-500">{label}</p>
-                    <p className="mt-2 text-sm text-gray-500">{blurb}</p>
-                  </div>
-                  <p className="mt-auto flex items-center gap-2 text-sm" data-testid={`offers-status-${key}`}>
-                    {line === undefined ? (
-                      <span className="text-gray-400">Checking…</span>
-                    ) : line === "failed" ? (
-                      <span className="text-gray-400">Open to see</span>
-                    ) : (
-                      <>
-                        <span className={`h-2 w-2 shrink-0 rounded-full ${line.on ? "bg-emerald-500" : "bg-gray-300"}`} aria-hidden="true" />
-                        <span className={line.on ? "font-medium text-gray-900" : "text-gray-500"}>{line.text}</span>
-                      </>
-                    )}
-                  </p>
-                </CardContent>
-              </Card>
+              <div className="flex items-center justify-between gap-3">
+                <IconTile>
+                  <Icon />
+                </IconTile>
+                <ArrowRight className="h-4 w-4 shrink-0 text-gray-300 transition group-hover:translate-x-0.5 group-hover:text-gray-700 motion-reduce:transform-none" aria-hidden="true" />
+              </div>
+              <p className="mt-4 text-base font-semibold text-gray-900">{label}</p>
+              <p className="mb-5 mt-0.5 text-sm text-gray-500">{goal}</p>
+              <p className="mt-auto flex items-center gap-2 border-t border-gray-100 pt-4 text-sm" data-testid={`offers-status-${key}`}>
+                {line === undefined ? (
+                  <span className="text-gray-400">Checking…</span>
+                ) : line === "failed" ? (
+                  <span className="text-gray-400">Open to see</span>
+                ) : (
+                  <>
+                    <span className={`h-2 w-2 shrink-0 rounded-full ${line.on ? "bg-emerald-500" : "bg-gray-300"}`} aria-hidden="true" />
+                    <span className={line.on ? "font-medium text-gray-900" : "text-gray-500"}>{line.text}</span>
+                  </>
+                )}
+              </p>
             </button>
           )
         })}
       </div>
 
       <p className="text-sm text-gray-500">
-        Looking for your memberships, class packs and prices? They&apos;re on{" "}
+        Memberships, class packs and prices are on{" "}
         <Link href="/studio/products" className="font-medium text-gray-900 underline">Products</Link>.
       </p>
     </div>

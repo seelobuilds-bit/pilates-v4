@@ -1617,7 +1617,7 @@ export default function SettingsPage() {
           </CardHeader>
           <CardContent>
             <Button asChild variant="outline">
-              <Link href="/studio/marketing?tab=offers&section=gifts">Open gift vouchers</Link>
+              <Link href="/studio/offers?section=gifts">Open gift vouchers</Link>
             </Button>
           </CardContent>
         </Card>
