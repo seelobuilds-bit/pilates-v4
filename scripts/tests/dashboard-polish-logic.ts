@@ -123,6 +123,7 @@ assert.equal(fitStudioLogo({ width: 0, height: 10 }, 44, 176), null)
 // Third look: back at the left, in line with the menu (centred "looks off"), still the larger size.
 assert.match(logo, /className="flex w-full justify-start"/, "at the left like the rest of the column")
 assert.match(sidebar, /const logoOnOwnLine = Boolean\(headerLogoUrl\) && useNewMenu && !isCompact/, "new look only")
+assert.match(sidebar, /logoOnOwnLine && "absolute right-2 top-1\/2 -translate-y-1\/2"/, "the fold-away arrow is level with the middle of the logo")
 
 console.log("PASS: pale studio colours deepened for the dashboards only, strong ones untouched; shared pieces, profile menu and logo box in place")
 
