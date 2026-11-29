@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation"
 import { getSession } from "@/lib/session"
+import { signInPathForCurrentPage } from "@/lib/sign-in-redirect"
 
 export default async function HQLayout({
   children,
@@ -13,7 +14,7 @@ export default async function HQLayout({
   }
 
   if (!session?.user || session.user.role !== "HQ_ADMIN") {
-    redirect("/login")
+    redirect(await signInPathForCurrentPage())
   }
 
   return <>{children}</>

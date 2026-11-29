@@ -10,10 +10,33 @@ import { cn } from "@/lib/utils"
  * - It is as tall as the studio's logo-size setting allows, unless that would make it wider than
  *   the space it has; then it is as wide as the space and shorter. The box is always exactly the
  *   size of the picture, so there are no empty bands above and below a wide logo.
+ * - It sits in the middle of the column. A square or stacked logo (a symbol over a name) would
+ *   otherwise be a small mark in one corner with empty space beside it, so those are allowed to
+ *   be half as tall again; a wide logo already fills the width.
  * - See-through padding around the artwork is trimmed off first, when the browser is allowed to
  *   read the picture (logos uploaded to CURRENT are; a logo linked from another website may not
  *   be, and is then shown as it is).
  */
+
+/** Narrower than this (width / height) counts as a square or stacked logo. */
+export const STACKED_LOGO_MAX_RATIO = 1.6
+/** How much taller a square or stacked logo may be, and the most that can ever come to. */
+export const STACKED_LOGO_BOOST = 1.5
+export const STACKED_LOGO_MAX_HEIGHT = 84
+
+/** The size to draw a logo at: as tall as allowed, never wider than the space it has. */
+export function fitStudioLogo(picture: { width: number; height: number }, maxHeight: number, spaceWidth: number) {
+  if (!(picture.width > 0) || !(picture.height > 0)) return null
+  const ratio = picture.width / picture.height
+  let height =
+    ratio < STACKED_LOGO_MAX_RATIO ? Math.min(Math.round(maxHeight * STACKED_LOGO_BOOST), STACKED_LOGO_MAX_HEIGHT) : maxHeight
+  let width = height * ratio
+  if (spaceWidth > 0 && width > spaceWidth) {
+    width = spaceWidth
+    height = width / ratio
+  }
+  return { width: Math.round(width), height: Math.round(height) }
+}
 
 const MIN_PADDING_TO_TRIM = 0.03 // ignore slivers: only trim when at least 3% of a side is empty
 const ALPHA_VISIBLE = 12
@@ -120,29 +143,22 @@ export function StudioLogo({
     return () => observer.disconnect()
   }, [])
 
-  // As tall as allowed, unless that is wider than the space: then as wide as the space.
-  let width: number | undefined
-  let height: number | undefined
-  if (picture && picture.width > 0 && picture.height > 0) {
-    const ratio = picture.width / picture.height
-    height = maxHeight
-    width = height * ratio
-    if (boxWidth > 0 && width > boxWidth) {
-      width = boxWidth
-      height = width / ratio
-    }
-  }
+  const size = picture ? fitStudioLogo(picture, maxHeight, boxWidth) : null
 
   return (
-    <div ref={boxRef} className={cn("min-w-0", className)} style={{ minHeight: picture ? undefined : Math.min(maxHeight, 40) }}>
-      {picture ? (
-        <img
-          src={picture.src}
-          alt={alt}
-          className="block"
-          style={{ width: width ? `${Math.round(width)}px` : undefined, height: height ? `${Math.round(height)}px` : undefined }}
-        />
-      ) : null}
+    // The outer box takes the caller's spacing; the inner one is measured, so padding never counts
+    // as room for the picture.
+    <div className={cn("min-w-0", className)}>
+      <div ref={boxRef} className="flex w-full justify-center" style={{ minHeight: picture ? undefined : Math.min(maxHeight, 40) }}>
+        {picture ? (
+          <img
+            src={picture.src}
+            alt={alt}
+            className="block"
+            style={{ width: size ? `${size.width}px` : undefined, height: size ? `${size.height}px` : undefined }}
+          />
+        ) : null}
+      </div>
     </div>
   )
 }

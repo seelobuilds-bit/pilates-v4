@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation"
 import { getSession } from "@/lib/session"
+import { signInPathForCurrentPage } from "@/lib/sign-in-redirect"
 
 export default async function StudioLayout({
   children,
@@ -13,7 +14,7 @@ export default async function StudioLayout({
   }
 
   if (!session?.user || session.user.role !== "OWNER") {
-    redirect("/login")
+    redirect(await signInPathForCurrentPage())
   }
 
   if (session.user.isDemoSession) {

@@ -676,6 +676,8 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
     role === "OWNER" || role === "TEACHER" ? moduleAccess.studioName || title : title
   const headerLogoUrl = role === "OWNER" || role === "TEACHER" ? moduleAccess.studioLogoUrl || null : null
   const headerLogoHeight = Math.round(28 + (((moduleAccess.studioLogoScale ?? 100) - 50) / 150) * 40)
+  // New look with a logo and the menu open: the logo is centred, the fold-away button sits in the corner.
+  const centredLogo = Boolean(headerLogoUrl) && useNewMenu && !isCompact
   const sidebarFirstName = moduleAccess.currentUserFirstName ?? session?.user?.firstName ?? ""
   const sidebarLastName = moduleAccess.currentUserLastName ?? session?.user?.lastName ?? ""
   const sidebarEmail =
@@ -820,11 +822,19 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
         )}
       >
       {/* Header */}
-      <div className={cn("flex items-center justify-between", isCompact ? "p-3" : "p-4")}>
+      <div
+        className={cn(
+          "flex items-center justify-between",
+          isCompact ? "p-3" : "p-4",
+          // New look with a logo: the logo sits in the middle of the column, on its own line.
+          centredLogo && "relative border-b border-gray-100 pb-4 pt-5"
+        )}
+      >
         <div className={cn("min-w-0 flex-1", isCompact && "hidden")}>
           {headerLogoUrl && useNewMenu ? (
-            // New look: sized to the picture itself, so no logo sits in a box of empty space.
-            <StudioLogo src={headerLogoUrl} alt={`${headerTitle} logo`} maxHeight={Math.min(headerLogoHeight, 56)} className="pr-2" />
+            // New look: sized to the picture itself and centred, so no logo sits in a corner of
+            // empty space. The side padding keeps a wide logo clear of the fold-away button.
+            <StudioLogo src={headerLogoUrl} alt={`${headerTitle} logo`} maxHeight={Math.min(headerLogoHeight, 56)} className="px-6" />
           ) : headerLogoUrl ? (
             <div className="min-w-0">
               <img
@@ -849,7 +859,7 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
             style={{ height: `${Math.min(headerLogoHeight, 44)}px`, width: "auto" }}
           />
         )}
-        <div className="flex items-center gap-1">
+        <div className={cn("flex items-center gap-1", centredLogo && "absolute right-2 top-2")}>
           <button
             type="button"
             onClick={() => setIsMobileOpen(false)}

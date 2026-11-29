@@ -54,6 +54,8 @@ export type StudioShellContext = {
   isDemoSession: boolean
   /** The studio's country ("IE", "UK", "US"): decides which way round dates are written. */
   studioCountry: string | null
+  /** True when the sign-in points at a studio that is no longer there: treat it as signed out. */
+  studioMissing: boolean
 }
 
 const DEFAULT_CONTEXT: StudioShellContext = {
@@ -89,6 +91,7 @@ const DEFAULT_CONTEXT: StudioShellContext = {
   currentUserDisplayName: null,
   isDemoSession: false,
   studioCountry: null,
+  studioMissing: false,
 }
 
 type StudioShellSnapshot = Omit<
@@ -180,6 +183,7 @@ async function getStudioShellSnapshot(
     studioLogoUrl: studio?.logoUrl ?? null,
     studioLogoScale: typeof studio?.logoScale === "number" ? studio.logoScale : 100,
     studioCountry: studio?.country ?? null,
+    studioMissing: !studio,
   }
 }
 

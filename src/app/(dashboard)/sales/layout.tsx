@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation"
 import { getSession } from "@/lib/session"
+import { signInPathForCurrentPage } from "@/lib/sign-in-redirect"
 
 export default async function SalesLayout({
   children,
@@ -9,7 +10,7 @@ export default async function SalesLayout({
   const session = await getSession()
 
   if (!session?.user || session.user.role !== "SALES_AGENT") {
-    redirect("/login")
+    redirect(await signInPathForCurrentPage())
   }
 
   return <>{children}</>

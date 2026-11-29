@@ -40,6 +40,25 @@ export const SETTINGS_HOME_VIEW: SettingsSectionView = {
   finder: true,
 }
 
+// The Settings home shows one of its four parts at a time, as tabs across the full page, instead
+// of one long narrow column. The cards behind every tab stay loaded with the page, so anything
+// typed on one tab is still there, and still saved, after looking at another.
+export const SETTINGS_HOME_TABS = [
+  { value: "studio-details", label: "Your studio" },
+  { value: "brand-app", label: "Brand & app" },
+  { value: "website-links", label: "Website links" },
+  { value: "account", label: "Your login" },
+] as const satisfies readonly { value: SettingsSection; label: string }[]
+
+export type SettingsHomeTab = (typeof SETTINGS_HOME_TABS)[number]["value"]
+
+export const DEFAULT_SETTINGS_HOME_TAB: SettingsHomeTab = "studio-details"
+
+/** The tab named in a link ("/studio/settings?tab=brand-app"); anything else opens the first tab. */
+export function settingsHomeTabFromQuery(raw: string | null | undefined): SettingsHomeTab {
+  return SETTINGS_HOME_TABS.find((tab) => tab.value === raw)?.value ?? DEFAULT_SETTINGS_HOME_TAB
+}
+
 export const SETTINGS_SECTION_VIEWS = {
   "booking-rules": {
     sections: ["booking-rules"],
