@@ -2,6 +2,10 @@
 
 Keep this as the source of truth when rolling recent wave work to production.
 
+## Pending: Ads clip library and edit plans (29 November 2026)
+Additive and safe to run twice. Apply to staging, then production, before the code deploys.
+- `prisma/sql/add_ads_content_library.sql` - new `AdClip`, `AdPlanRun` and `AdEditPlan` tables (RLS on, anon/authenticated revoked): the clips a studio uploads for making ads, and the edit plans written from them. Only Marketing > Ads reads them, and only for a studio with `ads.contentLibrary` switched on (off everywhere by default). If the code lands first nothing breaks: the page says it needs a database update. Nothing here talks to Meta or spends money.
+
 ## Pending: App notifications (17 November 2026)
 Additive and safe to run twice. Apply to staging, then production, before the code deploys.
 - `prisma/sql/add_studio_announcements.sql` - new `StudioAnnouncement` table (RLS on, anon/authenticated revoked): one row per announcement a studio owner sends to members' phones from Marketing > App notifications, with how many phones it reached. If the code lands first nothing breaks: the page says it needs a database update and nothing can be sent; message and booking notifications are untouched.

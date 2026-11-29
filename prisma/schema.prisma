@@ -7144,3 +7144,92 @@ model SalesCalendarEvent {
   @@index([startTime])
   @@index([leadId])
 }
+
+/// Ads (behind the ads.contentLibrary switch): one raw clip a studio uploaded for making ads.
+/// The file itself stays in private storage; this row is the index entry the edit plans read.
+model AdClip {
+  id               String    @id @default(cuid())
+  studioId         String
+  uploadedById     String?
+  title            String
+  fileName         String
+  storageBucket    String
+  storagePath      String
+  mimeType         String
+  sizeBytes        BigInt
+  durationSeconds  Float?
+  width            Int?
+  height           Int?
+  /// A small still for the library grid (JPEG data URL made in the owner's browser).
+  posterDataUrl    String?
+  /// A few stills the tagger looks at. Cleared once the clip is tagged.
+  sampleFrames     Json?
+  /// WAITING (for the words) | TAGGING | READY | FAILED
+  status           String    @default("WAITING")
+  statusReason     String?
+  tagClaimedAt     DateTime?
+  /// NONE | PENDING | READY | UNAVAILABLE
+  transcriptStatus String    @default("NONE")
+  transcript       String?
+  transcriptCues   Json?
+  muxAssetId       String?
+  muxPlaybackId    String?
+  tags             Json?
+  tagModel         String?
+  tagInputTokens   Int?
+  tagOutputTokens  Int?
+  taggedAt         DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@unique([storageBucket, storagePath])
+  @@index([studioId, createdAt])
+  @@index([status])
+}
+
+/// One press of "Write edit plans": what the owner asked for and what it cost.
+model AdPlanRun {
+  id           String       @id @default(cuid())
+  studioId     String
+  createdById  String?
+  /// WRITING | DONE | FAILED
+  status       String       @default("WRITING")
+  statusReason String?
+  brief        Json
+  clipCount    Int          @default(0)
+  model        String?
+  inputTokens  Int?
+  outputTokens Int?
+  finishedAt   DateTime?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  plans        AdEditPlan[]
+
+  @@index([studioId, createdAt])
+}
+
+/// One edit plan: which clips, in what order, with which captions. Nothing is rendered or
+/// published from a plan until the studio has approved it.
+model AdEditPlan {
+  id             String    @id @default(cuid())
+  studioId       String
+  runId          String
+  run            AdPlanRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  storyline      String
+  storylineTitle String
+  variant        String
+  title          String
+  lengthSeconds  Float
+  plan           Json
+  /// DRAFT | APPROVED | REJECTED
+  status         String    @default("DRAFT")
+  decidedById    String?
+  decidedAt      DateTime?
+  /// The plan this one re-edits (set by the results loop, later).
+  parentPlanId   String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([studioId, createdAt])
+  @@index([runId])
+}
