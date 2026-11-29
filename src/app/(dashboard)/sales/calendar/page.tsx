@@ -34,6 +34,7 @@ import {
   Trash2,
   ExternalLink
 } from "lucide-react"
+import { formatLocalDateTime } from "@/lib/date-locale"
 
 interface CalendarEvent {
   id: string
@@ -558,7 +559,7 @@ export default function SalesCalendarPage() {
               <div>
                 <p className="text-sm text-gray-500">Time</p>
                 <p className="font-medium">
-                  {new Date(selectedEvent.startTime).toLocaleString()}
+                  {formatLocalDateTime(new Date(selectedEvent.startTime))}
                   {selectedEvent.endTime && ` - ${formatTime(selectedEvent.endTime)}`}
                 </p>
               </div>

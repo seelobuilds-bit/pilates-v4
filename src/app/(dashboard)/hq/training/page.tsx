@@ -48,6 +48,7 @@ import {
   CheckCircle2,
   Eye
 } from "lucide-react"
+import { formatLocalDate } from "@/lib/date-locale"
 
 interface UploadedFile {
   url: string
@@ -810,7 +811,7 @@ export default function HQTrainingPage() {
                     <div className="flex items-start justify-between mb-2">
                       <Badge variant="outline">{idea.category}</Badge>
                       <span className="text-xs text-gray-400">
-                        Week of {new Date(idea.weekOf).toLocaleDateString()}
+                        Week of {formatLocalDate(new Date(idea.weekOf))}
                       </span>
                     </div>
                     <h4 className="font-medium text-gray-900">{idea.title}</h4>

@@ -15,6 +15,7 @@ import {
   removeStorageValue,
   writeStorageValue,
 } from "@/lib/browser-storage"
+import { dateLocaleFor } from "@/lib/date-locale"
 
 export type WidgetId =
   | "overview"
@@ -111,7 +112,7 @@ export function formatDashboardTime(value: Date | string, timeZone: string) {
 }
 
 export function formatDashboardDate(value: Date | string, timeZone: string) {
-  return new Intl.DateTimeFormat("en-US", {
+  return new Intl.DateTimeFormat(dateLocaleFor(timeZone), {
     weekday: "short",
     month: "short",
     day: "numeric",

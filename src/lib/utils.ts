@@ -1,6 +1,7 @@
 import { type ClassValue, clsx } from "clsx"
 import { twMerge } from "tailwind-merge"
 import { normalizeCurrencyCode } from "@/lib/currency-minor-units"
+import { formatLocalDate } from "@/lib/date-locale"
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
@@ -40,7 +41,7 @@ export function formatCurrency(amount: number, currencyCode?: string | null, loc
 }
 
 export function formatDate(date: Date | string): string {
-  return new Date(date).toLocaleDateString('en-US', {
+  return formatLocalDate(new Date(date), {
     weekday: 'short',
     month: 'short',
     day: 'numeric',

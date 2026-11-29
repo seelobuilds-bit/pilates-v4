@@ -73,6 +73,7 @@ import {
 import { buildShades, resolveStudioPrimaryColor } from "@/lib/brand-color"
 import { resolveMembershipPauseStatus } from "@/lib/membership-pause-state"
 import { describeBillingProblem, describeInterval, describePaymentProvider, describeStatus, formatFriendlyDateTime, formatShortDate, friendlyErrorMessage, humanizeCode } from "@/lib/plain-words"
+import { formatLocalDate, formatLocalDateTime } from "@/lib/date-locale"
 
 interface Client {
   id: string
@@ -1160,7 +1161,7 @@ export default function ClientDetailPage({
     if (Number.isNaN(parsedDate.getTime())) {
       return value
     }
-    return parsedDate.toLocaleString([], {
+    return formatLocalDateTime(parsedDate, {
       month: "short",
       day: "numeric",
       hour: "numeric",
@@ -1288,7 +1289,7 @@ export default function ClientDetailPage({
                     <SelectContent>
                       {upcomingClasses.map((classOption) => (
                         <SelectItem key={classOption.id} value={classOption.id}>
-                          {new Date(classOption.startTime).toLocaleDateString()}{" "}
+                          {formatLocalDate(new Date(classOption.startTime))}{" "}
                           {new Date(classOption.startTime).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                           {" - "}
                           {classOption.classType.name} at {classOption.location.name}
@@ -1727,7 +1728,7 @@ export default function ClientDetailPage({
               {creditAdjustmentType === "MEMBERSHIP" ? (
                 <p className="mt-2 text-xs text-emerald-700">
                   {selectedMembershipCreditPlan
-                    ? `This credit will belong to ${selectedMembershipCreditPlan.title} and expire at the end of its current period on ${getCurrentMembershipCreditExpiry(selectedMembershipCreditPlan)?.toLocaleDateString()}.`
+                    ? `This credit will belong to ${selectedMembershipCreditPlan.title} and expire at the end of its current period on ${formatLocalDate(getCurrentMembershipCreditExpiry(selectedMembershipCreditPlan))}.`
                     : "This client has no current membership matching the selected location."}
                 </p>
               ) : null}
@@ -2841,7 +2842,7 @@ export default function ClientDetailPage({
                       </Select>
                       <p className="text-xs text-emerald-700">
                         {selectedMembershipCreditPlan
-                          ? `The added credit will expire with this membership period on ${getCurrentMembershipCreditExpiry(selectedMembershipCreditPlan)?.toLocaleDateString()}.`
+                          ? `The added credit will expire with this membership period on ${formatLocalDate(getCurrentMembershipCreditExpiry(selectedMembershipCreditPlan))}.`
                           : "This client has no active membership with a current billing period."}
                       </p>
                     </div>

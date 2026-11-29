@@ -26,6 +26,7 @@ import {
   Instagram,
   ChevronLeft
 } from "lucide-react"
+import { formatLocalDate, formatLocalDateTime } from "@/lib/date-locale"
 
 interface Message {
   id: string
@@ -692,7 +693,7 @@ export default function TeacherInboxPage() {
                           </p>
                           <span className="text-xs text-gray-500 flex-shrink-0">
                             {conv.lastMessage?.createdAt 
-                              ? new Date(conv.lastMessage.createdAt).toLocaleDateString() 
+                              ? formatLocalDate(new Date(conv.lastMessage.createdAt)) 
                               : ''}
                           </span>
                         </div>
@@ -927,7 +928,7 @@ export default function TeacherInboxPage() {
                             msg.direction === 'OUTBOUND' ? 'text-white/70' : 'text-gray-400'
                           }`}>
                             {msg.channel === 'EMAIL' ? <Mail className="h-3 w-3" /> : <MessageSquare className="h-3 w-3" />}
-                            <span>{new Date(msg.sentAt || msg.createdAt).toLocaleString()}</span>
+                            <span>{formatLocalDateTime(new Date(msg.sentAt || msg.createdAt))}</span>
                             {msg.fromName && <span>• {msg.fromName}</span>}
                             {msg.direction === 'OUTBOUND' && msg.status === 'SENT' && <Check className="h-3 w-3" />}
                           </div>
@@ -1154,7 +1155,7 @@ export default function TeacherInboxPage() {
                             {conv.platformUsername ? `@${conv.platformUsername}` : "Instagram user"}
                           </p>
                           <span className="text-xs text-gray-500 flex-shrink-0">
-                            {conv.lastMessage?.createdAt && new Date(conv.lastMessage.createdAt).toLocaleDateString()}
+                            {conv.lastMessage?.createdAt && formatLocalDate(new Date(conv.lastMessage.createdAt))}
                           </span>
                         </div>
                         <p className={`text-sm truncate mt-0.5 ${conv.unreadCount > 0 ? 'text-gray-900 font-medium' : 'text-gray-500'}`}>
@@ -1381,7 +1382,7 @@ export default function TeacherInboxPage() {
                           />
                         </p>
                         <p className={`text-xs mt-1 ${msg.direction === 'OUTBOUND' ? 'text-white/70' : 'text-gray-400'}`}>
-                          {new Date(msg.createdAt).toLocaleString()}
+                          {formatLocalDateTime(new Date(msg.createdAt))}
                         </p>
                       </div>
                     </div>

@@ -41,6 +41,7 @@ import {
 import { cn } from "@/lib/utils"
 import { ClipboardList, FilePenLine, FileSignature, Loader2, Plus, ShieldCheck, Trash2 } from "lucide-react"
 import { friendlyErrorMessage } from "@/lib/plain-words"
+import { dateLocaleFor } from "@/lib/date-locale"
 
 type TemplateEditorState = {
   title: string
@@ -139,9 +140,10 @@ function buildTemplateState(template: ClientFormTemplateRecord): TemplateEditorS
 
 function formatDateTime(value: string | null) {
   if (!value) return "Not yet completed"
-  return new Intl.DateTimeFormat(undefined, {
+  return new Intl.DateTimeFormat(dateLocaleFor(), {
     dateStyle: "medium",
     timeStyle: "short",
+    hour12: true,
   }).format(new Date(value))
 }
 

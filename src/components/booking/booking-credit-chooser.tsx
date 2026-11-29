@@ -2,6 +2,7 @@
 
 import type React from "react"
 import { Card, CardContent } from "@/components/ui/card"
+import { formatLocalDate } from "@/lib/date-locale"
 
 export type BookingCreditOption = {
   grantId: string
@@ -14,7 +15,7 @@ export type BookingCreditOption = {
 
 function formatEnds(expiresAt: string | null, timeZone: string) {
   if (!expiresAt) return "no end date"
-  return `ends ${new Date(expiresAt).toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone })}`
+  return `ends ${formatLocalDate(new Date(expiresAt), { day: "numeric", month: "short", timeZone })}`
 }
 
 // "Customers choose which credits pay" (switch booking.chooseCredits). Only shown when two or
