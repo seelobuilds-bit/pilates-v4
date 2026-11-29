@@ -124,7 +124,7 @@ function RosterPreview({ cls, limit, showNames = true }: { cls: ClassSession; li
       {!showNames ? null : names.length === 0 ? (
         <p className="text-xs text-gray-400">No clients booked yet</p>
       ) : (
-        <BookedFaces cls={cls} max={limit ?? 6} size="md" />
+        <BookedFaces cls={cls} max={limit ?? 4} />
       )}
     </div>
   )

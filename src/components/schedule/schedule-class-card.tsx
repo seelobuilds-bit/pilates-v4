@@ -53,16 +53,20 @@ export function getClassTimeZone(cls: Pick<ScheduleCardClass, "timezone" | "loca
 }
 
 /** "7:00 – 7:50 AM", or "11:30 AM – 12:20 PM" when the class runs past noon. */
-export function formatCompactTimeRange(cls: Pick<ScheduleCardClass, "startTime" | "endTime" | "timezone" | "location">) {
+export function formatCompactTimeRange(
+  cls: Pick<ScheduleCardClass, "startTime" | "endTime" | "timezone" | "location">,
+  tight = false
+) {
   const timeZone = getClassTimeZone(cls)
   const start = formatTimeInTimeZone(cls.startTime, timeZone)
   const end = formatTimeInTimeZone(cls.endTime, timeZone)
+  const dash = tight ? "–" : " – "
   const startParts = start.split(" ")
   const endParts = end.split(" ")
   if (startParts.length === 2 && endParts.length === 2 && startParts[1] === endParts[1]) {
-    return `${startParts[0]} – ${end}`
+    return `${startParts[0]}${dash}${end}`
   }
-  return `${start} – ${end}`
+  return `${start}${dash}${end}`
 }
 
 export function getBookedPeople(cls: Pick<ScheduleCardClass, "id" | "bookings">): BookedPerson[] {
@@ -149,7 +153,7 @@ export function BookedFaces({
 
   const shown = people.slice(0, max)
   const extra = people.length - shown.length
-  const faceSize = size === "md" ? "h-6 w-6 text-[10px]" : "h-5 w-5 text-[9px]"
+  const faceSize = size === "md" ? "h-[26px] w-[26px] text-[10px]" : "h-[22px] w-[22px] text-[9px]"
 
   const keepOpen = () => {
     if (closeTimer.current) clearTimeout(closeTimer.current)
@@ -182,11 +186,11 @@ export function BookedFaces({
             if (event.pointerType === "mouse") closeSoon()
           }}
         >
-          <span className="flex -space-x-1.5">
+          <span className="flex -space-x-1">
             {shown.map((person) => (
               <span
                 key={person.key}
-                className={`inline-flex shrink-0 items-center justify-center rounded-full bg-violet-100 font-semibold text-violet-700 ring-2 ring-white ${faceSize}`}
+                className={`inline-flex shrink-0 items-center justify-center rounded-full bg-violet-100 font-semibold leading-none text-violet-700 ring-[1.5px] ring-white ${faceSize}`}
               >
                 {person.initials}
               </span>
@@ -286,13 +290,18 @@ export function ScheduleClassCard({
   corner,
 }: ScheduleClassCardProps) {
   const roomy = density === "roomy"
-  const tone = fillTone(getFillRate(cls))
+  const fillRate = getFillRate(cls)
+  const tone = fillTone(fillRate)
+  const full = cls.capacity > 0 && cls._count.bookings >= cls.capacity
+  const waiting = cls.waitlistCount || 0
+  const showFaces = showBookedNames && cls._count.bookings > 0
   // Classes that have finished are drawn a little lighter.
   const [shownAt] = useState(() => Date.now())
   const isPast = new Date(cls.endTime).getTime() < shownAt
   const teacherName = roomy
     ? `${cls.teacher.user.firstName} ${cls.teacher.user.lastName}`.trim()
     : `${cls.teacher.user.firstName} ${cls.teacher.user.lastName ? `${cls.teacher.user.lastName[0]}.` : ""}`.trim()
+  const small = roomy ? "text-xs" : "text-[11px]"
 
   const stateClass = selectMode
     ? selected
@@ -308,11 +317,10 @@ export function ScheduleClassCard({
         roomy ? "p-3" : "px-2.5 py-2"
       } ${isPast && !selectMode ? "opacity-75" : ""}`}
     >
-      <div className="flex items-start justify-between gap-1">
-        <p className={`min-w-0 truncate font-medium tabular-nums text-gray-500 ${roomy ? "text-xs" : "text-[11px]"}`}>
-          {formatCompactTimeRange(cls)}
-        </p>
-        <div className="-mr-1 -mt-0.5 flex shrink-0 items-center gap-0.5">
+      {/* Time, with the flags that matter on the right */}
+      <div className="flex items-center justify-between gap-1">
+        <p className={`min-w-0 truncate font-medium tabular-nums text-gray-500 ${small}`}>{formatCompactTimeRange(cls, !roomy)}</p>
+        <div className="flex shrink-0 items-center gap-1">
           {cls.isEvent ? (
             <span className="rounded-full bg-violet-100 px-1.5 py-px text-[10px] font-semibold text-violet-700">Event</span>
           ) : null}
@@ -323,15 +331,13 @@ export function ScheduleClassCard({
             ) : (
               <Square className="h-4 w-4 text-gray-300" />
             )
-          ) : onCopy ? (
+          ) : roomy && onCopy ? (
             <button
               type="button"
               onClick={onCopy}
               title="Copy this class so you can paste it onto another day"
               aria-label={`Copy ${cls.classType.name}`}
-              className={`rounded-md p-0.5 text-gray-400 transition hover:bg-violet-100 hover:text-violet-700 focus:opacity-100 ${
-                copied || roomy ? "opacity-100" : "opacity-0 group-hover:opacity-100"
-              }`}
+              className="rounded-md p-0.5 text-gray-400 transition hover:bg-violet-100 hover:text-violet-700"
             >
               <Copy className="h-3.5 w-3.5" />
             </button>
@@ -339,29 +345,56 @@ export function ScheduleClassCard({
           {corner}
         </div>
       </div>
+      {/* In the narrow week columns the copy button floats over the corner while pointing at the card */}
+      {!selectMode && !roomy && onCopy ? (
+        <button
+          type="button"
+          onClick={onCopy}
+          title="Copy this class so you can paste it onto another day"
+          aria-label={`Copy ${cls.classType.name}`}
+          className={`absolute right-1 top-1 rounded-md bg-white/95 p-1 text-gray-400 shadow-sm ring-1 ring-gray-200 transition hover:bg-violet-100 hover:text-violet-700 focus:opacity-100 ${
+            copied ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+          }`}
+        >
+          <Copy className="h-3.5 w-3.5" />
+        </button>
+      ) : null}
+
       <p
         className={`mt-0.5 font-semibold leading-snug text-gray-900 ${roomy ? "text-sm" : "line-clamp-2 text-[13px]"}`}
         title={cls.classType.name}
       >
         {cls.classType.name}
       </p>
-      <p className={`mt-0.5 flex min-w-0 items-center gap-1 text-gray-500 ${roomy ? "text-xs" : "text-[11px]"}`}>
+
+      {/* Instructor, and where when several locations are on screen (the dot matches the location tabs) */}
+      <p className={`mt-0.5 flex min-w-0 items-center gap-1 text-gray-500 ${small}`} title={showLocation ? `${teacherName} · ${cls.location.name}` : teacherName}>
+        {showLocation ? <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${locationDotClass}`} aria-hidden="true" /> : null}
         <span className="truncate">{teacherName}</span>
-        {showLocation ? (
+        {showLocation && roomy ? (
           <>
             <span className="shrink-0 text-gray-300">·</span>
-            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${locationDotClass}`} aria-hidden="true" />
             <span className="truncate">{cls.location.name}</span>
           </>
         ) : null}
       </p>
-      <div className={roomy ? "mt-2.5" : "mt-2"}>
-        <ScheduleFillLine cls={cls} size={roomy ? "md" : "sm"} />
+
+      {/* Who's booked (initials) and how full */}
+      <div className={`flex min-h-[24px] items-center justify-between gap-2 ${roomy ? "mt-2" : "mt-1.5"}`}>
+        {showFaces ? (
+          <BookedFaces cls={cls} max={roomy ? 8 : 3} size={roomy ? "md" : "sm"} />
+        ) : (
+          <span className={`${small} text-gray-500`}>{cls._count.bookings === 0 ? "No one booked yet" : full ? "Full" : "Booked"}</span>
+        )}
+        <span className={`shrink-0 font-semibold tabular-nums ${full ? "text-emerald-700" : "text-gray-800"} ${small}`}>
+          {cls._count.bookings}/{cls.capacity}
+        </span>
       </div>
-      {showBookedNames && cls._count.bookings > 0 ? (
-        <div className={roomy ? "mt-2" : "mt-1.5"}>
-          <BookedFaces cls={cls} max={roomy ? 8 : 4} size={roomy ? "md" : "sm"} />
-        </div>
+      <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-gray-100" aria-hidden="true">
+        <div className={`h-full rounded-full ${tone.bar}`} style={{ width: `${Math.max(fillRate, cls._count.bookings > 0 ? 6 : 0)}%` }} />
+      </div>
+      {waiting > 0 ? (
+        <p className={`mt-1.5 font-medium text-amber-700 ${small}`}>{waiting} waiting</p>
       ) : null}
     </div>
   )

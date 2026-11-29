@@ -1381,12 +1381,8 @@ export default function ClassSessionDetailPage({
         <Card className="border-0 shadow-sm lg:col-span-2">
           <CardContent className="p-4 sm:p-6">
             <Tabs value={peopleTab} onValueChange={(value) => setPeopleTab(value as PeopleTab)}>
-              <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <TabsList>
-                  <TabsTrigger value="booked">Booked ({classSession.bookings.length})</TabsTrigger>
-                  <TabsTrigger value="waiting">Waiting list ({waitingCount})</TabsTrigger>
-                  <TabsTrigger value="cancelled">Cancelled ({cancelledCount})</TabsTrigger>
-                </TabsList>
+              <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <h2 className="font-semibold text-gray-900">People</h2>
                 <div className="flex flex-wrap items-center gap-2">
                   {classSession.clientAlertCount > 0 && (
                     <Badge variant="outline" className="gap-1 border-red-200 bg-red-50 text-red-700">
@@ -1416,6 +1412,11 @@ export default function ClassSessionDetailPage({
                   </Button>
                 </div>
               </div>
+              <TabsList className="mb-4">
+                <TabsTrigger value="booked">Booked ({classSession.bookings.length})</TabsTrigger>
+                <TabsTrigger value="waiting">Waiting list ({waitingCount})</TabsTrigger>
+                <TabsTrigger value="cancelled">Cancelled ({cancelledCount})</TabsTrigger>
+              </TabsList>
 
               <TabsContent value="booked" className="mt-0">
                 <h2 className="sr-only">Booked Clients</h2>
@@ -1471,9 +1472,12 @@ export default function ClassSessionDetailPage({
                             </span>
                           </Link>
                           <div className="flex shrink-0 items-center gap-2 pl-12 sm:pl-0">
-                            <Badge variant="outline" className={`w-fit ${getBookingStatusBadgeClass(booking.status)}`}>
-                              {getBookingStatusLabel(booking.status)}
-                            </Badge>
+                            {/* Only what differs from a normal booking: payment pending, checked in, no show */}
+                            {booking.status !== "CONFIRMED" ? (
+                              <Badge variant="outline" className={`w-fit ${getBookingStatusBadgeClass(booking.status)}`}>
+                                {getBookingStatusLabel(booking.status)}
+                              </Badge>
+                            ) : null}
                             {booking.status !== "COMPLETED" ? (
                               <Button
                                 type="button"

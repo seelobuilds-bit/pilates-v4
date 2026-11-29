@@ -857,13 +857,13 @@ export default function SchedulePage() {
   }
 
   // One class card. In select mode a tap selects it; otherwise it opens the class.
-  const renderClassCard = (cls: ClassSession, density: "compact" | "roomy") => {
+  const renderClassCard = (cls: ClassSession, density: "compact" | "roomy", inLocationColumn = false) => {
     const isSelected = selectedClasses.has(cls.id)
     const card = (
       <ScheduleClassCard
         cls={cls}
         showBookedNames={showBookedNames}
-        showLocation={showLocationOnCards}
+        showLocation={showLocationOnCards && !inLocationColumn}
         locationDotClass={locationDotMap[cls.locationId]}
         density={density}
         selectMode={selectMode}
@@ -1690,7 +1690,7 @@ export default function SchedulePage() {
                                 <p className="pt-2 text-right text-xs font-semibold tabular-nums text-gray-500">{group.label}</p>
                                 {dayColumns.map((column) => (
                                   <div key={`${group.key}-${column.id}`} className="space-y-2">
-                                    {group.classes.filter((cls) => cls.locationId === column.id).map((cls) => renderClassCard(cls, "roomy"))}
+                                    {group.classes.filter((cls) => cls.locationId === column.id).map((cls) => renderClassCard(cls, "roomy", true))}
                                   </div>
                                 ))}
                               </div>
