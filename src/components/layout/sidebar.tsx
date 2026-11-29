@@ -190,7 +190,6 @@ function filterStudioLinkGroupsByModules(groups: NavGroup[], moduleAccess: Modul
         // Offers grew out of Marketing and still follows its switch.
         if (link.href === "/studio/offers") return moduleAccess.marketingEnabled
         if (link.href === "/studio/marketing/ads") return moduleAccess.adsEnabled === true && moduleAccess.marketingEnabled
-        if (link.href === "/studio/classes?view=events") return moduleAccess.eventsTabEnabled === true
         if (link.href === "/studio/invoices") return moduleAccess.invoicesEnabled
         if (link.href === "/studio/employees") return moduleAccess.employeesEnabled
         if (link.href === "/studio/employees/time-off") return moduleAccess.timeOffEnabled
@@ -205,7 +204,11 @@ function filterStudioLinkGroupsByModules(groups: NavGroup[], moduleAccess: Modul
         if (link.href === "/studio/task-tracker") return moduleAccess.taskTrackerEnabled
         if (link.href === "/studio/accounting") return moduleAccess.accountingEnabled === true
         return true
-      }),
+      })
+      // "Classes" reads "Classes & events" where the Classes page also lists events and pop-ups.
+      .map((link) =>
+        link.labelWithEvents && moduleAccess.eventsTabEnabled === true ? { ...link, label: link.labelWithEvents } : link
+      ),
     }))
     .filter((group) => group.links.length > 0)
 }
@@ -676,8 +679,9 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
     role === "OWNER" || role === "TEACHER" ? moduleAccess.studioName || title : title
   const headerLogoUrl = role === "OWNER" || role === "TEACHER" ? moduleAccess.studioLogoUrl || null : null
   const headerLogoHeight = Math.round(28 + (((moduleAccess.studioLogoScale ?? 100) - 50) / 150) * 40)
-  // New look with a logo and the menu open: the logo is centred, the fold-away button sits in the corner.
-  const centredLogo = Boolean(headerLogoUrl) && useNewMenu && !isCompact
+  // New look with a logo and the menu open: the logo has its own line, in line with the menu's
+  // left edge, and the fold-away button sits in the corner.
+  const logoOnOwnLine = Boolean(headerLogoUrl) && useNewMenu && !isCompact
   const sidebarFirstName = moduleAccess.currentUserFirstName ?? session?.user?.firstName ?? ""
   const sidebarLastName = moduleAccess.currentUserLastName ?? session?.user?.lastName ?? ""
   const sidebarEmail =
@@ -826,15 +830,15 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
         className={cn(
           "flex items-center justify-between",
           isCompact ? "p-3" : "p-4",
-          // New look with a logo: the logo sits in the middle of the column, on its own line.
-          centredLogo && "relative border-b border-gray-100 pb-4 pt-5"
+          // New look with a logo: the logo sits on its own line, at the left like the menu under it.
+          logoOnOwnLine && "relative border-b border-gray-100 pb-4 pt-5"
         )}
       >
         <div className={cn("min-w-0 flex-1", isCompact && "hidden")}>
           {headerLogoUrl && useNewMenu ? (
-            // New look: sized to the picture itself and centred, so no logo sits in a corner of
-            // empty space. The side padding keeps a wide logo clear of the fold-away button.
-            <StudioLogo src={headerLogoUrl} alt={`${headerTitle} logo`} maxHeight={Math.min(headerLogoHeight, 56)} className="px-6" />
+            // New look: sized to the picture itself and lined up with the menu's icons. The padding
+            // on the right keeps a wide logo clear of the fold-away button.
+            <StudioLogo src={headerLogoUrl} alt={`${headerTitle} logo`} maxHeight={Math.min(headerLogoHeight, 56)} className="pl-2 pr-8" />
           ) : headerLogoUrl ? (
             <div className="min-w-0">
               <img
@@ -859,7 +863,7 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
             style={{ height: `${Math.min(headerLogoHeight, 44)}px`, width: "auto" }}
           />
         )}
-        <div className={cn("flex items-center gap-1", centredLogo && "absolute right-2 top-2")}>
+        <div className={cn("flex items-center gap-1", logoOnOwnLine && "absolute right-2 top-2")}>
           <button
             type="button"
             onClick={() => setIsMobileOpen(false)}

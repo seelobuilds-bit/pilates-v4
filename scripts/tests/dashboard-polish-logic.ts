@@ -120,8 +120,9 @@ assert.deepEqual(fitStudioLogo({ width: 800, height: 200 }, 44, 176), { width: 1
 assert.deepEqual(fitStudioLogo({ width: 1200, height: 150 }, 44, 176), { width: 176, height: 22 }, "a very wide one is fitted to it")
 assert.deepEqual(fitStudioLogo({ width: 100, height: 100 }, 68, 176), { width: 84, height: 84 }, "never taller than 84px")
 assert.equal(fitStudioLogo({ width: 0, height: 10 }, 44, 176), null)
-assert.match(logo, /className="flex w-full justify-center"/, "centred in the column")
-assert.match(sidebar, /const centredLogo = Boolean\(headerLogoUrl\) && useNewMenu && !isCompact/, "new look only")
+// Third look: back at the left, in line with the menu (centred "looks off"), still the larger size.
+assert.match(logo, /className="flex w-full justify-start"/, "at the left like the rest of the column")
+assert.match(sidebar, /const logoOnOwnLine = Boolean\(headerLogoUrl\) && useNewMenu && !isCompact/, "new look only")
 
 console.log("PASS: pale studio colours deepened for the dashboards only, strong ones untouched; shared pieces, profile menu and logo box in place")
 
