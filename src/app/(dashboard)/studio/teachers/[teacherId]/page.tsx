@@ -495,7 +495,7 @@ export default function TeacherDetailPage({
 
       {/* Tabs */}
       <div className="space-y-6">
-        {/* Phones: the four sections share the width, without icons, so none is cut off */}
+        {/* The page's sections, as the shared underlined tabs; no icons on phones so all four fit */}
         <SegmentedControl
           label="Teacher page sections"
           value={tab}
@@ -506,8 +506,7 @@ export default function TeacherDetailPage({
             { value: "profile", label: "Profile", icon: <Users className="hidden sm:block" /> },
             { value: "invoices", label: "Invoices", icon: <FileText className="hidden sm:block" /> },
           ]}
-          fullWidth
-          className="sm:inline-flex sm:w-auto [&_button]:px-2 sm:[&_button]:px-3.5"
+          look="tabs"
         />
 
         {/* Reports Tab */}
