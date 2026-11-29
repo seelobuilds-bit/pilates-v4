@@ -52,6 +52,13 @@ const APP_ROUTE_ALLOWLIST = new Set<AppRoute>([
 type RouteVisibilityContext = {
   role?: MobileRole | null
   features?: MobileStudioAppFeatures | null
+  /** The studio's new member look (bootstrap memberApp.newLook). Members then start on Home. */
+  memberNewLook?: boolean
+}
+
+/** Where a member's "home" is: Bookings today, Home with the new member look. */
+function clientStartRoute(context?: RouteVisibilityContext): AppRoute {
+  return context?.memberNewLook === true ? "/(app)" : "/(app)/schedule"
 }
 
 function roleMatches(role: MobileRole | null | undefined, allowedRoles: MobileRole[]) {
@@ -123,7 +130,7 @@ export function resolveActiveAppRouteRedirect(segments: string[], context?: Rout
   if (segments[0] !== "(app)") return null
 
   const section = segments[1]
-  if (!section || section === "index") return context?.role === "CLIENT" ? "/(app)/schedule" : null
+  if (!section || section === "index") return context?.role === "CLIENT" && context?.memberNewLook !== true ? "/(app)/schedule" : null
 
   const candidate = `/(app)/${section}`
   if (isAllowedAppRoute(candidate) && isVisibleAppRoute(candidate, context)) {
@@ -138,16 +145,17 @@ export function resolvePostLoginRoute(params: {
   postLoginRoute: AppRoute | null
   role?: MobileRole | null
   features?: MobileStudioAppFeatures | null
+  memberNewLook?: boolean
 }): AppRoute {
-  const context = { role: params.role, features: params.features }
+  const context = { role: params.role, features: params.features, memberNewLook: params.memberNewLook }
 
   if (params.pendingPushRoute && isAllowedAppRoute(params.pendingPushRoute) && isVisibleAppRoute(params.pendingPushRoute, context)) {
-    return params.pendingPushRoute === "/(app)" && params.role === "CLIENT" ? "/(app)/schedule" : params.pendingPushRoute
+    return params.pendingPushRoute === "/(app)" && params.role === "CLIENT" ? clientStartRoute(context) : params.pendingPushRoute
   }
 
   if (params.postLoginRoute && isAllowedAppRoute(params.postLoginRoute) && isVisibleAppRoute(params.postLoginRoute, context)) {
-    return params.postLoginRoute === "/(app)" && params.role === "CLIENT" ? "/(app)/schedule" : params.postLoginRoute
+    return params.postLoginRoute === "/(app)" && params.role === "CLIENT" ? clientStartRoute(context) : params.postLoginRoute
   }
 
-  return params.role === "CLIENT" ? "/(app)/schedule" : "/(app)"
+  return params.role === "CLIENT" ? clientStartRoute(context) : "/(app)"
 }

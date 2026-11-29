@@ -6,6 +6,10 @@ import { useAuth } from "@/src/context/auth-context"
 import { ViewingAsBanner } from "@/src/components/view-switch"
 import { mobileConfig } from "@/src/lib/config"
 import { getStudioAppDisplayName, getStudioPrimaryColor, getStudioThemeColors, withOpacity } from "@/src/lib/theme"
+import type { BottomTabBarProps } from "@react-navigation/bottom-tabs"
+import { MemberAppGate } from "@/src/components/member/member-app"
+import { MemberTabBar } from "@/src/components/member/member-tab-bar"
+import { isMemberNewLook, memberTabBarSpace } from "@/src/components/member/member-theme"
 
 function isOwner(role: string | undefined | null) {
   return role === "OWNER"
@@ -31,15 +35,20 @@ export default function AppLayout() {
   const features = bootstrap?.features
   const tabBarBottomPadding = Math.max(10, insets.bottom)
   const floatingBackground = withOpacity(themeColors.surface, 0.94)
+  // The new member look (studio switch, members only). Off = every option below is as before.
+  const memberLook = isMemberNewLook(role, bootstrap)
+  const memberScene = { sceneStyle: { backgroundColor: themeColors.canvas, paddingBottom: memberTabBarSpace(insets.bottom) - 24 } }
 
   return (
     <View style={{ flex: 1, backgroundColor: themeColors.canvas }}>
       <ViewingAsBanner />
       {/* The banner already sits under the status bar, so screens below it must not pad for it again. */}
       <SafeAreaInsetsContext.Provider value={viewingAs ? { ...insets, top: 0 } : insets}>
+      <MemberAppGate key={token ? token.slice(-16) : "signed-out"} enabled={memberLook}>
     <Tabs
       // A new login (owner, or the side they switched to) starts on fresh screens.
       key={token ? token.slice(-16) : "signed-out"}
+      {...(memberLook ? { tabBar: (props: BottomTabBarProps) => <MemberTabBar {...props} vaultEnabled={features?.vaultEnabled !== false} /> } : {})}
       screenOptions={{
         sceneStyle: { backgroundColor: themeColors.canvas },
         headerStyle: {
@@ -91,6 +100,7 @@ export default function AppLayout() {
           headerTitle: studioName,
           href: null,
           tabBarIcon: ({ color, size }) => <Ionicons name="home" color={color} size={size} />,
+          ...(memberLook ? { headerShown: false } : {}),
         }}
       />
       <Tabs.Screen
@@ -100,6 +110,7 @@ export default function AppLayout() {
           headerShown: !isClient(role),
           href: isOwner(role) || isTeacher(role) || isClient(role) ? undefined : null,
           tabBarIcon: ({ color, size }) => <Ionicons name="calendar" color={color} size={size} />,
+          ...(memberLook ? { title: "Book" } : {}),
         }}
       />
       <Tabs.Screen
@@ -134,6 +145,7 @@ export default function AppLayout() {
           title: "Vault",
           href: isClient(role) && features?.vaultEnabled !== false ? undefined : null,
           tabBarIcon: ({ color, size }) => <Ionicons name="folder-open" color={color} size={size} />,
+          ...(memberLook ? memberScene : {}),
         }}
       />
       <Tabs.Screen
@@ -146,6 +158,20 @@ export default function AppLayout() {
               ? undefined
               : null,
           tabBarIcon: ({ color, size }) => <Ionicons name="chatbubble-ellipses" color={color} size={size} />,
+          // New member look: opened from Home's message button, full screen, with a way back.
+          ...(memberLook ? {
+            headerLeft: () => (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Back to home"
+                hitSlop={12}
+                style={{ paddingHorizontal: 12, minHeight: 44, justifyContent: "center" }}
+                onPress={() => router.navigate("/(app)" as never)}
+              >
+                <Ionicons name="chevron-back" size={24} color={themeColors.text} />
+              </Pressable>
+            ),
+          } : {}),
         }}
       />
       <Tabs.Screen
@@ -328,6 +354,7 @@ export default function AppLayout() {
         options={{
           title: "Vault Course",
           href: null,
+          ...(memberLook ? memberScene : {}),
         }}
       />
       <Tabs.Screen
@@ -336,6 +363,7 @@ export default function AppLayout() {
           title: "Plans",
           href: isClient(role) ? undefined : null,
           tabBarIcon: ({ color, size }) => <Ionicons name="card-outline" color={color} size={size} />,
+          ...(memberLook ? { title: "Shop", headerShown: false } : {}),
         }}
       />
       <Tabs.Screen
@@ -400,6 +428,7 @@ export default function AppLayout() {
         }}
       />
     </Tabs>
+      </MemberAppGate>
       </SafeAreaInsetsContext.Provider>
     </View>
   )

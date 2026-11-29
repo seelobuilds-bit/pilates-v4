@@ -6,6 +6,8 @@ import { useAuth } from "@/src/context/auth-context"
 import { mobileApi } from "@/src/lib/api"
 import { getStudioPrimaryColor, mobileTheme, withOpacity } from "@/src/lib/theme"
 import type { MobileConversationSummary, MobileInboxClientSearchResponse, MobileInboxMessage } from "@/src/types/mobile"
+import { MemberLinkedText } from "@/src/components/member/member-linked-text"
+import { isMemberNewLook } from "@/src/components/member/member-theme"
 
 function formatTimestamp(iso: string) {
   const date = new Date(iso)
@@ -76,7 +78,10 @@ function MessageCard({
   primaryColor,
   isClientView,
   currentUserName = "",
+  shortLinks = false,
 }: {
+  /** New member look only: web addresses show as short tappable labels. */
+  shortLinks?: boolean
   item: MobileInboxMessage
   primaryColor: string
   isClientView: boolean
@@ -100,7 +105,11 @@ function MessageCard({
           <Text style={[styles.messageChannel, { color: primaryColor }]}>{item.channel}</Text>
         </View>
         {item.subject ? <Text style={styles.messageSubject}>{item.subject}</Text> : null}
-        <Text style={styles.messageBody}>{item.body}</Text>
+        {shortLinks ? (
+          <MemberLinkedText text={item.body} style={styles.messageBody} linkColor={mobileTheme.colors.text} />
+        ) : (
+          <Text style={styles.messageBody}>{item.body}</Text>
+        )}
         <Text style={styles.messageTime}>{formatTimestamp(item.createdAt)}</Text>
       </View>
     </View>
@@ -110,7 +119,7 @@ function MessageCard({
 export default function InboxScreen() {
   const router = useRouter()
   const params = useLocalSearchParams<{ clientId?: string | string[] }>()
-  const { token, user } = useAuth()
+  const { token, user, bootstrap } = useAuth()
   const primaryColor = getStudioPrimaryColor()
   const [conversations, setConversations] = useState<MobileConversationSummary[]>([])
   const [messages, setMessages] = useState<MobileInboxMessage[]>([])
@@ -639,7 +648,7 @@ export default function InboxScreen() {
             <FlatList
               data={filteredMessages}
               keyExtractor={(item) => item.id}
-              renderItem={({ item }) => <MessageCard item={item} primaryColor={primaryColor} isClientView />}
+              renderItem={({ item }) => <MessageCard item={item} primaryColor={primaryColor} isClientView shortLinks={isMemberNewLook(user?.role, bootstrap)} />}
               style={styles.list}
               contentContainerStyle={styles.threadListContent}
               keyboardShouldPersistTaps="handled"

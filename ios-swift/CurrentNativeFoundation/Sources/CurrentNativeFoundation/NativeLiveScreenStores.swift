@@ -1896,7 +1896,9 @@ enum NativeLiveMapper {
                 locationName: $0.location.name,
                 tone: .active,
                 actionLabel: "Cancel",
-                actionKind: .cancel
+                actionKind: .cancel,
+                startsAt: parseISODate($0.startTime),
+                endsAt: parseISODate($0.endTime)
             )
         }
         let availableCards = available.items.filter { $0.bookingId == nil || $0.bookingStatus == "CANCELLED" || $0.bookingStatus == "NO_SHOW" }.map {
@@ -1936,7 +1938,10 @@ enum NativeLiveMapper {
                 bookingOptions: $0.bookingOptions ?? [],
                 actionKind: isWaiting ? nil : ($0.canJoinWaitlist == true ? .waitlist : (canPerformBookingAction ? .book : nil)),
                 availabilityLabel: $0.availabilityLabel ?? "\(max(0, $0.capacity - $0.bookedCount)) spaces available",
-                remainingSpots: $0.remainingSpots ?? max(0, $0.capacity - $0.bookedCount)
+                remainingSpots: $0.remainingSpots ?? max(0, $0.capacity - $0.bookedCount),
+                startsAt: parseISODate($0.startTime),
+                endsAt: parseISODate($0.endTime),
+                isOnWaitlist: isWaiting
             )
         }
         let availableOffers = (catalog?.bookingCatalog ?? available.bookingCatalog ?? []).map { entry in
@@ -2065,7 +2070,7 @@ enum NativeLiveMapper {
             return "Credits are specific to each studio location."
         }
         let total = snapshot.totalUsableCredits
-        return "(total) credit\(total == 1 ? "" : "s") available for any location."
+        return "\(total) credit\(total == 1 ? "" : "s") available for any location."
     }
 
     static func clientVault(from response: MobileClientVaultResponse) -> VaultSnapshot {
@@ -2710,7 +2715,7 @@ enum NativeLiveMapper {
         return ("Done", .calm)
     }
 
-    private static func parseISODate(_ iso: String) -> Date? {
+    static func parseISODate(_ iso: String) -> Date? {
         let fractionalFormatter = ISO8601DateFormatter()
         fractionalFormatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         if let date = fractionalFormatter.date(from: iso) {
