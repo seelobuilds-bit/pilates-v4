@@ -19,7 +19,7 @@ import {
 } from "@/lib/marketing-message-preview"
 import { ArrowLeft, FileText, Loader2, Save, Send, Trash2 } from "lucide-react"
 import { friendlyErrorMessage } from "@/lib/plain-words"
-import { dateLocaleFor } from "@/lib/date-locale"
+import { formatLocalDateTime } from "@/lib/date-locale"
 
 type TemplateType = "EMAIL" | "SMS"
 
@@ -57,7 +57,7 @@ type StudioSettingsResponse = {
 }
 
 function formatDate(value: string) {
-  return new Intl.DateTimeFormat(dateLocaleFor(), { dateStyle: "medium", timeStyle: "short", hour12: true }).format(new Date(value))
+  return formatLocalDateTime(new Date(value), { dateStyle: "medium", timeStyle: "short", hour12: true })
 }
 
 export default function TemplateDetailPage() {
