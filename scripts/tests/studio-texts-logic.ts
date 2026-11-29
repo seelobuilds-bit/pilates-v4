@@ -162,7 +162,7 @@ async function main() {
   )
   assert.equal(renderTextTemplate("Hi {{firstName}}, see you at {{time}}, {{locationName}}. Bye", { firstName: "Sam", time: "6pm" }), "Hi Sam, see you at 6pm. Bye")
   assert.equal(renderTextTemplate("{{ firstName }} {{unknown}}!", { firstName: "Sam" }), "Sam!")
-  assert.equal(renderTextTemplate(TEXT_TEST_WORDING, { studioName: "Reformed" }), "Test text from CURRENT for Reformed. If this arrived, the studio's texts are working.")
+  assert.equal(renderTextTemplate(TEXT_TEST_WORDING, { studioName: "Reformed" }), "Test text from Current for Reformed. If this arrived, the studio's texts are working.")
   // The wording both studios have today was written by the app and never edited: it moves to the new defaults.
   const reformedWaitlist = "{{firstName}}, a spot opened in {{className}} on {{date}}! Claim it now: {{claimUrl}} (expires in 2hrs) - {{studioName}}"
   const riverflowWaitlist = "{{studioName}}: A spot opened in {{className}} on {{date}}! Claim it within 2 hours: {{claimUrl}}"

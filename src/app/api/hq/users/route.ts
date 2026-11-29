@@ -4,6 +4,8 @@ import { getSession } from "@/lib/session"
 import { sendEmail } from "@/lib/communications"
 import { Role } from "@prisma/client"
 import { getAppBaseUrl } from "@/lib/studio-links"
+import { emailButton, emailMuted, emailParagraph, resolveEmailTheme } from "@/lib/email-layout"
+import { describeStaffRole } from "@/lib/plain-words"
 import { createStaffResetToken } from "@/lib/staff-reset-token"
 
 const INVITABLE_ROLES = new Set<Role>([Role.HQ_ADMIN, Role.SALES_AGENT])
@@ -63,10 +65,20 @@ export async function POST(request: NextRequest) {
     const baseUrl = getAppBaseUrl()
     const setupUrl = `${baseUrl}/setup-account?token=${setupToken}`
 
+    const roleWords = describeStaffRole(normalizedRole)
+    const inviteTheme = resolveEmailTheme({ studioName: "Current" })
     await sendEmail({
       to: email,
-      subject: `Welcome to Current - Set Up Your Account`,
-      body: `Hi ${firstName},\n\nYou've been invited to join Current as a ${normalizedRole.replace("_", " ")}.\n\nPlease click the link below to set your password and access your account:\n\n${setupUrl}\n\nThis link will expire in 7 days.\n\nBest,\nThe Current Team`
+      subject: `Welcome to Current: set up your account`,
+      body: `Hi ${firstName},\n\nYou've been invited to join Current as ${roleWords}.\n\nSet your password here (the link works for 7 days):\n${setupUrl}\n\nBest,\nThe Current Team`,
+      htmlBody: [
+        emailParagraph(`Hi ${firstName},`, inviteTheme),
+        emailParagraph(`You've been invited to join Current as ${roleWords}.`, inviteTheme),
+        emailButton("Set up your account", setupUrl, inviteTheme),
+        emailMuted("The button works for 7 days.", inviteTheme),
+        emailParagraph("Best,", inviteTheme),
+        emailParagraph("The Current Team", inviteTheme),
+      ].join(""),
     })
 
     return NextResponse.json({ 

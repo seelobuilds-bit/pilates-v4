@@ -393,6 +393,27 @@ export function describeStatus(kind: StatusKind, status: string | null | undefin
   return STATUS_WORDS[kind][key] || humanizeCode(key)
 }
 
+const STAFF_ROLE_WORDS: Record<string, string> = {
+  HQ_ADMIN: "a Current team admin",
+  SALES_AGENT: "a Current sales team member",
+  OWNER: "a studio owner",
+  TEACHER: "a teacher",
+  INSTRUCTOR: "a teacher",
+  STAFF: "a staff member",
+  FRONT_DESK: "a front desk team member",
+  MANAGER: "a studio manager",
+  CLIENT: "a member",
+}
+
+/** "HQ_ADMIN" -> "a Current team admin". For "You've been invited to join as ...". */
+export function describeStaffRole(role: string | null | undefined) {
+  const key = (role || "").trim().toUpperCase()
+  if (STAFF_ROLE_WORDS[key]) return STAFF_ROLE_WORDS[key]
+  const words = humanizeCode(key).toLowerCase()
+  if (!words) return "a team member"
+  return /^[aeiou]/.test(words) ? `an ${words}` : `a ${words}`
+}
+
 // ---------------------------------------------------------------------------
 // Credit history (ledger) reasons
 // ---------------------------------------------------------------------------
