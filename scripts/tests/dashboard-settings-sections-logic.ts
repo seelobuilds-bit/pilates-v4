@@ -13,7 +13,7 @@ const sections = readFileSync("src/components/settings/settings-sections.ts", "u
 // --- Today's look shows everything --------------------------------------------------------------
 assert.match(page, /const view = sectionView \?\? \(look === "simple" \? SETTINGS_HOME_VIEW : null\)/, "no view unless the new look is on or a section page asked")
 assert.match(page, /const legacy = !view/)
-assert.match(page, /const show = \(section: SettingsSection\) => !view \|\| view\.sections\.includes\(section\)/, "with no view, every section shows")
+assert.match(page, /const show = \(section: SettingsSection\) =>\n\s+!view \|\| \(homeTabs \? section === homeTab : view\.sections\.includes\(section\)\)/, "with no view, every section shows")
 // Every card the page had is still in it.
 for (const title of [
   "Payment processors and location routing",
@@ -46,6 +46,21 @@ for (const section of allSections) {
 }
 const homeSections = sections.slice(sections.indexOf("SETTINGS_HOME_VIEW"), sections.indexOf("SETTINGS_SECTION_VIEWS"))
 for (const section of ["studio-details", "brand-app", "website-links", "account"]) assert.ok(homeSections.includes(`"${section}"`), `${section} stays on the Settings home`)
+// Polish round 2: the Settings home uses the full page, one part at a time behind shared tabs.
+// Every part is still the same page with the same one save, so nothing typed on a tab is lost.
+for (const tab of ["studio-details", "brand-app", "website-links", "account"]) {
+  assert.ok(sections.includes(`{ value: "${tab}", label:`), `${tab} is a Settings tab`)
+}
+assert.match(page, /homeTabs \? section === homeTab : view\.sections\.includes\(section\)/, "the home shows the chosen tab; section pages are as before")
+assert.match(page, /<SegmentedControl\s+look="tabs"/, "the shared tabs, not a hand-made row")
+assert.match(page, /"grid max-w-\[1400px\] grid-cols-1 items-start gap-6 lg:grid-cols-2"/, "two cards side by side across the page")
+assert.match(page, /: "max-w-3xl space-y-6"/, "today's look and the section pages keep their layout")
+assert.equal((page.match(/handleSaveStudioSettings/g) || []).length >= 2, true, "still the one shared save")
+for (const label of ["Studio name, web address and currency", "Logo and brand colour", "Booking page link and website codes", "Your name and login email"]) {
+  const entry = SETTINGS_INDEX.find((item) => item.label === label)
+  assert.ok(entry && /^\/studio\/settings\?tab=(studio-details|brand-app|website-links|account)$/.test(entry.href), `search opens the right tab for "${label}"`)
+}
+
 const sectionPages: Array<[string, string, string]> = [
   ["booking-rules", "src/app/(dashboard)/studio/classes/booking-rules/page.tsx", "booking-rules"],
   ["team", "src/app/(dashboard)/studio/teachers/team-settings/page.tsx", "team"],

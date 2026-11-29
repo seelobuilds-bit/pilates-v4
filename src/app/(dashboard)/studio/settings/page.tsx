@@ -1,15 +1,21 @@
 "use client"
 
-import { useState, useEffect, useRef, useContext } from "react"
+import { Suspense, useState, useEffect, useRef, useContext } from "react"
+import { useSearchParams } from "next/navigation"
 import { useDashboardLook } from "@/components/layout/dashboard-look-flag"
 import { SettingsFinder } from "@/components/settings/settings-finder"
 import {
+  DEFAULT_SETTINGS_HOME_TAB,
   SECTIONS_WITH_SHARED_SAVE,
+  SETTINGS_HOME_TABS,
+  type SettingsHomeTab,
+  settingsHomeTabFromQuery,
   SETTINGS_HOME_VIEW,
   SettingsSectionContext,
   type SettingsSection,
 } from "@/components/settings/settings-sections"
 import { PageHeader } from "@/components/ui/page-header"
+import { SegmentedControl } from "@/components/ui/segmented-control"
 import { buildEventsEmbedCode } from "@/lib/events-embed-code"
 import { useSession } from "next-auth/react"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
@@ -228,6 +234,15 @@ type StudioSettings = {
   }
 }
 
+/** Opens the tab a link asked for ("?tab=brand-app"), also when the link is followed from this page. */
+function SettingsTabFromLink({ onTab }: { onTab: (tab: SettingsHomeTab) => void }) {
+  const wanted = useSearchParams().get("tab")
+  useEffect(() => {
+    if (wanted) onTab(settingsHomeTabFromQuery(wanted))
+  }, [wanted, onTab])
+  return null
+}
+
 export default function SettingsPage() {
   // Today's look shows every card, exactly as before. The new look shows the Settings home, or the
   // one section a page asked for (see components/settings/settings-sections.ts).
@@ -235,7 +250,16 @@ export default function SettingsPage() {
   const sectionView = useContext(SettingsSectionContext)
   const view = sectionView ?? (look === "simple" ? SETTINGS_HOME_VIEW : null)
   const legacy = !view
-  const show = (section: SettingsSection) => !view || view.sections.includes(section)
+  // The Settings home shows one part at a time, as tabs across the page.
+  const homeTabs = view?.finder === true
+  const [homeTab, setHomeTab] = useState<SettingsHomeTab>(DEFAULT_SETTINGS_HOME_TAB)
+  const show = (section: SettingsSection) =>
+    !view || (homeTabs ? section === homeTab : view.sections.includes(section))
+  const chooseHomeTab = (tab: SettingsHomeTab) => {
+    setHomeTab(tab)
+    // Keep the tab in the address, so a refresh or a shared link opens the same one.
+    window.history.replaceState(null, "", `?tab=${tab}`)
+  }
   const { data: session, update: updateSession } = useSession()
   const isDemoSession = session?.user?.isDemoSession === true
   
@@ -893,9 +917,32 @@ export default function SettingsPage() {
         </div>
       ) : null}
 
-      <div className="max-w-3xl space-y-6">
+      {homeTabs ? (
+        <>
+          <Suspense fallback={null}>
+            <SettingsTabFromLink onTab={setHomeTab} />
+          </Suspense>
+          <SegmentedControl
+            look="tabs"
+            label="Settings"
+            value={homeTab}
+            onChange={chooseHomeTab}
+            options={SETTINGS_HOME_TABS}
+            className="mb-6"
+          />
+        </>
+      ) : null}
+
+      {/* The Settings home uses the whole page, two cards side by side; a single card stays a readable width. */}
+      <div
+        className={
+          homeTabs && homeTab !== "account"
+            ? "grid max-w-[1400px] grid-cols-1 items-start gap-6 lg:grid-cols-2"
+            : "max-w-3xl space-y-6"
+        }
+      >
         {isDemoSession && (
-          <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+          <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800 lg:col-span-2">
             Demo mode is read-only. Payment and settings writes are disabled, but the brand color preview is local to
             this browser and resets whenever someone enters the demo again.
           </div>
@@ -1400,7 +1447,7 @@ export default function SettingsPage() {
 
         {/* Studio Info */}
         {show("studio-details") && (
-        <Card className="border-0 shadow-sm">
+        <Card className={homeTabs ? "border-0 shadow-sm lg:order-first" : "border-0 shadow-sm"}>
           <CardHeader className="pb-4">
             <CardTitle className="text-lg flex items-center gap-2">
               <Building2 className="h-5 w-5 text-gray-400" />
@@ -1492,7 +1539,7 @@ export default function SettingsPage() {
 
         {/* Booking Page */}
         {show("website-links") && (
-        <Card className="border-0 shadow-sm">
+        <Card className={homeTabs ? "border-0 shadow-sm lg:col-span-2" : "border-0 shadow-sm"}>
           <CardHeader className="pb-4">
             <CardTitle className="text-lg flex items-center gap-2">
               <Globe className="h-5 w-5 text-gray-400" />
@@ -2251,7 +2298,7 @@ export default function SettingsPage() {
 
         {/* Branding */}
         {show("brand-app") && (
-        <Card className="border-0 shadow-sm">
+        <Card className={homeTabs ? "border-0 shadow-sm lg:order-first" : "border-0 shadow-sm"}>
           <CardHeader className="pb-4">
             <CardTitle className="text-lg flex items-center gap-2">
               <Palette className="h-5 w-5 text-gray-400" />
@@ -2375,7 +2422,7 @@ export default function SettingsPage() {
         )}
 
         {view && view.sections.some((section) => SECTIONS_WITH_SHARED_SAVE.has(section)) && (
-          <div className="sticky bottom-4 z-10 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-gray-200 bg-white p-3 shadow-md">
+          <div className="sticky bottom-4 z-10 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-gray-200 bg-white p-3 shadow-md lg:col-span-2">
             <p
               aria-live="polite"
               className={`min-w-0 flex-1 text-sm ${saveMessage ? (saveMessage.type === "success" ? "text-emerald-600" : "text-red-600") : "text-gray-500"}`}

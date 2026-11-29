@@ -78,12 +78,12 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   { label: "Teacher pay", area: "Team", where: "Employees › Payroll", href: "/studio/employees/payroll", words: "payroll salary hourly rate tax engagement payment rate wages" },
 
   // Studio settings (these stay on the Settings home)
-  { label: "Studio name, web address and currency", area: "Studio settings", where: "Settings › Studio details", href: SETTINGS, words: "name subdomain currency euro pound dollar" },
-  { label: "Country and time zone", area: "Studio settings", where: "Settings › Country and time zone", href: SETTINGS, words: "country timezone ireland uk" },
-  { label: "Logo and brand colour", area: "Studio settings", where: "Settings › Branding", href: SETTINGS, words: "logo primary color colour brand booking page look" },
-  { label: "Fonts, app name, app icon and splash picture", area: "Studio settings", where: "Settings › App Branding", href: SETTINGS, words: "font display body app store subtitle support email icon splash phone app" },
-  { label: "Booking page link and website codes", area: "Studio settings", where: "Settings › Booking Page", href: SETTINGS, words: "direct link embed code events box sign-in link website iframe" },
-  { label: "Your name and login email", area: "Studio settings", where: "Settings › Owner Account", href: SETTINGS, words: "owner account email login my account" },
+  { label: "Studio name, web address and currency", area: "Studio settings", where: "Settings › Studio details", href: `${SETTINGS}?tab=studio-details`, words: "name subdomain currency euro pound dollar" },
+  { label: "Country and time zone", area: "Studio settings", where: "Settings › Country and time zone", href: `${SETTINGS}?tab=studio-details`, words: "country timezone ireland uk" },
+  { label: "Logo and brand colour", area: "Studio settings", where: "Settings › Branding", href: `${SETTINGS}?tab=brand-app`, words: "logo primary color colour brand booking page look" },
+  { label: "Fonts, app name, app icon and splash picture", area: "Studio settings", where: "Settings › App Branding", href: `${SETTINGS}?tab=brand-app`, words: "font display body app store subtitle support email icon splash phone app" },
+  { label: "Booking page link and website codes", area: "Studio settings", where: "Settings › Booking Page", href: `${SETTINGS}?tab=website-links`, words: "direct link embed code events box sign-in link website iframe" },
+  { label: "Your name and login email", area: "Studio settings", where: "Settings › Owner Account", href: `${SETTINGS}?tab=account`, words: "owner account email login my account" },
 ]
 
 function normalise(text: string) {
