@@ -52,7 +52,7 @@ export function CopyEventLinkButtons({
           onCopied={(url) => setNotice(`Booking link copied: ${url}`)}
         />
         {!bookingPath ? (
-          <p className="text-sm text-gray-600">The booking link isn't available right now. Open the event and copy it from there.</p>
+          <p className="text-sm text-gray-600">The booking link isn&apos;t available right now. Open the event and copy it from there.</p>
         ) : null}
         {isEvent && subdomain ? (
           <Button

@@ -276,7 +276,8 @@ assert.equal(eventCovering.codes.length, 1)
 // The class pages render the panel in the slot the classes session marked, and save through the helper.
 for (const page of ["src/app/(dashboard)/studio/classes/new/page.tsx", "src/app/(dashboard)/studio/classes/[classTypeId]/page.tsx"]) {
   const source = read(page)
-  assert.match(source, /<section data-slot="who-can-book">\s*<ClassWhoCanBookPanel/)
+  // In the combined form the panel sits inside the class form's card, in the marked slot.
+  assert.match(source, /<section data-slot="who-can-book"[^>]*>\s*<Card[^>]*>\s*<CardContent[^>]*>\s*<ClassWhoCanBookPanel/)
   assert.match(source, /bookingFlowConfig: buildClassBookingFlowConfigForSave\(/)
 }
 
