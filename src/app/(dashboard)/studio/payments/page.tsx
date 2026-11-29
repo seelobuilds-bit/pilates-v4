@@ -20,7 +20,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { friendlyErrorMessage } from "@/lib/plain-words"
+import { describeStatus, friendlyErrorMessage } from "@/lib/plain-words"
 
 type ProviderAccountRecord = {
   id: string
@@ -337,7 +337,7 @@ export default function PaymentsPage() {
         setChargeFeedback(data.error || "Failed to create charge.")
         return
       }
-      setChargeFeedback(`Charge created successfully. Status: ${data.payment?.status || "PROCESSING"}`)
+      setChargeFeedback(`Charge sent. Payment: ${describeStatus("payment", data.payment?.status || "PROCESSING").toLowerCase()}.`)
       setManualAmount("")
       setManualDescription("")
       setManualChargeAttemptId("")

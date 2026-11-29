@@ -1,21 +1,28 @@
 import assert from "node:assert/strict"
 import {
+  cancellationReasonGroup,
   describeCancellationReason,
   describeCancellationType,
   describeCreditNotRestored,
   describeHours,
   describeLedgerReason,
+  describeStaffRole,
   describeStatus,
   formatFriendlyDate,
   formatFriendlyDateTime,
+  formatFriendlyDateWithYear,
+  formatFriendlyTime,
   formatMoneyPlain,
+  formatShortDate,
   friendlyErrorMessage,
   humanizeCode,
   isTechnicalErrorText,
+  linkifyEmailHtml,
   parseAuditText,
   shortLinkLabel,
   stripTrackingParams,
 } from "../../src/lib/plain-words"
+import { renderAutomationMessage } from "../../src/lib/marketing/automation-message"
 
 const noCodes = (text: string | null, label: string) => {
   assert.ok(text, `${label}: has words`)
@@ -233,7 +240,6 @@ assert.equal(formatFriendlyDateTime(null, "Europe/Dublin"), "")
 assert.equal(formatFriendlyDateTime("not a date", "Europe/Dublin"), "")
 assert.equal(formatFriendlyDate(evening, "Europe/London"), "Wednesday 2 December")
 {
-  const { formatShortDate } = require("../../src/lib/plain-words") as typeof import("../../src/lib/plain-words")
   assert.equal(formatShortDate("2026-11-13T10:00:00Z", "Europe/Dublin"), "13 Nov 2026")
   assert.equal(formatShortDate(null), "")
 }
@@ -256,7 +262,6 @@ assert.equal(describeCancellationType("NO_REFUND"), "Cancelled too late for a re
 
 // --- more dates and email links ------------------------------------------
 {
-  const { formatFriendlyTime, formatFriendlyDateWithYear, linkifyEmailHtml } = require("../../src/lib/plain-words") as typeof import("../../src/lib/plain-words")
   assert.equal(formatFriendlyTime(new Date("2026-12-02T18:30:00Z"), "Europe/Dublin"), "6:30pm")
   assert.equal(formatFriendlyTime(new Date("2026-07-02T08:05:00Z"), "Europe/London"), "9:05am")
   assert.equal(formatFriendlyDateWithYear(new Date("2026-11-30T12:00:00Z"), "Europe/Dublin"), "Monday 30 November 2026")
@@ -273,7 +278,6 @@ assert.equal(describeCancellationType("NO_REFUND"), "Cancelled too late for a re
 
 // --- automation messages: short link text in emails, shorter links in texts
 {
-  const { renderAutomationMessage } = require("../../src/lib/marketing/automation-message") as typeof import("../../src/lib/marketing/automation-message")
   const vars = { firstName: "Sarah", bookingLink: "https://www.thecurrent.app/reformed/book", formLink: "https://www.thecurrent.app/forms/abc", formTitle: "Health form" }
   const email = renderAutomationMessage({ channel: "EMAIL", subject: "Hi", body: "Book: {bookingLink}", htmlBody: "<p>Hi {firstName}, book here: {bookingLink}</p>", vars, optOutUrl: null })
   assert.match(email.htmlBody!, /book here: <a href="https:\/\/www\.thecurrent\.app\/reformed\/book">Book a class<\/a>/)
@@ -287,7 +291,6 @@ assert.equal(describeCancellationType("NO_REFUND"), "Cancelled too late for a re
 
 // --- grouping for reports --------------------------------------------------
 {
-  const { cancellationReasonGroup, describeStaffRole } = require("../../src/lib/plain-words") as typeof import("../../src/lib/plain-words")
   assert.equal(cancellationReasonGroup("Client cancelled via mobile (FREE); hoursUntilClass=22.2"), "Member cancelled in time")
   assert.equal(cancellationReasonGroup("Client cancelled (NO_REFUND); hoursUntilClass=2"), "Member cancelled too late")
   assert.equal(cancellationReasonGroup("Client cancelled (LATE); hoursUntilClass=2"), "Member cancelled too late")

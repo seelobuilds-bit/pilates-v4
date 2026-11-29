@@ -37,7 +37,7 @@ import {
   Copy,
   Users
 } from "lucide-react"
-import { friendlyErrorMessage } from "@/lib/plain-words"
+import { describeStatus, friendlyErrorMessage } from "@/lib/plain-words"
 
 interface Product {
   id: string
@@ -1126,10 +1126,10 @@ export default function StudioStorePage() {
                           order.status === "PROCESSING" ? "bg-amber-100 text-amber-700" :
                           "bg-gray-100 text-gray-700"
                         }`}>
-                          {order.status}
+                          {describeStatus("order", order.status)}
                         </Badge>
                         <p className="mt-2 text-xs text-gray-500">
-                          Payment {order.paymentStatus}
+                          Payment: {describeStatus("payment", order.paymentStatus).toLowerCase()}
                         </p>
                         <div className="mt-3 w-full sm:w-40">
                           <Select
@@ -1190,7 +1190,7 @@ export default function StudioStorePage() {
                           order.status === "SHIPPED" ? "bg-blue-100 text-blue-700" :
                           "bg-amber-100 text-amber-700"
                         }`}>
-                          {order.status}
+                          {describeStatus("order", order.status)}
                         </Badge>
                       </div>
                     </div>

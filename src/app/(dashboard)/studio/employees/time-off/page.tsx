@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { CalendarDays, CheckCircle2, Clock3, Loader2, RefreshCcw, XCircle } from "lucide-react"
-import { friendlyErrorMessage } from "@/lib/plain-words"
+import { describeStatus, friendlyErrorMessage, humanizeCode } from "@/lib/plain-words"
 
 type RequestStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED"
 type RequestType = "HOLIDAY" | "SICK" | "UNPAID" | "OTHER"
@@ -517,9 +517,9 @@ export default function StudioEmployeesTimeOffPage() {
                           key={request.id}
                           className={`absolute top-1 h-6 rounded-sm px-1 text-[10px] text-white ${colorClass}`}
                           style={{ left: `${leftPercent}%`, width: `${Math.max(widthPercent, 2)}%` }}
-                          title={`${request.type} • ${request.status} • ${formatDate(request.startDate)}-${formatDate(request.endDate)}`}
+                          title={`${humanizeCode(request.type)} • ${describeStatus("request", request.status)} • ${formatDate(request.startDate)}-${formatDate(request.endDate)}`}
                         >
-                          <span className="truncate block leading-6">{request.type}</span>
+                          <span className="truncate block leading-6">{humanizeCode(request.type)}</span>
                         </div>
                       )
                     })}
@@ -595,8 +595,8 @@ export default function StudioEmployeesTimeOffPage() {
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="text-sm font-semibold text-gray-900">{teacherName}</p>
-                        <Badge className={statusBadgeClass(request.status)}>{request.status}</Badge>
-                        <Badge variant="outline">{request.type}</Badge>
+                        <Badge className={statusBadgeClass(request.status)}>{describeStatus("request", request.status)}</Badge>
+                        <Badge variant="outline">{humanizeCode(request.type)}</Badge>
                         <Badge variant="secondary">{request.durationDays} day(s)</Badge>
                       </div>
                       <p className="text-sm text-gray-600">

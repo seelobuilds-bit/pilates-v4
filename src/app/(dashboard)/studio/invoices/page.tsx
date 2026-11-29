@@ -26,6 +26,7 @@ import {
 } from "lucide-react"
 import Link from "next/link"
 import { formatCurrency } from "@/lib/utils"
+import { humanizeCode } from "@/lib/plain-words"
 
 interface Invoice {
   id: string
@@ -170,7 +171,7 @@ export default function StudioInvoicesPage() {
       case "CANCELLED":
         return <Badge variant="secondary" className="bg-red-100 text-red-700">Cancelled</Badge>
       default:
-        return <Badge variant="secondary">{status}</Badge>
+        return <Badge variant="secondary">{humanizeCode(status)}</Badge>
     }
   }
 
