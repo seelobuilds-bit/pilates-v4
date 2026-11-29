@@ -69,6 +69,7 @@ import {
   MapPin,
   Package
 } from "lucide-react"
+import { friendlyErrorMessage } from "@/lib/plain-words"
 
 // Empty default data - real data will be fetched from API
 const defaultData = {
@@ -744,14 +745,14 @@ export default function ReportsPage() {
           savedAt: fetchedAt.getTime(),
         })
         if (isPartialResponse) {
-          setReportsError("Reports are temporarily degraded. Showing fallback data.")
+          setReportsError("Some report figures couldn't load just now, so a few may be missing")
         }
       } catch (error) {
         if (options?.signal?.aborted) return
         if (activeFetchRef.current !== fetchId) return
         console.error("Failed to fetch report data:", error)
         if (!isBackground) {
-          setReportsError(error instanceof Error ? error.message : "Failed to load reports")
+          setReportsError(friendlyErrorMessage(error, "The reports didn't load").replace(/\.$/, ""))
         }
       } finally {
         if (activeFetchRef.current === fetchId && !isBackground) {
@@ -1251,7 +1252,7 @@ export default function ReportsPage() {
       {reportsError && (
         <Card className="mb-4 border border-red-200 bg-red-50">
           <CardContent className="p-3 text-sm text-red-700">
-            {reportsError}. Try a shorter date range if this persists.
+            {reportsError}. If it keeps happening, try a shorter date range.
           </CardContent>
         </Card>
       )}
