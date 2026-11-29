@@ -84,6 +84,32 @@ function placeClasses<T extends ScheduleCardClass>(classes: T[], dayStart: numbe
   return placed
 }
 
+/** Earliest start and latest end (minutes after midnight, each class in its own time) of a set of classes. */
+function minuteSpan(classes: ScheduleCardClass[]) {
+  let earliest = 24 * 60
+  let latest = 0
+  for (const cls of classes) {
+    const start = minutesOfDay(cls.startTime, getClassTimeZone(cls))
+    const length = Math.round((new Date(cls.endTime).getTime() - new Date(cls.startTime).getTime()) / 60000)
+    earliest = Math.min(earliest, start)
+    latest = Math.max(latest, Math.min(24 * 60, start + Math.max(length, MIN_CARD_HEIGHT / PX_PER_MINUTE)))
+  }
+  return classes.length > 0 ? { start: earliest, end: latest } : null
+}
+
+/**
+ * The studio's opening hours for the Day view: from the earliest class to the latest one in the
+ * whole week, across every location, rounded out to whole hours and never shorter than 7am to 8pm.
+ * Every day then shows the full studio day, so a quiet Sunday doesn't shrink to a few hours.
+ */
+export function studioDayHours(weekClasses: ScheduleCardClass[]) {
+  const span = minuteSpan(weekClasses)
+  return {
+    start: Math.max(0, Math.floor(Math.min(span?.start ?? 7 * 60, 7 * 60) / 60) * 60),
+    end: Math.min(24 * 60, Math.ceil(Math.max(span?.end ?? 20 * 60, 20 * 60) / 60) * 60),
+  }
+}
+
 export function DayTimeline<T extends ScheduleCardClass & { locationId: string }>({
   classes,
   columns,
@@ -91,8 +117,14 @@ export function DayTimeline<T extends ScheduleCardClass & { locationId: string }
   timeZone,
   renderCard,
   onColumnClick,
+  hours: studioHours,
+  dayKey,
 }: {
   classes: T[]
+  /** The studio day to show (see studioDayHours); the day's own classes always fit as well. */
+  hours?: { start: number; end: number }
+  /** Changes when another day is shown, so the view scrolls to its first class again. */
+  dayKey?: string
   /** One per location when the whole studio is showing; one column otherwise. */
   columns: TimelineColumn[]
   isToday: boolean
@@ -111,25 +143,18 @@ export function DayTimeline<T extends ScheduleCardClass & { locationId: string }
 
   const singleColumn = columns.length <= 1
 
-  const { dayStart, dayEnd, placedByColumn } = useMemo(() => {
-    let earliest = 24 * 60
-    let latest = 0
-    for (const cls of classes) {
-      const timeZoneForClass = getClassTimeZone(cls)
-      const start = minutesOfDay(cls.startTime, timeZoneForClass)
-      const length = Math.round((new Date(cls.endTime).getTime() - new Date(cls.startTime).getTime()) / 60000)
-      earliest = Math.min(earliest, start)
-      latest = Math.max(latest, Math.min(24 * 60, start + Math.max(length, MIN_CARD_HEIGHT / PX_PER_MINUTE)))
-    }
-    const start = classes.length > 0 ? Math.floor(earliest / 60) * 60 : 7 * 60
-    const end = classes.length > 0 ? Math.min(24 * 60, Math.max(start + 3 * 60, Math.ceil(latest / 60) * 60)) : 20 * 60
+  const { dayStart, dayEnd, firstClassMinute, placedByColumn } = useMemo(() => {
+    const span = minuteSpan(classes)
+    const base = studioHours ?? studioDayHours(classes)
+    const start = Math.floor(Math.min(base.start, span?.start ?? base.start) / 60) * 60
+    const end = Math.min(24 * 60, Math.ceil(Math.max(base.end, span?.end ?? base.end) / 60) * 60)
     const byColumn = new Map<string, Placed<T>[]>()
     for (const column of columns) {
       const inColumn = singleColumn ? classes : classes.filter((cls) => cls.locationId === column.id)
       byColumn.set(column.id, placeClasses(inColumn, start))
     }
-    return { dayStart: start, dayEnd: end, placedByColumn: byColumn }
-  }, [classes, columns, singleColumn])
+    return { dayStart: start, dayEnd: end, firstClassMinute: span?.start ?? null, placedByColumn: byColumn }
+  }, [classes, columns, singleColumn, studioHours])
 
   const height = (dayEnd - dayStart) * PX_PER_MINUTE
   const hours: number[] = []
@@ -137,13 +162,14 @@ export function DayTimeline<T extends ScheduleCardClass & { locationId: string }
   const nowMinute = isToday ? minutesOfDay(new Date(now), timeZone) : null
   const showNow = nowMinute !== null && nowMinute >= dayStart && nowMinute <= dayEnd
 
-  // Open on the first class, or on "now" when looking at today.
+  // Open on "now" when looking at today, otherwise on the day's first class.
   useEffect(() => {
     const box = scrollRef.current
     if (!box) return
-    box.scrollTop = showNow && nowMinute !== null ? Math.max(0, (nowMinute - dayStart) * PX_PER_MINUTE - 120) : 0
-    // Only when the day itself changes, not on every refresh.
-  }, [dayStart, dayEnd, isToday])
+    const target = showNow && nowMinute !== null ? nowMinute - 60 : firstClassMinute !== null ? firstClassMinute - 15 : dayStart
+    box.scrollTop = Math.max(0, (target - dayStart) * PX_PER_MINUTE)
+    // Only when another day is shown, not on every refresh.
+  }, [dayKey, isToday, dayStart])
 
   const gridColumns = `${GUTTER}px repeat(${Math.max(1, columns.length)}, minmax(${singleColumn ? 0 : MIN_COLUMN_WIDTH}px, 1fr))`
   const minWidth = singleColumn ? undefined : GUTTER + columns.length * (MIN_COLUMN_WIDTH + 1)

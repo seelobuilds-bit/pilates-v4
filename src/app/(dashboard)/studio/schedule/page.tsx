@@ -54,7 +54,7 @@ import {
   type ScheduleCardBooking,
   type TimelineCardSize,
 } from "@/components/schedule/schedule-class-card"
-import { DayTimeline } from "@/components/schedule/day-timeline"
+import { DayTimeline, studioDayHours } from "@/components/schedule/day-timeline"
 import { ScheduleTimeOffCard, ScheduleWeekGrid, locationDotColors } from "@/components/schedule/schedule-week-grid"
 import { getScheduleWeekDates, groupClassesByWeekday, groupTimeOffByWeekday, mondayFirstDayIndex } from "@/lib/schedule-week"
 import { ScheduleDatePickerButton, ScheduleLocationPicker } from "@/components/schedule/schedule-toolbar"
@@ -865,6 +865,8 @@ export default function SchedulePage() {
     ? activeLocations.map((location) => ({ id: location.id, name: location.name, dot: locationDotMap[location.id] || null }))
     : [{ id: filterLocation, name: locations.find((location) => location.id === filterLocation)?.name || "All locations", dot: null }]
   const dayTimeGroups = groupByStartTime(dayClasses)
+  // The Day view shows the studio's whole day (earliest to latest class this week, all locations).
+  const studioHours = useMemo(() => studioDayHours(classes), [classes])
   const todayIndex = getMondayFirstDayIndex(new Date().getDay())
   const isDayToday = weekOffset === 0 && dayIndex === todayIndex
   const dayTimeZone = dayClasses[0]
@@ -1535,6 +1537,8 @@ export default function SchedulePage() {
                         <DayTimeline
                           classes={dayClasses}
                           columns={dayColumns}
+                          hours={studioHours}
+                          dayKey={toDateKey(dayDate)}
                           isToday={isDayToday}
                           timeZone={dayTimeZone}
                           onColumnClick={changeLocation}
