@@ -11,7 +11,7 @@ import { SETTINGS_AREAS, SETTINGS_INDEX, searchSettingsIndex, type SettingsIndex
 // Old bookmarks pointed at a spot on the long Settings page. On the new look those spots have
 // moved, so the bookmark is sent on to where the setting lives now.
 const MOVED_ANCHORS: Record<string, string> = {
-  "#gift-credits": "/studio/marketing?tab=offers&section=gifts",
+  "#gift-credits": "/studio/offers?section=gifts",
   "#booking-settings": "/studio/booking-flow",
   "#schedule-settings": "/studio/schedule/settings",
 }

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { SettingsShortcuts } from "@/components/settings/settings-shortcut"
+import { useDashboardLook } from "@/components/layout/dashboard-look-flag"
 import { Card, CardContent } from "@/components/ui/card"
 import { Switch } from "@/components/ui/switch"
 import { Badge } from "@/components/ui/badge"
@@ -273,6 +274,10 @@ const defaultAutomationTemplates = [
 
 export default function MarketingPage() {
   const router = useRouter()
+  // New look: the four figures' icons are all the studio's colour. Today's look keeps its colours.
+  const oneColour = useDashboardLook() === "simple"
+  const tileClass = (legacy: string) => `w-12 h-12 rounded-xl flex items-center justify-center ${oneColour ? "bg-studio-tint" : legacy}`
+  const iconClass = (legacy: string) => `h-6 w-6 ${oneColour ? "text-studio-deep" : legacy}`
   // "Fill quiet classes" is only suggested once CURRENT has switched it on for the studio.
   const fillQuietClassesAvailable = useFillQuietClassesAvailable()
   const [automations, setAutomations] = useState<Automation[]>([])
@@ -583,8 +588,8 @@ export default function MarketingPage() {
                 <p className="text-3xl font-bold text-gray-900">{subscriberStats ? subscriberStats.email : "…"}</p>
                 <p className="text-xs text-gray-400 mt-1">With email address</p>
               </div>
-              <div className="w-12 h-12 rounded-xl bg-violet-50 flex items-center justify-center">
-                <Mail className="h-6 w-6 text-violet-500" />
+              <div className={tileClass("bg-violet-50")}>
+                <Mail className={iconClass("text-violet-500")} />
               </div>
             </div>
           </CardContent>
@@ -598,8 +603,8 @@ export default function MarketingPage() {
                 <p className="text-3xl font-bold text-gray-900">{subscriberStats ? subscriberStats.sms : "…"}</p>
                 <p className="text-xs text-gray-400 mt-1">With phone number</p>
               </div>
-              <div className="w-12 h-12 rounded-xl bg-blue-50 flex items-center justify-center">
-                <MessageSquare className="h-6 w-6 text-blue-500" />
+              <div className={tileClass("bg-blue-50")}>
+                <MessageSquare className={iconClass("text-blue-500")} />
               </div>
             </div>
           </CardContent>
@@ -613,8 +618,8 @@ export default function MarketingPage() {
                 <p className="text-3xl font-bold text-gray-900">{activeAutomations}</p>
                 <p className="text-xs text-gray-400 mt-1">{automations.length} total</p>
               </div>
-              <div className="w-12 h-12 rounded-xl bg-amber-50 flex items-center justify-center">
-                <Zap className="h-6 w-6 text-amber-500" />
+              <div className={tileClass("bg-amber-50")}>
+                <Zap className={iconClass("text-amber-500")} />
               </div>
             </div>
           </CardContent>
@@ -628,8 +633,8 @@ export default function MarketingPage() {
                 <p className="text-3xl font-bold text-gray-900">{campaigns.length}</p>
                 <p className="text-xs text-gray-400 mt-1">{campaigns.filter(c => c.status === "SENT").length} sent</p>
               </div>
-              <div className="w-12 h-12 rounded-xl bg-teal-50 flex items-center justify-center">
-                <Send className="h-6 w-6 text-teal-500" />
+              <div className={tileClass("bg-teal-50")}>
+                <Send className={iconClass("text-teal-500")} />
               </div>
             </div>
           </CardContent>

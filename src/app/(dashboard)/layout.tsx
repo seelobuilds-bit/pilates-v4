@@ -3,11 +3,12 @@ import { cookies } from "next/headers"
 import { getSession } from "@/lib/session"
 import { Sidebar } from "@/components/layout/sidebar"
 import { DashboardLookFlag } from "@/components/layout/dashboard-look-flag"
+import { DashboardPopupBrand } from "@/components/layout/dashboard-popup-brand"
 import { DemoEntryScrollReset } from "@/components/layout/demo-entry-scroll-reset"
 import { StudioDateLocale } from "@/components/layout/studio-date-locale"
 import { SupportWidget } from "@/components/support/support-widget"
 import { StudioSupportAccessBanner } from "@/components/layout/studio-support-access-banner"
-import { buildDashboardBrandCssVariables, resolveDashboardDeepColor } from "@/lib/dashboard-brand"
+import { DEFAULT_DASHBOARD_BRAND, buildDashboardBrandCssVariables, resolveDashboardDeepColor } from "@/lib/dashboard-brand"
 import { DEMO_THEME_PRIMARY_COLOR_COOKIE, resolveDemoThemePrimaryColor } from "@/lib/demo-theme"
 import { getStudioShellContext } from "@/lib/studio-shell-context"
 import type { CSSProperties } from "react"
@@ -42,6 +43,12 @@ export default async function DashboardLayout({
       (buildDashboardBrandCssVariables(studioPrimaryColor) as CSSProperties)
     : undefined
 
+  const brandRecord = brandVariables as Record<string, string> | undefined
+  const popupBrand =
+    brandRecord && brandRecord["--studio-deep"] !== DEFAULT_DASHBOARD_BRAND
+      ? { accent: brandRecord["--studio-600"], strong: brandRecord["--studio-700"], soft: brandRecord["--studio-50"] }
+      : null
+
   return (
     // dash-frame: phone and accessibility fixes only (globals.css); the look is unchanged.
     // On phones the sidebar's top bar sits in the page flow (column), from lg up it is a row as before.
@@ -49,6 +56,8 @@ export default async function DashboardLayout({
       className={`app-ui-scope dash-frame flex h-dvh min-h-screen flex-col overflow-x-hidden bg-gray-50 lg:flex-row ${isStudioScopedRole ? "studio-brand-scope" : ""}`}
       style={brandVariables}
     >
+      {/* Pop-ups open outside this frame; give them the studio's colour too (not needed for CURRENT's red). */}
+      {popupBrand ? <DashboardPopupBrand accent={popupBrand.accent} strong={popupBrand.strong} soft={popupBrand.soft} /> : null}
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[150] focus:rounded-md focus:bg-white focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-gray-900 focus:shadow-lg focus:ring-2 focus:ring-ring"
@@ -58,7 +67,7 @@ export default async function DashboardLayout({
       <StudioDateLocale country={studioShellContext?.studioCountry} />
       <Sidebar initialModuleAccess={studioShellContext ?? undefined} />
       {/* className stays the first attribute: scripts/tests/support-widget-layout-logic.ts reads it. */}
-      <main className="app-scrollbar min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain bg-gray-50 pb-[calc(env(safe-area-inset-bottom)+5.5rem)] focus:outline-none lg:pb-8" id="main-content" tabIndex={-1}>
+      <main className="app-scrollbar min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain bg-gray-50 pb-[calc(env(safe-area-inset-bottom)+5.5rem)] [--dash-pad-b:calc(env(safe-area-inset-bottom)+5.5rem)] focus:outline-none lg:pb-8 lg:[--dash-pad-b:2rem]" id="main-content" tabIndex={-1}>
         <DemoEntryScrollReset />
         {session.user.supportAccess ? (
           <StudioSupportAccessBanner
