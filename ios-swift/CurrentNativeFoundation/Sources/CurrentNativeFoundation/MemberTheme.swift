@@ -200,9 +200,10 @@ enum MemberFormat {
         return "Evening"
     }
 
-    /// The same studio photo for the same class every time. Nil when the studio has no photos.
+    /// The class's own photo when it has one; otherwise the same studio photo for the same class every
+    /// time. Nil when there is neither.
     static func photo(for card: NativeBookingCard, in photos: [URL]) -> URL? {
-        photo(for: card.sessionId ?? card.id, in: photos)
+        card.photoURL ?? photo(for: card.sessionId ?? card.id, in: photos)
     }
 
     static func photo(for key: String, in photos: [URL]) -> URL? {

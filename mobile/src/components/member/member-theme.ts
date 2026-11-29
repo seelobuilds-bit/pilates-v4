@@ -123,6 +123,12 @@ export function useMemberTheme(): MemberTheme {
 }
 
 /** One of the studio's photos for this class, the same one every time; null when there are none. */
+/** The class's own photo when it has one (https only); otherwise one of the studio's photos, the same one every time. */
+export function classPhoto(item: { id: string; classType: { imageUrl?: string | null } }, photos: string[] | null | undefined) {
+  const own = String(item.classType.imageUrl || "").trim()
+  return /^https:\/\//i.test(own) ? own : photoFor(photos, item.id)
+}
+
 export function photoFor(photos: string[] | null | undefined, key: string) {
   if (!photos || photos.length === 0) return null
   let hash = 0
