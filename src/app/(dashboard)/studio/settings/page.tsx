@@ -19,7 +19,7 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
-import { buildStudioBrandCssVariables } from "@/lib/brand-color"
+import { buildDashboardBrandCssVariables } from "@/lib/dashboard-brand"
 import { DEMO_THEME_PRIMARY_COLOR_COOKIE, resolveDemoThemePrimaryColor } from "@/lib/demo-theme"
 import { EMBED_FONT_OPTIONS, EmbedFontKey, isEmbedFontKey } from "@/lib/embed-fonts"
 import { BookingLookSettings } from "@/components/studio/booking-look-settings"
@@ -346,7 +346,7 @@ export default function SettingsPage() {
     const root = document.querySelector(".studio-brand-scope") as HTMLElement | null
     if (!root) return
 
-    const variables = buildStudioBrandCssVariables(resolvedPrimaryColor)
+    const variables = buildDashboardBrandCssVariables(resolvedPrimaryColor)
     for (const [property, value] of Object.entries(variables)) {
       root.style.setProperty(property, value)
     }
