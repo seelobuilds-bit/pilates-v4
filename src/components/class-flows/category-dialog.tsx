@@ -37,7 +37,7 @@ export function ClassFlowCategoryDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => (!next ? onClose() : null)}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="app-ui-scope sm:max-w-md">
         <DialogHeader>
           <DialogTitle>New category</DialogTitle>
           <DialogDescription>Categories are the folders your class flows sit in.</DialogDescription>

@@ -84,6 +84,16 @@ export const TRAINING_TYPE_OPTIONS = [
   { value: "custom", label: "Custom Training" },
 ]
 
+/** Training types are saved as short codes ("reformer-basics"); show their names instead. */
+export function trainingTypeLabel(value: string | null | undefined) {
+  if (!value) return "Training"
+  const known = TRAINING_TYPE_OPTIONS.find((option) => option.value === value)
+  if (known) return known.label
+  if (value === "teacher-training-request") return "Instructor training"
+  if (value === "class-flow-request") return "Class flow"
+  return value
+}
+
 export const SERVICE_TYPE_OPTIONS = [
   { value: "PHYSIO", label: "Physio Session" },
   { value: "SERVICE", label: "General Service Session" },

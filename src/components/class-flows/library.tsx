@@ -231,19 +231,19 @@ export function ClassFlowLibrary<T extends LibraryItem>({
           ) : null}
         </div>
 
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <div className="relative flex-1">
+        <div className="flex gap-2">
+          <div className="relative min-w-0 flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
             <Input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search by title or tag"
+              placeholder="Search"
               className="border-gray-200 bg-white pl-9"
               aria-label="Search class flows"
             />
           </div>
           <Select value={level} onValueChange={setLevel}>
-            <SelectTrigger className="border-gray-200 bg-white sm:w-44" aria-label="Level">
+            <SelectTrigger className="w-36 shrink-0 border-gray-200 bg-white sm:w-44" aria-label="Level">
               <SelectValue placeholder="All levels" />
             </SelectTrigger>
             <SelectContent>
@@ -301,6 +301,7 @@ export function ClassFlowLibrary<T extends LibraryItem>({
                       variant="outline"
                       size="sm"
                       className="shrink-0"
+                      aria-label={`${addLabel} to ${category.name}`}
                       onClick={() => onAddToCategory(category.id)}
                     >
                       <Plus className="h-4 w-4 sm:mr-1.5" />
@@ -330,7 +331,7 @@ export function ClassFlowLibrary<T extends LibraryItem>({
                     }
                   />
                 ) : (
-                  <div className="grid grid-cols-1 gap-4 min-[480px]:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+                  <div className="grid grid-cols-1 gap-4 min-[480px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                     {items.map((item) => (
                       <ClassFlowContentCard
                         key={item.id}

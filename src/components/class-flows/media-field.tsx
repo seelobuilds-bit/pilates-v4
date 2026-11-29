@@ -133,6 +133,12 @@ export function ClassFlowMediaField({
             </div>
           ) : (
             <>
+              {progress?.error ? (
+                <div className="mb-3 rounded-xl border border-red-200 bg-red-50/60 p-3">
+                  <UploadProgress {...progress} />
+                  <p className="mt-1 text-xs text-red-700">Choose the file again to retry.</p>
+                </div>
+              ) : null}
               <button
                 type="button"
                 onClick={choose}
@@ -168,11 +174,6 @@ export function ClassFlowMediaField({
                   {isVideo ? "MP4 or MOV. On a phone you can film it now." : "PDF files"}
                 </span>
               </button>
-              {progress?.error ? (
-                <div className="mt-3 rounded-xl border border-red-200 bg-red-50/60 p-3">
-                  <UploadProgress {...progress} />
-                </div>
-              ) : null}
             </>
           )}
         </div>
@@ -224,8 +225,8 @@ export function ClassFlowThumbnailField({
         }}
         className="hidden"
       />
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
-        <div className="relative aspect-video w-full shrink-0 overflow-hidden rounded-lg border border-gray-200 bg-gray-50 sm:w-40">
+      <div className="flex items-start gap-3">
+        <div className="relative aspect-video w-28 shrink-0 overflow-hidden rounded-lg border border-gray-200 bg-gray-50 sm:w-40">
           {showImage ? (
             <img src={value} alt="" className="h-full w-full object-cover" onError={() => setFailed(value)} />
           ) : (
@@ -235,7 +236,7 @@ export function ClassFlowThumbnailField({
           )}
         </div>
         <div className="min-w-0 flex-1 space-y-2">
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" size="sm" onClick={() => inputRef.current?.click()} disabled={uploading}>
               {uploading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <UploadCloud className="mr-2 h-4 w-4" />}
               {value ? "Change picture" : "Upload picture"}

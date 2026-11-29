@@ -32,6 +32,7 @@ import {
   formatMinutes,
   requestStatusBadgeClass,
   requestStatusLabel,
+  trainingTypeLabel,
 } from "@/components/class-flows/labels"
 import { cn } from "@/lib/utils"
 import {
@@ -1046,7 +1047,7 @@ export default function ClassFlowsAdminView({
                   }
                   details={[
                     ["Type", requestKindLabel(requestKind)],
-                    ...(requestKind !== "CLASS_FLOW" ? ([["Subtype", getTrainingSubtype(request)]] as [string, ReactNode][]) : []),
+                    ...(requestKind !== "CLASS_FLOW" ? ([["Subtype", trainingTypeLabel(getTrainingSubtype(request))]] as [string, ReactNode][]) : []),
                     ["Description", request.description],
                     ["Submitted", new Date(request.createdAt).toLocaleString()],
                     ["Requested by", personName(request)],
@@ -1084,7 +1085,7 @@ export default function ClassFlowsAdminView({
                 <RequestRow
                   key={request.id}
                   request={request}
-                  kindLabel={getTrainingSubtype(request)}
+                  kindLabel={trainingTypeLabel(getTrainingSubtype(request))}
                   subtitle={`From ${personName(request)}`}
                   expanded={expandedRequestId === request.id}
                   onToggle={() => setExpandedRequestId(expandedRequestId === request.id ? null : request.id)}
@@ -1147,12 +1148,12 @@ export default function ClassFlowsAdminView({
                 key={request.id}
                 request={request}
                 kindLabel="HQ request"
-                subtitle={`${getTrainingSubtype(request)} · ${request.attendeeCount} attendee${request.attendeeCount > 1 ? "s" : ""}`}
+                subtitle={`${trainingTypeLabel(getTrainingSubtype(request))} · ${request.attendeeCount} attendee${request.attendeeCount > 1 ? "s" : ""}`}
                 expanded={expandedRequestId === request.id}
                 onToggle={() => setExpandedRequestId(expandedRequestId === request.id ? null : request.id)}
                 details={[
                   ["Description", request.description],
-                  ["Training type", getTrainingSubtype(request)],
+                  ["Training type", trainingTypeLabel(getTrainingSubtype(request))],
                   ["Submitted", new Date(request.createdAt).toLocaleString()],
                   ["Requested by", personName(request)],
                   ["Contact", `${request.contactName} (${request.contactEmail})`],
@@ -1193,7 +1194,7 @@ export default function ClassFlowsAdminView({
                 expanded={expandedRequestId === request.id}
                 onToggle={() => setExpandedRequestId(expandedRequestId === request.id ? null : request.id)}
                 details={[
-                  ["Training type", getTrainingSubtype(request)],
+                  ["Training type", trainingTypeLabel(getTrainingSubtype(request))],
                   ["Description", request.description],
                   ["Scheduled", scheduledText(request) ?? "Not set"],
                   [
@@ -1214,7 +1215,7 @@ export default function ClassFlowsAdminView({
 
       {/* Training request */}
       <Dialog open={showTrainingRequest} onOpenChange={(open) => (!open ? resetTrainingRequestModal() : null)}>
-        <DialogContent className="gap-0 p-0 sm:max-w-2xl">
+        <DialogContent className="app-ui-scope gap-0 p-0 sm:max-w-2xl">
           <DialogHeader className="border-b border-gray-100 px-5 py-4 pr-12 sm:px-6">
             <DialogTitle>
               {trainingModalMode === "internal"
@@ -1584,7 +1585,7 @@ export default function ClassFlowsAdminView({
       />
 
       <Dialog open={Boolean(previewContent)} onOpenChange={(open) => !open && setPreviewContent(null)}>
-        <DialogContent className="max-h-[88dvh] overflow-y-auto sm:max-w-3xl">
+        <DialogContent className="app-ui-scope max-h-[88dvh] overflow-y-auto sm:max-w-3xl">
           <DialogHeader className="pr-8">
             <DialogTitle className="text-left leading-snug">{previewContent?.title || "Class flow preview"}</DialogTitle>
             {previewContent ? (
@@ -1653,14 +1654,14 @@ function StatTile({
   highlight?: boolean
 }) {
   return (
-    <div className="rounded-xl border border-gray-200 bg-white p-4">
+    <div className="rounded-xl border border-gray-200 bg-white px-3.5 py-3 sm:p-4">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-sm text-gray-500">{label}</p>
+        <p className="text-xs text-gray-500 sm:text-sm">{label}</p>
         <span className={cn("[&_svg]:h-4 [&_svg]:w-4", highlight ? "text-violet-600" : "text-gray-300")} aria-hidden="true">
           {icon}
         </span>
       </div>
-      <p className="mt-2 text-2xl font-semibold tabular-nums text-gray-900">{value.toLocaleString()}</p>
+      <p className="mt-1 text-xl font-semibold tabular-nums text-gray-900 sm:mt-2 sm:text-2xl">{value.toLocaleString()}</p>
     </div>
   )
 }

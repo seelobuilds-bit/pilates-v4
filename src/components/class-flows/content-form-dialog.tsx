@@ -55,7 +55,7 @@ const TYPE_CHOICES: { value: ClassFlowContentType; label: string; Icon: typeof V
 function FormSection({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="space-y-4">
-      <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-400">{title}</h3>
+      <p className="text-xs font-semibold uppercase tracking-wide text-gray-400">{title}</p>
       {children}
     </section>
   )
@@ -95,7 +95,7 @@ export function ClassFlowContentFormDialog<V extends ContentFormValues>({
   return (
     <Dialog open={open} onOpenChange={(next) => (!next ? onClose() : null)}>
       <DialogContent
-        className="gap-0 p-0 sm:max-w-2xl"
+        className="app-ui-scope gap-0 p-0 sm:max-w-2xl"
         onInteractOutside={(event) => {
           // Don't lose a video that is still uploading by tapping next to the box.
           if (busy) event.preventDefault()
@@ -290,7 +290,7 @@ export function ClassFlowContentFormDialog<V extends ContentFormValues>({
             <label className="flex cursor-pointer items-center justify-between gap-4 px-4 py-3">
               <span>
                 <span className="block text-sm font-medium text-gray-900">Featured</span>
-                <span className="block text-xs text-gray-500">Shown first and marked with a star.</span>
+                <span className="block text-xs text-gray-500">Marked as featured with a star.</span>
               </span>
               <Switch checked={values.isFeatured} onCheckedChange={(checked) => set({ isFeatured: checked })} />
             </label>
