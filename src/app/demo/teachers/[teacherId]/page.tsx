@@ -553,19 +553,20 @@ export default function TeacherDetailPage({
 
       {/* Tabs */}
       <div className="space-y-6">
-        <div className="app-scrollbar -mx-1 overflow-x-auto px-1 pb-1">
-          <SegmentedControl
-            label="Teacher page sections"
-            value={tab}
-            onChange={setTab}
-            options={[
-              { value: "reports", label: "Reports", icon: <BarChart3 /> },
-              { value: "schedule", label: "Schedule", icon: <Calendar /> },
-              { value: "profile", label: "Profile", icon: <Users /> },
-              { value: "invoices", label: "Invoices", icon: <FileText /> },
-            ]}
-          />
-        </div>
+        {/* Phones: the four sections share the width, without icons, so none is cut off */}
+        <SegmentedControl
+          label="Teacher page sections"
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: "reports", label: "Reports", icon: <BarChart3 className="hidden sm:block" /> },
+            { value: "schedule", label: "Schedule", icon: <Calendar className="hidden sm:block" /> },
+            { value: "profile", label: "Profile", icon: <Users className="hidden sm:block" /> },
+            { value: "invoices", label: "Invoices", icon: <FileText className="hidden sm:block" /> },
+          ]}
+          fullWidth
+          className="sm:inline-flex sm:w-auto [&_button]:px-2 sm:[&_button]:px-3.5"
+        />
 
         {/* Reports Tab */}
         {tab === "reports" ? (
