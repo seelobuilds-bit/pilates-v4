@@ -71,6 +71,16 @@ export const MARKETING_PREVIEW_VARIABLES: Readonly<Record<string, string>> = {
   packExpiryDate: "Friday, 30 October 2026",
   // A made-up sample: previews never show or make a real member's refer a friend link.
   referralLink: "https://studio.example/r/AVA7K2Q",
+  // Older class names, still filled in by class automations.
+  classDate: "Thursday",
+  classTime: "9:30 AM",
+  // "Fill quiet classes": a made-up regular's usual Thursday class, which has room
+  // (the same samples the automation test send uses).
+  classWeekday: "Thursday",
+  classDay: "Thursday",
+  spotsLeft: "3 spots",
+  timesBooked: "5",
+  classBookingLink: "https://studio.example/book",
 }
 
 const BUILDER_METADATA_PREFIX = "current-email-builder:"

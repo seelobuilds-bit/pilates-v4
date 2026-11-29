@@ -1,4 +1,5 @@
 import { StudioCountry } from "@prisma/client"
+import { formatLocalDate, formatLocalDateTime } from "./date-locale"
 
 export const COMMON_TIMEZONE_OPTIONS = [
   "Europe/Dublin",
@@ -159,7 +160,7 @@ export function formatDateInTimeZone(
   options: Intl.DateTimeFormatOptions = {}
 ) {
   const resolvedDate = typeof date === "string" ? new Date(date) : date
-  return resolvedDate.toLocaleDateString("en-US", { timeZone, ...options })
+  return formatLocalDate(resolvedDate, { timeZone, ...options })
 }
 
 export function formatTimeInTimeZone(
@@ -195,7 +196,7 @@ export function formatDateTimeInTimeZone(
   options: Intl.DateTimeFormatOptions = {}
 ) {
   const resolvedDate = typeof date === "string" ? new Date(date) : date
-  return resolvedDate.toLocaleString("en-US", { timeZone, ...options })
+  return formatLocalDateTime(resolvedDate, { timeZone, ...options })
 }
 
 export function formatTimeZoneAbbreviation(date: Date | string, timeZone: string) {

@@ -52,6 +52,7 @@ import {
   Search,
   BadgeCheck
 } from "lucide-react"
+import { formatLocalDateTime } from "@/lib/date-locale"
 
 interface TrainingCategory {
   id: string
@@ -2007,7 +2008,7 @@ export default function SocialMediaPage() {
                             <Radio className="h-16 w-16 mx-auto mb-4" />
                             <p className="text-xl font-semibold">Live Session</p>
                             {selectedModule.liveDate && (
-                              <p className="opacity-80">{new Date(selectedModule.liveDate).toLocaleString()}</p>
+                              <p className="opacity-80">{formatLocalDateTime(new Date(selectedModule.liveDate))}</p>
                             )}
                           </>
                         ) : selectedModule.isInPerson ? (

@@ -8,6 +8,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
+import { formatLocalDate } from "@/lib/date-locale"
 
 const MEMBER_PAGE_SIZE = 100
 
@@ -271,7 +272,7 @@ export default function SegmentDetailPage() {
                       <p className="font-medium text-gray-900">{client.firstName} {client.lastName}</p>
                       <p className="truncate text-gray-500">{client.email}</p>
                     </div>
-                    <span className="text-gray-500">{client.lastBookingAt ? new Date(client.lastBookingAt).toLocaleDateString() : "No bookings"}</span>
+                    <span className="text-gray-500">{client.lastBookingAt ? formatLocalDate(new Date(client.lastBookingAt)) : "No bookings"}</span>
                     <span className="text-gray-900">{client.totalBookings}</span>
                     <span className="text-gray-900">{client.credits}</span>
                   </div>

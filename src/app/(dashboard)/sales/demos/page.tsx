@@ -27,6 +27,7 @@ import {
   Bell,
   Sparkles
 } from "lucide-react"
+import { formatLocalDateTime } from "@/lib/date-locale"
 
 interface Demo {
   id: string
@@ -147,7 +148,7 @@ export default function SalesDemosPage() {
 
   const formatDate = (date: string | null) => {
     if (!date) return "-"
-    return new Date(date).toLocaleString("en-US", {
+    return formatLocalDateTime(new Date(date), {
       month: "short",
       day: "numeric",
       hour: "numeric",

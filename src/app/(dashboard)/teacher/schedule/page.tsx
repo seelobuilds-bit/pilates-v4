@@ -26,6 +26,7 @@ import {
   List,
   Search
 } from "lucide-react"
+import { formatLocalDate } from "@/lib/date-locale"
 
 interface ClassSession {
   id: string
@@ -131,7 +132,7 @@ function RosterPreview({ cls, limit, showNames = true }: { cls: ClassSession; li
 }
 
 function getSessionWeekdayIndex(cls: ClassSession) {
-  const weekday = new Date(cls.startTime).toLocaleDateString("en-US", {
+  const weekday = formatLocalDate(new Date(cls.startTime), {
     timeZone: getSessionTimeZone(cls),
     weekday: "short",
   })

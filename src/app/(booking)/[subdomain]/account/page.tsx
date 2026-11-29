@@ -88,6 +88,7 @@ import {
   Receipt
 } from "lucide-react"
 import { describeStatus, friendlyErrorMessage } from "@/lib/plain-words"
+import { formatLocalDate, formatLocalDateTime } from "@/lib/date-locale"
 
 type RevolutCardSubmit = NonNullable<
   Parameters<RevolutCheckoutCardField["submit"]>[0]
@@ -1503,7 +1504,7 @@ function ClientInbox({ subdomain, primaryColor }: { subdomain: string; primaryCo
                     />
                   </p>
                   <p className={`text-xs mt-2 ${msg.direction === "INBOUND" ? "text-white/65" : "text-gray-400"}`}>
-                    {new Date(msg.createdAt).toLocaleString()}
+                    {formatLocalDateTime(new Date(msg.createdAt))}
                   </p>
                 </div>
               </div>
@@ -3648,7 +3649,7 @@ export default function AccountPage() {
                             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-gray-500 mt-1">
                               <span className="flex items-center gap-1">
                                 <Clock className="h-3.5 w-3.5" />
-                                {new Date(booking.classSession.startTime).toLocaleDateString()} at {new Date(booking.classSession.startTime).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                                {formatLocalDate(new Date(booking.classSession.startTime))} at {new Date(booking.classSession.startTime).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                               </span>
                               <span className="flex items-center gap-1">
                                 <MapPin className="h-3.5 w-3.5" />
@@ -3737,7 +3738,7 @@ export default function AccountPage() {
                             {booking.classSession.classType.name}
                           </button>
                           <p className="text-sm text-gray-500">
-                            {new Date(booking.classSession.startTime).toLocaleDateString()} • {booking.classSession.location.name}
+                            {formatLocalDate(new Date(booking.classSession.startTime))} • {booking.classSession.location.name}
                           </p>
                         </div>
                         <Badge variant="secondary">
@@ -3765,7 +3766,7 @@ export default function AccountPage() {
                           <div>
                             <p className="font-medium text-gray-900">{entry.classSession.classType}</p>
                             <p className="text-sm text-gray-500">
-                              {new Date(entry.classSession.startTime).toLocaleDateString()} at{" "}
+                              {formatLocalDate(new Date(entry.classSession.startTime))} at{" "}
                               {new Date(entry.classSession.startTime).toLocaleTimeString([], {
                                 hour: "2-digit",
                                 minute: "2-digit",
@@ -4014,22 +4015,22 @@ export default function AccountPage() {
                           </span>
                         ) : null}
                         {plan.kind !== "PACK" && (plan.status === "cancelled" || plan.status === "ending") && (plan.nextChargeAt || plan.currentIntervalEnd) ? (
-                          <span><span className="font-medium">{new Date((plan.nextChargeAt || plan.currentIntervalEnd) as string).getTime() <= Date.now() ? "Ended:" : "Ends:"}</span> {new Date((plan.nextChargeAt || plan.currentIntervalEnd) as string).toLocaleDateString()}</span>
+                          <span><span className="font-medium">{new Date((plan.nextChargeAt || plan.currentIntervalEnd) as string).getTime() <= Date.now() ? "Ended:" : "Ends:"}</span> {formatLocalDate(new Date((plan.nextChargeAt || plan.currentIntervalEnd) as string))}</span>
                         ) : plan.kind !== "PACK" && plan.nextChargeAt ? (
-                          <span><span className="font-medium">Renews:</span> {new Date(plan.nextChargeAt).toLocaleDateString()}</span>
+                          <span><span className="font-medium">Renews:</span> {formatLocalDate(new Date(plan.nextChargeAt))}</span>
                         ) : null}
                         {plan.membershipPause ? (
                           <span className="sm:col-span-2">
                             <span className="font-medium">Pause scheduled:</span>{" "}
-                            {new Date(plan.membershipPause.intervalStart).toLocaleDateString()} to{" "}
-                            {new Date(plan.membershipPause.intervalEnd).toLocaleDateString()}
+                            {formatLocalDate(new Date(plan.membershipPause.intervalStart))} to{" "}
+                            {formatLocalDate(new Date(plan.membershipPause.intervalEnd))}
                           </span>
                         ) : null}
                         {plan.kind === "MEMBERSHIP" && (plan.nextIntervalReservedCredits || 0) > 0 ? (
                           <span className="sm:col-span-2">
                             <span className="font-medium">Next period reserved:</span>{" "}
                             {plan.nextIntervalReservedCredits} of {plan.creditsPerInterval || 0} credit{plan.nextIntervalReservedCredits === 1 ? "" : "s"}
-                            {plan.nextIntervalStart ? ` for classes after ${new Date(plan.nextIntervalStart).toLocaleDateString()}` : ""}.
+                            {plan.nextIntervalStart ? ` for classes after ${formatLocalDate(new Date(plan.nextIntervalStart))}` : ""}.
                             {" "}If the renewal payment fails, those reserved classes are automatically removed.
                           </span>
                         ) : null}
@@ -4160,7 +4161,7 @@ export default function AccountPage() {
                                   ? "Ends:"
                                   : "Renews:"}
                             </span>{" "}
-                            {new Date(sub.currentPeriodEnd).toLocaleDateString()}
+                            {formatLocalDate(new Date(sub.currentPeriodEnd))}
                           </span>
                           <span className="text-gray-600">
                             <span className="font-medium">Price:</span> ${sub.plan.monthlyPrice}/{sub.interval === "yearly" ? "year" : "month"}
@@ -4227,7 +4228,7 @@ export default function AccountPage() {
                           <p className="font-medium">Automatic billing is stopped.</p>
                           <p className="mt-1">{sub.providerPaymentRecovery.message}</p>
                           <p className="mt-1 text-xs text-amber-800">
-                            Paid access remains available through {new Date(sub.providerPaymentRecovery.paidAccessUntil).toLocaleDateString()}.
+                            Paid access remains available through {formatLocalDate(new Date(sub.providerPaymentRecovery.paidAccessUntil))}.
                           </p>
                         </div>
                       ) : null}
@@ -4267,7 +4268,7 @@ export default function AccountPage() {
                           <p className="font-medium">Automatic billing is stopped.</p>
                           <p className="mt-1">{subscription.providerPaymentRecovery.message}</p>
                           <p className="mt-1 text-xs text-amber-800">
-                            No replacement payment action is available here. Contact the studio before the paid period ends on {new Date(subscription.providerPaymentRecovery.paidAccessUntil).toLocaleDateString()}.
+                            No replacement payment action is available here. Contact the studio before the paid period ends on {formatLocalDate(new Date(subscription.providerPaymentRecovery.paidAccessUntil))}.
                           </p>
                         </div>
                       ) : null}
@@ -4453,7 +4454,7 @@ export default function AccountPage() {
                             <div>
                               <p className="font-medium text-gray-900">Order #{order.orderNumber}</p>
                               <p className="text-sm text-gray-500">
-                                {new Date(order.createdAt).toLocaleDateString()} • {order.items.length} item{order.items.length > 1 ? 's' : ''}
+                                {formatLocalDate(new Date(order.createdAt))} • {order.items.length} item{order.items.length > 1 ? 's' : ''}
                               </p>
                             </div>
                           </div>
@@ -4714,7 +4715,7 @@ export default function AccountPage() {
               <div className="rounded-lg border border-gray-200 bg-gray-50 p-4">
                 <p className="font-semibold text-gray-900">{selectedBooking.classSession.classType.name}</p>
                 <p className="text-sm text-gray-600 mt-1">
-                  {new Date(selectedBooking.classSession.startTime).toLocaleDateString()} at{" "}
+                  {formatLocalDate(new Date(selectedBooking.classSession.startTime))} at{" "}
                   {new Date(selectedBooking.classSession.startTime).toLocaleTimeString([], {
                     hour: "2-digit",
                     minute: "2-digit",
@@ -4776,7 +4777,7 @@ export default function AccountPage() {
               <div>
                 <p className="font-semibold text-gray-900">{bookingToCancel.classSession.classType.name}</p>
                 <p className="text-sm text-gray-500">
-                  {new Date(bookingToCancel.classSession.startTime).toLocaleDateString()} at{" "}
+                  {formatLocalDate(new Date(bookingToCancel.classSession.startTime))} at{" "}
                   {new Date(bookingToCancel.classSession.startTime).toLocaleTimeString([], {
                     hour: "2-digit",
                     minute: "2-digit",
@@ -5166,7 +5167,7 @@ export default function AccountPage() {
                       {option.offset === 0 ? "Pause upcoming billing period" : "Pause following billing period"}
                     </span>
                     <span className="mt-1 block text-xs opacity-80">
-                      {option.window.intervalStart.toLocaleDateString()} to {option.window.intervalEnd.toLocaleDateString()}
+                      {formatLocalDate(option.window.intervalStart)} to {formatLocalDate(option.window.intervalEnd)}
                     </span>
                   </button>
                 ))}
@@ -5176,7 +5177,7 @@ export default function AccountPage() {
                 The selected renewal will not be charged and no membership credits will be issued for that period.
                 Any classes already reserved with future membership credits in that period will be cancelled.
                 {selectedPauseWindow ? (
-                  <> Billing resumes on <strong>{selectedPauseWindow.intervalEnd.toLocaleDateString()}</strong>.</>
+                  <> Billing resumes on <strong>{formatLocalDate(selectedPauseWindow.intervalEnd)}</strong>.</>
                 ) : null}
               </div>
 
@@ -5231,7 +5232,7 @@ export default function AccountPage() {
                   {subscriptionToCancel ? (
                     <>
                       <strong>Note:</strong> You will retain access until{" "}
-                      <strong>{new Date(subscriptionToCancel.currentPeriodEnd).toLocaleDateString()}</strong>. After that, you will lose access to subscriber-only content and community features.
+                      <strong>{formatLocalDate(new Date(subscriptionToCancel.currentPeriodEnd))}</strong>. After that, you will lose access to subscriber-only content and community features.
                     </>
                   ) : bookingPlanToCancel?.kind !== "PACK" ? (
                     <>

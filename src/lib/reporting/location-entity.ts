@@ -13,6 +13,7 @@ import {
   type StandaloneReportPayment,
 } from "./standalone-payments"
 import { getDatePartsInTimeZone, resolveClassSessionTimeZone } from "../timezone"
+import { formatLocalDateTime } from "../date-locale"
 
 export type LocationEntitySessionLike = {
   startTime: Date
@@ -148,7 +149,7 @@ export function buildLocationEntityStats(params: {
     recentBookings: nonCancelledBookings.slice(0, 10).map((booking) => ({
       clientName: `${booking.client.firstName} ${booking.client.lastName}`.trim(),
       className: booking.classSession.classType.name,
-      date: new Date(booking.createdAt).toLocaleString([], {
+      date: formatLocalDateTime(new Date(booking.createdAt), {
         month: "short",
         day: "numeric",
         hour: "numeric",

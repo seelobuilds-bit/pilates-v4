@@ -56,6 +56,7 @@ import {
 } from "@/components/schedule/schedule-class-card"
 import { DayTimeline } from "@/components/schedule/day-timeline"
 import { ScheduleDateStepper, ScheduleLocationPicker, ScheduleSegmented } from "@/components/schedule/schedule-toolbar"
+import { dateLocaleFor, formatLocalDate } from "@/lib/date-locale"
 
 interface Location {
   id: string
@@ -201,7 +202,7 @@ function getSessionTimeZone(cls: { startTime: string; timezone?: string | null; 
 }
 
 function getSessionWeekdayIndex(cls: ClassSession) {
-  const weekday = new Date(cls.startTime).toLocaleDateString("en-US", {
+  const weekday = formatLocalDate(new Date(cls.startTime), {
     timeZone: getSessionTimeZone(cls),
     weekday: "short",
   })
@@ -250,21 +251,19 @@ function groupByStartTime(classes: ClassSession[]) {
   return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([key, group]) => ({ key, ...group }))
 }
 
-/** "23 – 29 Nov 2026", "30 Nov – 6 Dec 2026" or "29 Dec 2026 – 4 Jan 2027". */
+/** "23–29 Nov 2026" or "30 Nov – 6 Dec 2026" (month first for US studios). */
 function formatWeekLabel(start: Date, end: Date) {
-  const dayMonthYear: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", year: "numeric" }
-  if (start.getFullYear() !== end.getFullYear()) {
-    return `${start.toLocaleDateString("en-IE", dayMonthYear)} – ${end.toLocaleDateString("en-IE", dayMonthYear)}`
+  const format = new Intl.DateTimeFormat(dateLocaleFor(), { day: "numeric", month: "short", year: "numeric" })
+  try {
+    return format.formatRange(start, end)
+  } catch {
+    return `${format.format(start)} – ${format.format(end)}`
   }
-  if (start.getMonth() !== end.getMonth()) {
-    return `${start.toLocaleDateString("en-IE", { day: "numeric", month: "short" })} – ${end.toLocaleDateString("en-IE", dayMonthYear)}`
-  }
-  return `${start.getDate()} – ${end.toLocaleDateString("en-IE", dayMonthYear)}`
 }
 
 /** "Sun 29 Nov 2026" */
 function formatDayLabel(date: Date) {
-  return date.toLocaleDateString("en-IE", { weekday: "short", day: "numeric", month: "short", year: "numeric" })
+  return formatLocalDate(date, { weekday: "short", day: "numeric", month: "short", year: "numeric" })
 }
 
 function formatBlockedRange(bt: BlockedTime) {
@@ -439,7 +438,7 @@ export default function SchedulePage() {
   const handlePasteClass = async (date: Date) => {
     if (!copiedClass || pastingDateKey) return
     const dateKey = toDateKey(date)
-    const dayLabel = date.toLocaleDateString("en-IE", { weekday: "long", day: "numeric", month: "long" })
+    const dayLabel = formatLocalDate(date, { weekday: "long", day: "numeric", month: "long" })
     setPastingDateKey(dateKey)
     setPasteNotice(null)
     try {
@@ -1520,7 +1519,7 @@ export default function SchedulePage() {
             <div className="mb-3 flex min-h-9 flex-wrap items-center justify-between gap-2">
               <p className="text-sm text-gray-500">
                 {viewMode === "day" ? (
-                  <span className="font-medium text-gray-900">{dayDate.toLocaleDateString("en-IE", { weekday: "long", day: "numeric", month: "long" })} · </span>
+                  <span className="font-medium text-gray-900">{formatLocalDate(dayDate, { weekday: "long", day: "numeric", month: "long" })} · </span>
                 ) : null}
                 <strong className="font-semibold text-gray-900">{headerSummary.count}</strong> {headerSummary.count === 1 ? "class" : "classes"}
                 {headerSummary.count > 0 ? (
@@ -1563,7 +1562,7 @@ export default function SchedulePage() {
                             <div className="flex items-baseline gap-2">
                               <p className={`text-xs font-semibold ${isToday ? "text-violet-700" : "text-gray-500"}`}>{dayNames[index]}</p>
                               <p className={`text-lg font-bold ${isToday ? "text-violet-700" : "text-gray-900"}`}>
-                                {date.toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+                                {formatLocalDate(date, { month: "short", day: "numeric" })}
                               </p>
                               <p className="text-xs text-gray-400">
                                 {dayList.length} class{dayList.length !== 1 ? "es" : ""}

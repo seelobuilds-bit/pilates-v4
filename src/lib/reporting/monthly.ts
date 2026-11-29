@@ -1,3 +1,5 @@
+import { formatLocalDate } from "../date-locale"
+
 export type MonthlyCountBucket = {
   key: string
   month: string
@@ -19,7 +21,7 @@ function buildMonthlyBucketBase(endDate: Date, months: number) {
     const date = new Date(endDate.getFullYear(), endDate.getMonth() - (months - 1) + index, 1)
     return {
       key: resolveMonthlyBucketKey(date),
-      month: date.toLocaleDateString("en-US", { month: "short" }),
+      month: formatLocalDate(date, { month: "short" }),
     }
   })
 }
@@ -29,7 +31,7 @@ function buildMonthlyBucketBaseByOffsets(referenceDate: Date, monthOffsets: numb
     const date = new Date(referenceDate.getFullYear(), referenceDate.getMonth() + offset, 1)
     return {
       key: resolveMonthlyBucketKey(date),
-      month: date.toLocaleDateString("en-US", { month: "short" }),
+      month: formatLocalDate(date, { month: "short" }),
     }
   })
 }

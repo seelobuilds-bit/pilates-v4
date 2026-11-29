@@ -21,6 +21,7 @@ import {
   Sparkles,
   Clock
 } from "lucide-react"
+import { formatLocalDate } from "@/lib/date-locale"
 
 interface Conversation {
   id: string
@@ -200,7 +201,7 @@ export function SupportWidget({ contained = false, brandColor }: SupportWidgetPr
     if (diff < 60000) return "Just now"
     if (diff < 3600000) return `${Math.floor(diff / 60000)}m ago`
     if (diff < 86400000) return `${Math.floor(diff / 3600000)}h ago`
-    return d.toLocaleDateString()
+    return formatLocalDate(d)
   }
 
   const unreadCount = conversations.filter(c => c.unreadByUser).length
