@@ -494,7 +494,8 @@ function mbyClassBookingFlowConfig() {
   }
 }
 function eventBookingFlowConfig(event: EventDef) {
-  return { event: { isEvent: true, showOnBookingPage: true, creditsCanPay: event.creditsCanPay } }
+  // Only the next pop-up sits on the booking page; the rest are on the events box and their own links.
+  return { event: { isEvent: true, showOnBookingPage: event.key === "reformer-x-barre", creditsCanPay: event.creditsCanPay } }
 }
 
 // ---------------------------------------------------------------------------
@@ -636,6 +637,8 @@ async function resetExisting() {
       await tx.inboxConversationNote.deleteMany({ where: { studioId } })
       await tx.inboxConversation.deleteMany({ where: { studioId } })
       await tx.message.deleteMany({ where: { studioId } })
+      await tx.staffTimeEntry.deleteMany({ where: { studioId } })
+      await tx.staffWageProfile.deleteMany({ where: { studioId } })
       await tx.accountingExpense.deleteMany({ where: { studioId } })
       await tx.accountingRecurringCost.deleteMany({ where: { studioId } })
       await tx.waitlist.deleteMany({ where: { studioId } })
@@ -847,7 +850,7 @@ async function main() {
   }
 
   // ----- Instructors -----
-  type SeedTeacher = { id: string; userId: string; name: string; home: LocationKey }
+  type SeedTeacher = { id: string; userId: string; name: string; home: LocationKey; rate: number; employee: boolean }
   const teachersByHome = new Map<LocationKey, SeedTeacher[]>()
   const usedTeacherNames = new Set<string>()
   const instructorLoginEmail = `kelly.teaches@${DOMAIN}`
@@ -874,10 +877,10 @@ async function main() {
         engagementType: isKelly ? TeacherEngagementType.EMPLOYEE : rng() < 0.35 ? TeacherEngagementType.EMPLOYEE : TeacherEngagementType.CONTRACTOR,
       },
     })
-    await prisma.teacherPayRate.create({
-      data: { teacherId: teacher.id, type: PayRateType.PER_CLASS, rate: isKelly ? 0 : 28 + Math.round(rng() * 4) * 2.5, currency: "EUR" },
-    })
-    const row = { id: teacher.id, userId: user.id, name, home }
+    const rate = isKelly ? 0 : 28 + Math.round(rng() * 4) * 2.5
+    await prisma.teacherPayRate.create({ data: { teacherId: teacher.id, type: PayRateType.PER_CLASS, rate, currency: "EUR" } })
+    const employee = teacher.engagementType === TeacherEngagementType.EMPLOYEE
+    const row = { id: teacher.id, userId: user.id, name, home, rate, employee }
     teachersByHome.set(home, [...(teachersByHome.get(home) || []), row])
     return row
   }
@@ -1022,9 +1025,9 @@ async function main() {
         if (!s.days.includes(day.dow)) return
         const classKey = s.kind === "mby" ? mbyClassFor(day.dow, index) : reformerClassFor(location.key, day.dow, s.hour, index)
         const classType = CLASS_TYPES.find((c) => c.key === classKey)!
-        // Kelly teaches Tuesday and Thursday 9:30 in Clane; everyone else has fixed slots at their home studio.
+        // Kelly teaches Clane's 9:30 on weekdays and Saturday; everyone else has fixed slots at their home studio.
         const teacher =
-          location.key === "Clane" && (day.dow === 2 || day.dow === 4) && s.hour === 9
+          location.key === "Clane" && day.dow !== 0 && s.hour === 9 && s.minute === 30
             ? kelly
             : pool.filter((t) => t.id !== kelly.id)[(index * 3 + day.dow) % pool.filter((t) => t.id !== kelly.id).length]
         plans.push({
@@ -1810,6 +1813,50 @@ async function main() {
   }))
   await prisma.accountingExpense.createMany({ data: expenseRows })
   console.log(`Running costs: ${recurring.length} regular, ${expenseRows.length} one-off`)
+
+  // ----- Wages (Accounting > Wages): instructors paid per class taught, two salaried managers -----
+  const wageRows: Prisma.StaffWageProfileCreateManyInput[] = []
+  for (const list of teachersByHome.values()) {
+    for (const teacher of list) {
+      if (teacher.id === kelly.id) continue
+      wageRows.push({
+        id: id("bal_wage"),
+        studioId,
+        teacherId: teacher.id,
+        locationId: locationByKey.get(teacher.home)!.id,
+        displayName: teacher.name,
+        role: "Instructor",
+        payType: "PER_CLASS",
+        perClassRateMinor: Math.round(teacher.rate * 100),
+        currency: "eur",
+        // Employees get Irish holiday pay (8%) and employer's PRSI (about 11%); contractors invoice.
+        holidayAccrualPercent: teacher.employee ? 8 : 0,
+        employerCostPercent: teacher.employee ? 11.15 : 0,
+        countClassesAsHours: true,
+        startDate: new Date("2026-01-01"),
+      })
+    }
+  }
+  for (const [displayName, role, salary] of [
+    ["Niamh Delaney", "Operations manager", 46000],
+    ["Sarah Corcoran", "Front desk and client care", 34000],
+  ] as const) {
+    wageRows.push({
+      id: id("bal_wage"),
+      studioId,
+      displayName,
+      role,
+      payType: "SALARY",
+      annualSalaryMinor: salary * 100,
+      currency: "eur",
+      holidayAccrualPercent: 0,
+      employerCostPercent: 11.15,
+      countClassesAsHours: false,
+      startDate: new Date("2026-01-01"),
+    })
+  }
+  await prisma.staffWageProfile.createMany({ data: wageRows })
+  console.log(`Wage profiles: ${wageRows.length}`)
 
   // ----- Private login note (never printed) -----
   mkdirSync(OUT_DIR!, { recursive: true })

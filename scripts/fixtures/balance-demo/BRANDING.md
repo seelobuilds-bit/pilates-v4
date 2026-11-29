@@ -47,7 +47,7 @@ picture breaks until the script is updated.
 ## Made up (fake data)
 
 - Weekly timetable: about 175 classes inside her opening hours, more at Clane, Kildare Town and Limerick.
-- 46 instructors: Kelly herself (founder, teaches Tuesday and Thursday 9:30 in Clane) and 45 invented names.
+- 46 instructors: Kelly herself (founder, teaches Clane's 9:30 on weekdays and Saturday) and 45 invented names.
 - About 1,300 members with invented Irish names, @balance.test addresses and invented phone numbers.
 - 26 weeks of classes, bookings (about 75% full) and sales, timetable to the end of February 2027.
   Sales come to roughly EUR 150-160k a month, in line with her business.
