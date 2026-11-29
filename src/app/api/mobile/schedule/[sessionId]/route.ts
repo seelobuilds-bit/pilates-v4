@@ -16,7 +16,7 @@ import {
   paymentLocationScopeKey,
 } from "@/lib/payments/payment-routing"
 import { loadBookingPageFeatures } from "@/lib/booking-page-features"
-import { classEventSettingsFromConfig } from "@/lib/class-event-settings"
+import { classEventSettingsFromConfig, eventShowsDescription } from "@/lib/class-event-settings"
 import { applyEventToMobileBookingAction } from "@/lib/mobile-event-booking-action"
 import { paymentProviderRuntimeEnvironment } from "@/lib/payments/provider-platform-runtime"
 import {
@@ -258,7 +258,11 @@ export async function GET(
         classType: {
           id: session.classType.id,
           name: session.classType.name,
-          description: session.classType.description,
+          // Members don't see an event's description when the studio unticked "Show the description".
+          description:
+            decoded.role === "CLIENT" && !eventShowsDescription(classEventSettingsFromConfig(session.classType.bookingFlowConfig))
+              ? null
+              : session.classType.description,
           duration: session.classType.duration,
           // An event shows its own price.
           price: classPlacePriceForDisplay({ classType: session.classType, location: session.location }),

@@ -135,6 +135,7 @@ assert.match(slotsRoute, /verifyClassBookingLink\(\{ studioId: studio\.id, class
 assert.match(slotsRoute, /hiddenClassTypeIds\.size > 0 && !openedBySignedLink/, "hidden classes open only by their signed link")
 
 // The new Classes page sits behind its own switch, off by default; off shows the old card grid.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 const registry = require("../../src/lib/studio-features/registry") as typeof import("../../src/lib/studio-features/registry")
 const tabSwitch = registry.STUDIO_FEATURES.find((feature) => feature.key === "timetable.eventsAndPopupsTab")
 assert.ok(tabSwitch, "switch registered")
@@ -164,6 +165,12 @@ for (const page of ["src/app/(dashboard)/studio/classes/new/page.tsx", "src/app/
 assert.match(read("src/app/(dashboard)/studio/classes/new/page.tsx"), /searchParams\.get\("kind"\) === "event"/)
 assert.match(read("src/components/studio/class-type-basics-fields.tsx"), /Show the description on the booking page/)
 assert.match(read("src/app/(dashboard)/studio/schedule/new/page.tsx"), /searchParams\.get\("classTypeId"\)/, "Schedule / Add date picks the class")
+
+// The app's class page: members don't get an unticked event's description; staff always do.
+assert.match(
+  read("src/app/api/mobile/schedule/[sessionId]/route.ts"),
+  /decoded\.role === "CLIENT" && !eventShowsDescription\(classEventSettingsFromConfig\(session\.classType\.bookingFlowConfig\)\)\s*\? null\s*: session\.classType\.description/
+)
 
 // ---------------------------------------------------------------------------------------------
 // 4. Class colours are steady.
