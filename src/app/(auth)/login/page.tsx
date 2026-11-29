@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { signIn } from "next-auth/react"
 import { LOGIN_RATE_LIMITED_ERROR, LOGIN_RATE_LIMITED_MESSAGE } from "@/lib/login-attempt-messages"
 import { useRouter } from "next/navigation"
@@ -8,12 +8,27 @@ import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { SIGN_IN_ENDED_PARAM, SIGN_IN_RETURN_PARAM, safeReturnPath } from "@/lib/sign-in-return"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 
 export default function LoginPage() {
   const router = useRouter()
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
+  // Sent here because a sign-in ended: say so, and go back to that page afterwards.
+  const [returnTo, setReturnTo] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const wanted = safeReturnPath(params.get(SIGN_IN_RETURN_PARAM))
+    setReturnTo(wanted)
+    if (params.get(SIGN_IN_ENDED_PARAM)) {
+      setNotice("Your sign-in has ended. Please sign in again.")
+    } else if (wanted) {
+      setNotice("Please sign in to carry on where you left off.")
+    }
+  }, [])
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -39,7 +54,7 @@ export default function LoginPage() {
       setLoading(false)
     } else {
       // Resolve role on the server after cookie is persisted.
-      router.replace("/post-login")
+      router.replace(returnTo ? `/post-login?next=${encodeURIComponent(returnTo)}` : "/post-login")
       router.refresh()
     }
   }
@@ -67,6 +82,11 @@ export default function LoginPage() {
       </CardHeader>
       <CardContent>
         <form onSubmit={handleSubmit} className="space-y-4">
+          {notice && !error && (
+            <div className="rounded-md bg-gray-100 p-3 text-sm text-gray-700" role="status">
+              {notice}
+            </div>
+          )}
           {error && (
             <div className="p-3 text-sm text-red-600 bg-red-50 rounded-md">
               {error}

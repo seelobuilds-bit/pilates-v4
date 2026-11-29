@@ -125,6 +125,9 @@ jobs:
       - name: Dashboard polish (studio colour, shared pieces, profile menu) regression
         run: pnpm test:dashboard-polish
 
+      - name: Signed out goes to sign-in and back regression
+        run: pnpm test:sign-in-return
+
       - name: Studio text messages regression
         run: pnpm test:studio-texts
       - name: Instagram auto stories regression
