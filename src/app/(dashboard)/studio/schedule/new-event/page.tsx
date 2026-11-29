@@ -528,7 +528,7 @@ export default function NewPopUpEventPage() {
                       <input
                         id="event-show-description"
                         type="checkbox"
-                        className="mt-0.5 h-4 w-4 shrink-0"
+                        className="mt-0.5 h-4 w-4 shrink-0 accent-violet-600"
                         checked={showDescription}
                         onChange={(e) => setShowDescription(e.target.checked)}
                       />
@@ -561,7 +561,7 @@ export default function NewPopUpEventPage() {
                         <input
                           id={`event-${tick.key}`}
                           type="checkbox"
-                          className="mt-1 h-4 w-4 shrink-0"
+                          className="mt-1 h-4 w-4 shrink-0 accent-violet-600"
                           checked={ticks[tick.key]}
                           onChange={(e) => setTicks((current) => ({ ...current, [tick.key]: e.target.checked }))}
                         />
