@@ -44,6 +44,7 @@ import { BookingEventsList } from "@/components/booking/booking-events-list"
 import { classEventSettingsFromConfig, creditsMayPayFor, publicClassTypeDescription } from "@/lib/class-event-settings"
 import { EventCheckoutSummary, eventAddressLine, eventPlacesLabel } from "@/components/booking/event-checkout-summary"
 import { buildClassLinkReturnTo, withClientAuthReturnTo } from "@/lib/gift-claim-return"
+import { classTypeOfferedAtLocation } from "@/lib/class-type-locations"
 import {
   readRememberedBookingLocation,
   rememberBookingLocation,
@@ -4101,7 +4102,13 @@ export default function BookingPage() {
             <BookingSelectionSteps
               step={step}
               locations={studioData.locations}
-              classTypes={studioData.classTypes}
+              classTypes={studioData.classTypes.filter((classType) =>
+                classTypeOfferedAtLocation(
+                  classType.bookingFlowConfig,
+                  selectedLocation?.id,
+                  studioData.locations.map((location) => location.id)
+                )
+              )}
               teachers={studioData.teachers}
               visibleDates={visibleDates}
               selectedDate={selectedDate}

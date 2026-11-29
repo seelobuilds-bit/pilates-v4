@@ -28,6 +28,7 @@ import { ClassEventSettingsFields } from "@/components/demo/class-event-settings
 import { ClassTypeBasicsFields } from "@/components/demo/class-type-basics-fields"
 import { NOT_AN_EVENT, classEventSettingsFromConfig, serializeClassEventSettings, type ClassEventSettings } from "@/lib/class-event-settings"
 import { inferLocationCurrency } from "@/lib/location-currency"
+import { classTypeAvailableLocationIds } from "@/lib/class-type-locations"
 import { 
   ArrowLeft, 
   Clock, 
@@ -116,6 +117,8 @@ export default function EditClassTypePage({
   const [classType, setClassType] = useState<ClassType | null>(null)
   const [locations, setLocations] = useState<Location[]>([])
   const [selectedLocations, setSelectedLocations] = useState<string[]>([])
+  // Only a change the owner makes here is saved; otherwise the stored choice stays as it is.
+  const [locationsTouched, setLocationsTouched] = useState(false)
   const [stats, setStats] = useState<ClassTypeStats | null>(null)
   const [currency, setCurrency] = useState("usd")
   const [studioBookingFlow, setStudioBookingFlow] = useState<StudioBookingFlowConfig>(
@@ -175,7 +178,9 @@ export default function EditClassTypePage({
           price: data.price.toString(),
           isActive: data.isActive
         })
-        setSelectedLocations(data.locationIds || [])
+        // The saved choice; nothing saved means every location (filled in once locations load).
+        setSelectedLocations(classTypeAvailableLocationIds(data.bookingFlowConfig) || [])
+        setLocationsTouched(false)
         setStats(data.stats || emptyClassTypeStats)
         const classCurrency = typeof data.currency === "string" ? data.currency.toLowerCase() : "usd"
         setCurrency(classCurrency)
@@ -202,7 +207,11 @@ export default function EditClassTypePage({
           setLocations(locationsWithCurrency)
           // If no locations selected yet and we have locations, select all by default
           if (locationsWithCurrency.length > 0) {
-            setSelectedLocations(prev => prev.length === 0 ? locationsWithCurrency.filter((l: Location) => l.isActive).map((l: Location) => l.id) : prev)
+            setSelectedLocations(prev => {
+              const active = locationsWithCurrency.filter((l: Location) => l.isActive).map((l: Location) => l.id)
+              const stillActive = prev.filter((id) => active.includes(id))
+              return stillActive.length === 0 ? active : stillActive
+            })
           }
         }
         
@@ -226,6 +235,9 @@ export default function EditClassTypePage({
   }, [resolvedParams.classTypeId, reportPeriod, customStartDate, customEndDate])
 
   const toggleLocation = (locationId: string) => {
+    // At least one location stays picked.
+    if (selectedLocations.length === 1 && selectedLocations[0] === locationId) return
+    setLocationsTouched(true)
     setSelectedLocations(prev => 
       prev.includes(locationId)
         ? prev.filter(id => id !== locationId)
@@ -234,6 +246,7 @@ export default function EditClassTypePage({
   }
 
   const selectAllLocations = () => {
+    setLocationsTouched(true)
     setSelectedLocations(locations.filter(l => l.isActive).map(l => l.id))
   }
 
@@ -252,7 +265,10 @@ export default function EditClassTypePage({
           capacity: parseInt(formData.capacity),
           price: parseFloat(formData.price),
           isActive: formData.isActive,
-          locationIds: selectedLocations.length === locations.filter(l => l.isActive).length ? [] : selectedLocations,
+          // Sent only when the owner changed the picker; [] = every location.
+          ...(locationsTouched
+            ? { availableLocationIds: selectedLocations.length === locations.filter(l => l.isActive).length ? [] : selectedLocations }
+            : {}),
           bookingFlowConfig:
             useBookingFlowOverride
               ? { ...bookingFlowOverride, event: serializeClassEventSettings(eventSettings) }
@@ -507,7 +523,7 @@ export default function EditClassTypePage({
                   )}
                 </div>
                 <p className="mb-3 text-xs text-gray-500">
-                  Choose which locations offer this class. Customers booking will only see this class for selected locations.
+                  Choose which locations offer this class. When customers pick a location on your booking page, they only see this class there. Classes already on the schedule stay as they are.
                 </p>
 
                 {activeLocations.length === 0 ? (

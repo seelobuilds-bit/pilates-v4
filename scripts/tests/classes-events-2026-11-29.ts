@@ -28,6 +28,7 @@ const publicEvents = require("../../src/lib/public-events") as typeof import("..
 const returns = require("../../src/lib/gift-claim-return") as typeof import("../../src/lib/gift-claim-return")
 const links = require("../../src/lib/class-booking-link") as typeof import("../../src/lib/class-booking-link")
 const colors = require("../../src/lib/class-type-color") as typeof import("../../src/lib/class-type-color")
+const places = require("../../src/lib/class-type-locations") as typeof import("../../src/lib/class-type-locations")
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 // ---------------------------------------------------------------------------------------------
@@ -173,7 +174,58 @@ assert.match(
 )
 
 // ---------------------------------------------------------------------------------------------
-// 4. Class colours are steady.
+// 4. "Available locations" on a class: saved only when the owner changes it; nothing saved = everywhere.
+const active = ["loc_clane", "loc_kildare", "loc_bray"]
+assert.equal(places.classTypeAvailableLocationIds(null), null, "classes nobody edited: every location")
+assert.equal(places.classTypeAvailableLocationIds({ event: { isEvent: true } }), null)
+assert.deepEqual(places.classTypeAvailableLocationIds({ availableLocationIds: ["loc_clane", " loc_bray ", "loc_clane", 4] }), ["loc_clane", "loc_bray"])
+assert.equal(places.classTypeAvailableLocationIds({ availableLocationIds: [] }), null)
+
+// The save request.
+assert.equal(places.requestedAvailableLocationIds(undefined, active), undefined, "picker untouched: keep what is stored")
+assert.equal(places.requestedAvailableLocationIds(null, active), null)
+assert.equal(places.requestedAvailableLocationIds([], active), null, "[] = every location")
+assert.equal(places.requestedAvailableLocationIds(["loc_bray", "loc_clane", "loc_kildare"], active), null, "all picked = nothing stored")
+assert.deepEqual(places.requestedAvailableLocationIds(["loc_clane", "loc_other_studio"], active), ["loc_clane"], "other studios' locations dropped")
+assert.equal(places.requestedAvailableLocationIds(["loc_other_studio"], active), null)
+
+// Stored next to the booking options, never changing them.
+const options = flow.sanitizeClassBookingFlowOverrideInput({ event: plainEvent })!
+const withPlaces = places.withClassTypeAvailableLocations(options, ["loc_clane"])
+assert.deepEqual(withPlaces?.availableLocationIds, ["loc_clane"])
+assert.deepEqual(withPlaces?.event, plainEvent)
+assert.equal(places.withClassTypeAvailableLocations(null, null), null, "nothing to store stays empty")
+assert.deepEqual(places.withClassTypeAvailableLocations(null, ["loc_bray"]), { availableLocationIds: ["loc_bray"] })
+assert.equal(places.withClassTypeAvailableLocations({ ...options, availableLocationIds: ["loc_bray"] }, null)?.availableLocationIds, undefined, "back to every location")
+// The location list is not a price setting: prices and booking options are unchanged by it.
+assert.equal(flow.classBookingFlowOverrideHasPricing(flow.parseClassBookingFlowOverride({ availableLocationIds: ["loc_clane"] })), false)
+assert.deepEqual(
+  flow.resolveClassBookingFlow({ studioConfig: null, classOverride: { availableLocationIds: ["loc_clane"] } }),
+  flow.resolveClassBookingFlow({ studioConfig: null, classOverride: null })
+)
+assert.equal(flow.sanitizeClassBookingFlowOverrideInput({ availableLocationIds: ["loc_clane"] }), null, "the client can't set it through the booking options")
+
+// The booking page's "choose a class" step.
+const limited = { availableLocationIds: ["loc_clane", "loc_bray"] }
+assert.equal(places.classTypeOfferedAtLocation(null, "loc_kildare", active), true)
+assert.equal(places.classTypeOfferedAtLocation(limited, "loc_clane", active), true)
+assert.equal(places.classTypeOfferedAtLocation(limited, "loc_kildare", active), false)
+assert.equal(places.classTypeOfferedAtLocation(limited, null, active), true, "no location picked yet: shown")
+assert.equal(places.classTypeOfferedAtLocation({ availableLocationIds: ["loc_closed"] }, "loc_kildare", active), true, "only closed locations stored: shown everywhere")
+
+const patchRoute = read("src/app/api/studio/class-types/[classTypeId]/route.ts")
+assert.match(patchRoute, /requestedLocations === undefined \? classTypeAvailableLocationIds\(current\.bookingFlowConfig\) : requestedLocations/, "untouched picker keeps the stored choice")
+assert.match(patchRoute, /withClassTypeAvailableLocations\(sanitizeClassBookingFlowOverrideInput\(bookingFlowConfig\), availableLocationIds\)/)
+assert.doesNotMatch(patchRoute, /body\??\.locationIds|const \{[^}]*\blocationIds\b[^}]*\} = body/, "the old worked-out locationIds field is ignored")
+const editPage = read("src/app/(dashboard)/studio/classes/[classTypeId]/page.tsx")
+assert.match(editPage, /\.\.\.\(locationsTouched\s*\? \{ availableLocationIds:/, "sent only when the owner changed the picker")
+assert.doesNotMatch(editPage, /data\.locationIds/, "the picker starts from the saved choice, not recent classes")
+for (const [name, source] of [["book", bookPage], ["embed", embedPage]] as const) {
+  assert.match(source, /classTypes=\{studioData\.classTypes\.filter\(\(classType\) =>\s*classTypeOfferedAtLocation\(/, `${name}: class step follows the class's locations`)
+}
+
+// ---------------------------------------------------------------------------------------------
+// 5. Class colours are steady.
 assert.equal(colors.classTypeColor("ct_1"), colors.classTypeColor("ct_1"))
 assert.ok(colors.CLASS_TYPE_COLORS.includes(colors.classTypeColor("anything")))
 
