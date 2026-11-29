@@ -68,6 +68,8 @@ export default function DemoLayout({
         // The demo has no Accounting page, so it is left out of the demo menu.
         links: group.links
           .filter((link) => link.href !== "/studio/accounting")
+          // Nor an Ads page.
+          .filter((link) => link.href !== "/studio/marketing/ads")
           .map((link) => ({
             ...link,
             href: mapStudioHrefToDemo(link.href),

@@ -1,4 +1,5 @@
 import Link from "next/link"
+import { SettingsShortcuts } from "@/components/settings/settings-shortcut"
 import { db } from "@/lib/db"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -38,6 +39,7 @@ export async function ClassesLegacyGrid({ studioId }: { studioId: string }) {
           <h1 className="text-2xl font-bold text-gray-900">Classes</h1>
           <p className="text-gray-500 mt-1">Manage your class types and pricing</p>
         </div>
+        <SettingsShortcuts links={[{ href: "/studio/classes/booking-rules", label: "Booking rules" }]} className="lg:ml-auto [&_a]:h-10" />
         <Link href="/studio/classes/new" className="w-full sm:w-auto">
           <Button className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto">
             <Plus className="h-4 w-4 mr-2" />

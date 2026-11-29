@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react"
 import { buildEventsEmbedCode, buildEventsEmbedUrl } from "@/lib/events-embed-code"
 import { useSession } from "next-auth/react"
 import Link from "next/link"
+import { SettingsShortcuts } from "@/components/settings/settings-shortcut"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -285,6 +286,7 @@ ${buildEmbedResizeScript(iframeId, 1100)}`
           <p className="mt-2 max-w-3xl text-sm text-gray-600">
             How booking works for your customers: what they see first, how far ahead they can book, and the links and codes for your website.
           </p>
+          <SettingsShortcuts links={[{ href: "/studio/classes/booking-rules", label: "Booking rules: cancelling and waiting lists" }]} className="mt-3" />
         </div>
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
           {message ? (

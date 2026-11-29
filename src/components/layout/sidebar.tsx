@@ -10,6 +10,7 @@ import {
   NavLink,
   defaultWorkingLinkHrefs,
   navLinkPath,
+  resolveMenuAlias,
   studioLinkGroups,
   studioLinkHrefs,
   studioMenuFooterLinks,
@@ -63,6 +64,10 @@ export type ModuleAccess = {
   accountingEnabled?: boolean
   /** The owner's new grouped menu (the "New menu and home page" switch). Off = today's menu. */
   simpleMenuEnabled?: boolean
+  /** Marketing > Ads: on only for studios with the Ads switch (owners only). */
+  adsEnabled?: boolean
+  /** "Events & pop-ups" in the new menu: on only where the Classes page has that tab. */
+  eventsTabEnabled?: boolean
   isTeacherEmployee: boolean
   canAccessTeacherInvoices: boolean
   studioName?: string | null
@@ -172,6 +177,8 @@ function filterStudioLinkGroupsByModules(groups: NavGroup[], moduleAccess: Modul
       links: group.links.filter((link) => {
         // New menu only: a link straight to a tab of Marketing follows Marketing's own switch.
         if (link.href.startsWith("/studio/marketing?")) return moduleAccess.marketingEnabled
+        if (link.href === "/studio/marketing/ads") return moduleAccess.adsEnabled === true && moduleAccess.marketingEnabled
+        if (link.href === "/studio/classes?view=events") return moduleAccess.eventsTabEnabled === true
         if (link.href === "/studio/invoices") return moduleAccess.invoicesEnabled
         if (link.href === "/studio/employees") return moduleAccess.employeesEnabled
         if (link.href === "/studio/employees/time-off") return moduleAccess.timeOffEnabled
@@ -435,6 +442,8 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
           taskTrackerEnabled: data?.taskTrackerEnabled !== false,
           accountingEnabled: data?.accountingEnabled === true,
           simpleMenuEnabled: data?.simpleMenuEnabled === true,
+          adsEnabled: data?.adsEnabled === true,
+          eventsTabEnabled: data?.eventsTabEnabled === true,
           isTeacherEmployee: data?.isTeacherEmployee === true,
           canAccessTeacherInvoices:
             typeof data?.canAccessTeacherInvoices === "boolean"
@@ -618,15 +627,17 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
   const activeHref = useMemo(() => {
     let best: string | null = null
     let bestScore = 0
+    // New menu: a page that lives under Settings by address highlights the link it belongs to.
+    const menuPathname = useNewMenu ? resolveMenuAlias(pathname) : pathname
     for (const link of links) {
-      const score = linkMatchScore(pathname, search, link.href)
+      const score = linkMatchScore(menuPathname, search, link.href)
       if (score > bestScore) {
         best = link.href
         bestScore = score
       }
     }
     return best
-  }, [links, pathname, search])
+  }, [links, pathname, search, useNewMenu])
 
   const isGroupOpen = (group: NavGroup) => {
     // The group holding the page on screen is always open, so the highlighted link is never hidden.

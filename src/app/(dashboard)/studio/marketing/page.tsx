@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
+import { SettingsShortcuts } from "@/components/settings/settings-shortcut"
 import { Card, CardContent } from "@/components/ui/card"
 import { Switch } from "@/components/ui/switch"
 import { Badge } from "@/components/ui/badge"
@@ -560,6 +561,13 @@ export default function MarketingPage() {
       <div className="mb-8">
         <h1 className="text-2xl font-bold text-gray-900">Marketing</h1>
         <p className="text-gray-500 mt-1">Automate client communication and run campaigns</p>
+        <SettingsShortcuts
+          links={[
+            { href: "/studio/settings/emails", label: "Automatic messages" },
+            { href: "/studio/settings/email", label: "Email sender" },
+          ]}
+          className="mt-3"
+        />
       </div>
 
       {/* Stats Grid */}
