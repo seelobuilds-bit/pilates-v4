@@ -44,6 +44,9 @@ import {
   type InboxFollowUpFilter,
 } from "@/lib/inbox-follow-up-logic"
 import { getBrowserLocalStorage, readStorageValue, writeStorageValue } from "@/lib/browser-storage"
+import { LinkifiedText, shortLinksText } from "@/components/ui/linkified-text"
+import { InboxWaitingBoardPanel } from "@/components/inbox/inbox-waiting-board"
+import type { InboxWaitingBoardItem } from "@/lib/inbox-waiting-board"
 
 const FOLLOW_UP_FILTER_STORAGE_KEY = "current:studio-inbox:follow-up-filter"
 
@@ -108,6 +111,11 @@ export default function InboxPage() {
   const [followUpFilter, setFollowUpFilter] = useState<InboxFollowUpFilter>("all")
   const [threadNotes, setThreadNotes] = useState<InboxOutsideReplyNote[]>([])
   const followUpNow = useMinuteClock(Boolean(followUpSettings))
+  // "Short links in the inbox" switch: web addresses show as short clickable labels.
+  const [shortLinks, setShortLinks] = useState(false)
+  // "Waiting for a reply board" switch; the board loads itself and reports whether it is on.
+  const [waitingBoardRefreshKey, setWaitingBoardRefreshKey] = useState(0)
+  const refreshWaitingBoard = useCallback(() => setWaitingBoardRefreshKey((key) => key + 1), [])
   
   // Client search state for compose
   const [clientSearch, setClientSearch] = useState("")
@@ -168,6 +176,7 @@ export default function InboxPage() {
         const next: Conversation[] = data.conversations || []
         setConversations(next)
         setFollowUpSettings(data.followUp?.enabled ? data.followUp : null)
+        setShortLinks(data.display?.shortLinks === true)
         return next
       }
     } catch (err) {
@@ -442,6 +451,7 @@ export default function InboxPage() {
     const openClientId = selectedConversation && !selectedConversation.isDraft ? selectedConversation.clientId : null
     const before = openClientId ? threadSignature(conversations.find((conv) => conv.clientId === openClientId)) : null
     const next = await fetchConversations()
+    refreshWaitingBoard()
     if (!openClientId || !next) return
     if (threadSignature(next.find((conv) => conv.clientId === openClientId)) !== before) {
       void fetchMessages(openClientId, { silent: true })
@@ -451,6 +461,7 @@ export default function InboxPage() {
   const handleFollowUpChanged = async () => {
     resetInboxPulse()
     await fetchConversations()
+    refreshWaitingBoard()
     if (selectedConversation?.clientId && !selectedConversation.isDraft) {
       await fetchMessages(selectedConversation.clientId, { silent: true })
     }
@@ -459,6 +470,7 @@ export default function InboxPage() {
   const handleRefresh = async () => {
     setRefreshing(true)
     await fetchConversations()
+    refreshWaitingBoard()
     setRefreshing(false)
   }
 
@@ -523,6 +535,33 @@ export default function InboxPage() {
     }
   }
 
+  // One click on the waiting board opens that conversation.
+  const handleOpenWaitingItem = (item: InboxWaitingBoardItem) => {
+    const existing = conversations.find((conv) => conv.clientId === item.clientId)
+    if (existing) {
+      handleSelectConversation(existing)
+      return
+    }
+    const [firstName, ...rest] = item.clientName.split(" ")
+    handleSelectConversation({
+      clientId: item.clientId,
+      client: { id: item.clientId, firstName: firstName || "", lastName: rest.join(" "), email: item.clientEmail },
+      lastMessage: {
+        id: "",
+        channel: item.preview?.channel ?? "CHAT",
+        direction: "INBOUND",
+        status: "",
+        subject: item.preview?.subject ?? null,
+        body: item.preview?.body ?? "",
+        fromAddress: "",
+        toAddress: "",
+        createdAt: item.preview?.createdAt ?? item.waitingSince,
+      },
+      messageCount: 0,
+      unreadCount: 0,
+    })
+  }
+
   const handleSendMessage = async (payload: { message: string; subject?: string }) => {
     if (!selectedClient || !payload.message.trim()) return false
     
@@ -544,6 +583,7 @@ export default function InboxPage() {
       if (res.ok) {
         // Refresh conversations and messages
         await fetchConversations()
+        refreshWaitingBoard()
         await fetchMessages(selectedClient.id)
         
         // Update selected conversation to not be draft
@@ -603,6 +643,18 @@ export default function InboxPage() {
           </TabsList>
         </Tabs>
       </div>
+
+      {/* Waiting for a reply board (its own switch, needs the follow-up tools). */}
+      {inboxTab === "messages" && followUpSettings ? (
+        <div className={selectedConversation ? "hidden md:block" : undefined}>
+          <InboxWaitingBoardPanel
+            refreshKey={waitingBoardRefreshKey}
+            now={followUpNow}
+            selectedClientId={selectedConversation && !selectedConversation.isDraft ? selectedConversation.clientId : null}
+            onOpen={handleOpenWaitingItem}
+          />
+        </div>
+      ) : null}
 
       {/* Main Content */}
       {inboxTab === "messages" ? (
@@ -721,7 +773,7 @@ export default function InboxPage() {
                       </span>
                     </div>
                     <p className={`text-sm truncate mt-0.5 ${conv.unreadCount > 0 ? 'text-gray-900 font-medium' : 'text-gray-500'}`}>
-                      {conv.lastMessage.subject || conv.lastMessage.body}
+                      {shortLinksText(conv.lastMessage.subject || conv.lastMessage.body, shortLinks)}
                     </p>
                     <div className="flex items-center gap-2 mt-1">
                       {conv.lastMessage.channel === "CHAT" ? (
@@ -959,7 +1011,11 @@ export default function InboxPage() {
                         </p>
                       )}
                       <p className={`whitespace-pre-wrap break-words text-sm ${msg.direction === 'OUTBOUND' ? 'text-white' : 'text-gray-700'}`}>
-                        {msg.body}
+                        <LinkifiedText
+                          text={msg.body}
+                          enabled={shortLinks}
+                          linkClassName={msg.direction === 'OUTBOUND' ? 'text-white' : 'text-violet-700'}
+                        />
                       </p>
                       <div className={`flex items-center gap-2 mt-2 text-xs ${
                         msg.direction === 'OUTBOUND' ? 'text-white/70' : 'text-gray-400'
@@ -1200,7 +1256,7 @@ export default function InboxPage() {
                         </div>
                         <p className={`text-sm truncate mt-0.5 ${conv.unreadCount > 0 ? 'text-gray-900 font-medium' : 'text-gray-500'}`}>
                           {conv.lastMessage?.direction === "OUTBOUND" && "You: "}
-                          {conv.lastMessage?.content}
+                          {shortLinksText(conv.lastMessage?.content, shortLinks)}
                         </p>
                         <div className="flex items-center gap-2 mt-1">
                           {conv.account?.platform === "INSTAGRAM" ? (
@@ -1402,7 +1458,13 @@ export default function InboxPage() {
                         ? 'bg-violet-600 text-white rounded-br-md' 
                         : 'bg-white shadow-sm rounded-bl-md'
                     }`}>
-                      <p className="text-sm whitespace-pre-wrap break-words">{msg.content}</p>
+                      <p className="text-sm whitespace-pre-wrap break-words">
+                        <LinkifiedText
+                          text={msg.content}
+                          enabled={shortLinks}
+                          linkClassName={msg.direction === 'OUTBOUND' ? 'text-white' : 'text-violet-700'}
+                        />
+                      </p>
                       <p className={`text-xs mt-1 ${msg.direction === 'OUTBOUND' ? 'text-white/70' : 'text-gray-400'}`}>
                         {new Date(msg.createdAt).toLocaleString()}
                       </p>

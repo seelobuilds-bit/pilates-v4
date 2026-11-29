@@ -490,6 +490,12 @@ jobs:
       - name: Inbox follow-up regression
         run: pnpm test:inbox:follow-up
 
+      - name: Inbox short links regression
+        run: pnpm test:inbox:links
+
+      - name: Inbox waiting board regression
+        run: pnpm test:inbox:waiting-board
+
       - name: Instructor messaging access regression
         run: pnpm test:inbox:teacher-access
 
