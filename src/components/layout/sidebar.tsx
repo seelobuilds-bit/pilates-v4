@@ -640,7 +640,9 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
     let best: string | null = null
     let bestScore = 0
     // New menu: a page that lives under Settings by address highlights the link it belongs to.
-    const menuPathname = useNewMenu ? resolveMenuAlias(pathname) : pathname
+    // Today's menu has no Offers link, so the Offers section lights up Marketing, where it came from.
+    const classicPathname = pathname === "/studio/offers" || pathname.startsWith("/studio/offers/") ? "/studio/marketing" : pathname
+    const menuPathname = useNewMenu ? resolveMenuAlias(pathname) : classicPathname
     for (const link of links) {
       const score = linkMatchScore(menuPathname, search, link.href)
       if (score > bestScore) {
