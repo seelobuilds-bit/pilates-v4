@@ -36,20 +36,18 @@ import {
   type InboxOutsideReplyNote,
 } from "@/components/inbox/inbox-follow-up"
 import {
-  INBOX_FOLLOW_UP_FILTERS,
   countInboxFollowUpFilters,
   matchesInboxFollowUpFilter,
   type InboxFollowUpFilter,
 } from "@/lib/inbox-follow-up-logic"
-import { getBrowserLocalStorage, readStorageValue, writeStorageValue } from "@/lib/browser-storage"
 import { LinkifiedText, shortLinksText } from "@/components/ui/linkified-text"
 import { InboxWaitingBoardPanel } from "@/components/inbox/inbox-waiting-board"
 import { SegmentedControl, type SegmentedOption } from "@/components/ui/segmented-control"
 import type { InboxWaitingBoardItem } from "@/lib/inbox-waiting-board"
 import { formatLocalDate, formatLocalDateTime } from "@/lib/date-locale"
 
-const FOLLOW_UP_FILTER_STORAGE_KEY = "current:studio-inbox:follow-up-filter"
 // Message times without seconds, written the studio's way round: "25 Nov 2026, 4:09 pm".
+const CONVERSATION_PAGE_SIZE = 50
 const MESSAGE_TIME: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }
 
 interface Message {
@@ -120,14 +118,16 @@ export default function InboxPage() {
   const [waitingBoardRefreshKey, setWaitingBoardRefreshKey] = useState(0)
   // Set when this device has a saved filter or the user picks one; otherwise the inbox opens on
   // "Waiting for a reply" when the board is on.
-  const followUpFilterChosenRef = useRef(false)
   // Bumped to put the cursor in the reply box after opening someone from the waiting list.
   const [composerFocusKey, setComposerFocusKey] = useState(0)
   const refreshWaitingBoard = useCallback(() => setWaitingBoardRefreshKey((key) => key + 1), [])
   
   // Client search state for compose
   const [clientSearch, setClientSearch] = useState("")
+  // Search results for the "To:" box. The inbox no longer loads every customer up front:
+  // that list was the slowest thing on the page and is only needed when starting a message.
   const [clients, setClients] = useState<Client[]>([])
+  const [searchingClients, setSearchingClients] = useState(false)
   const [showClientDropdown, setShowClientDropdown] = useState(false)
   const [selectedClient, setSelectedClient] = useState<Client | null>(null)
   
@@ -187,10 +187,6 @@ export default function InboxPage() {
         setShortLinks(data.display?.shortLinks === true)
         const boardOn = data.followUp?.enabled === true && data.display?.waitingBoard === true
         setWaitingBoardEnabled(boardOn)
-        if (boardOn && !followUpFilterChosenRef.current) {
-          followUpFilterChosenRef.current = true
-          setFollowUpFilter("needs_reply")
-        }
         return next
       }
     } catch (err) {
@@ -231,24 +227,10 @@ export default function InboxPage() {
     }
   }
 
-  // Fetch clients for autocomplete
-  const fetchClients = useCallback(async () => {
-    try {
-      const res = await fetch('/api/studio/clients')
-      if (res.ok) {
-        const data = await res.json()
-        setClients(data)
-      }
-    } catch (err) {
-      console.error("Failed to fetch clients:", err)
-    }
-  }, [])
-
   // Initial load
   useEffect(() => {
     fetchConversations()
-    fetchClients()
-  }, [fetchConversations, fetchClients])
+  }, [fetchConversations])
 
   // Fetch social conversations when tab changes
   const fetchSocialConversations = useCallback(async () => {
@@ -380,11 +362,8 @@ export default function InboxPage() {
         setSelectedConversation(existingConv)
         fetchMessages(urlClientId)
       } else {
-        // Try to find client in loaded clients list
-        const existingClient = clients.find(c => c.id === urlClientId)
-        
-        // Create draft conversation with client from URL params or existing client
-        const draftClient: Client = existingClient || {
+        // Create a draft conversation from the details in the link.
+        const draftClient: Client = {
           id: urlClientId,
           firstName: urlClientName.split(' ')[0] || '',
           lastName: urlClientName.split(' ').slice(1).join(' ') || '',
@@ -404,14 +383,38 @@ export default function InboxPage() {
         })
       }
     }
-  }, [urlClientId, urlClientName, urlClientEmail, urlClientPhone, clients, conversations])
+  }, [urlClientId, urlClientName, urlClientEmail, urlClientPhone, conversations])
 
-  // Filter clients based on search
-  const filteredClients = useMemo(() => clients.filter(client => {
-    const fullName = `${client.firstName} ${client.lastName}`.toLowerCase()
-    const search = deferredClientSearch.toLowerCase()
-    return fullName.includes(search) || client.email.toLowerCase().includes(search)
-  }), [clients, deferredClientSearch])
+  // Look up customers as the owner types a name or email (at least 2 letters).
+  useEffect(() => {
+    const search = deferredClientSearch.trim()
+    if (search.length < 2) {
+      setClients([])
+      setSearchingClients(false)
+      return
+    }
+    const controller = new AbortController()
+    setSearchingClients(true)
+    fetch(`/api/studio/clients/search?include=all&search=${encodeURIComponent(search)}`, { signal: controller.signal })
+      .then((res) => (res.ok ? res.json() : { clients: [] }))
+      .then((data: { clients?: Array<{ id: string; firstName: string; lastName: string; email: string | null; phone: string | null }> }) => {
+        setClients((data.clients || []).map((client) => ({
+          id: client.id,
+          firstName: client.firstName,
+          lastName: client.lastName,
+          email: client.email || "",
+          phone: client.phone || undefined,
+        })))
+        setSearchingClients(false)
+      })
+      .catch((err) => {
+        if ((err as Error)?.name === "AbortError") return
+        console.error("Failed to search clients:", err)
+        setSearchingClients(false)
+      })
+    return () => controller.abort()
+  }, [deferredClientSearch])
+  const filteredClients = clients
 
   // Filter conversations
   const filteredConversations = useMemo(() => conversations.filter(conv => {
@@ -432,6 +435,18 @@ export default function InboxPage() {
     return matchesSearch && conv.lastMessage.channel.toLowerCase() === filterType
   }), [conversations, deferredSearchQuery, filterType, followUpFilter, followUpSettings])
 
+  // Draw the newest conversations first and the rest on request: a busy studio has a row for
+  // everyone who ever got a newsletter, and drawing them all made the inbox slow to open.
+  const [visibleConversationCount, setVisibleConversationCount] = useState(CONVERSATION_PAGE_SIZE)
+  useEffect(() => {
+    setVisibleConversationCount(CONVERSATION_PAGE_SIZE)
+  }, [deferredSearchQuery, filterType, followUpFilter])
+  const visibleConversations = useMemo(
+    () => filteredConversations.slice(0, visibleConversationCount),
+    [filteredConversations, visibleConversationCount]
+  )
+  const hiddenConversationCount = filteredConversations.length - visibleConversations.length
+
   const followUpCounts = useMemo(
     () =>
       countInboxFollowUpFilters(
@@ -441,19 +456,9 @@ export default function InboxPage() {
     [conversations, followUpSettings]
   )
 
-  // Remember the chosen follow-up filter on this device.
-  useEffect(() => {
-    const saved = readStorageValue(getBrowserLocalStorage(), FOLLOW_UP_FILTER_STORAGE_KEY)
-    if (saved && (INBOX_FOLLOW_UP_FILTERS as readonly string[]).includes(saved)) {
-      followUpFilterChosenRef.current = true
-      setFollowUpFilter(saved as InboxFollowUpFilter)
-    }
-  }, [])
-
+  // The inbox always opens on All, so you are straight into your messages.
   const handleFollowUpFilterChange = (filter: InboxFollowUpFilter) => {
-    followUpFilterChosenRef.current = true
     setFollowUpFilter(filter)
-    writeStorageValue(getBrowserLocalStorage(), FOLLOW_UP_FILTER_STORAGE_KEY, filter)
   }
 
   const selectedFollowUp =
@@ -639,12 +644,12 @@ export default function InboxPage() {
     filterType === "all"
 
   const followUpFilterOptions: SegmentedOption<InboxFollowUpFilter>[] = [
+    { value: "all", label: "All" },
     { value: "needs_reply", label: "Waiting for a reply", count: followUpCounts.needs_reply },
     { value: "mine", label: "Mine", count: followUpCounts.mine },
     { value: "open", label: "Open", count: followUpCounts.open },
     { value: "waiting", label: "Waiting on customer", count: followUpCounts.waiting },
     { value: "done", label: "Done", count: followUpCounts.done },
-    { value: "all", label: "All" },
   ]
 
   if (loading) {
@@ -788,7 +793,8 @@ export default function InboxPage() {
               )}
             </div>
           ) : (
-            filteredConversations.map(conv => {
+            <>
+            {visibleConversations.map(conv => {
               const selected = selectedConversation?.clientId === conv.clientId
               const unread = conv.unreadCount > 0
               const waiting = followUpSettings && conv.followUp?.needsReply && conv.followUp.waitingSince
@@ -796,6 +802,7 @@ export default function InboxPage() {
               <button
                 type="button"
                 key={conv.clientId}
+                data-testid="conversation-row"
                 onClick={() => handleSelectConversation(conv)}
                 aria-current={selected ? "true" : undefined}
                 className={`flex w-full gap-3 border-b border-l-[3px] border-b-gray-100 px-4 py-3 text-left transition-colors hover:bg-gray-50 ${
@@ -831,7 +838,20 @@ export default function InboxPage() {
                 </span>
               </button>
               )
-            })
+            })}
+            {hiddenConversationCount > 0 ? (
+              <div className="p-3">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full"
+                  onClick={() => setVisibleConversationCount((count) => count + CONVERSATION_PAGE_SIZE)}
+                >
+                  Show more ({hiddenConversationCount.toLocaleString()} more)
+                </Button>
+              </div>
+            ) : null}
+            </>
           )}
         </div>
       </div>
@@ -968,7 +988,11 @@ export default function InboxPage() {
                         ))
                       ) : (
                         <div className="p-4 text-center text-gray-500">
-                          No clients found
+                          {clientSearch.trim().length < 2
+                            ? "Keep typing a name or email"
+                            : searchingClients || clientSearch !== deferredClientSearch
+                              ? "Searching..."
+                              : "No clients found"}
                         </div>
                       )}
                     </div>
