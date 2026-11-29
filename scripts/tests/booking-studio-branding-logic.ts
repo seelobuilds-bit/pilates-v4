@@ -114,9 +114,9 @@ assert.equal(studioHeaderLogoHeight(undefined), 48)
 // --- Photo links --------------------------------------------------------------------------------
 assert.deepEqual(normalizeBookingPhotoUrl(""), { ok: true, value: null })
 assert.deepEqual(normalizeBookingPhotoUrl(null), { ok: true, value: null })
-assert.deepEqual(normalizeBookingPhotoUrl("https://balancestudios.ie/assets/studio-clane-D7cqL1YX.jpg"), {
+assert.deepEqual(normalizeBookingPhotoUrl("https://examplestudio.ie/assets/studio-clane-D7cqL1YX.jpg"), {
   ok: true,
-  value: "https://balancestudios.ie/assets/studio-clane-D7cqL1YX.jpg",
+  value: "https://examplestudio.ie/assets/studio-clane-D7cqL1YX.jpg",
 })
 assert.deepEqual(normalizeBookingPhotoUrl("http://example.com/a.jpg"), { ok: false }, "https only")
 assert.deepEqual(normalizeBookingPhotoUrl("javascript:alert(1)"), { ok: false })

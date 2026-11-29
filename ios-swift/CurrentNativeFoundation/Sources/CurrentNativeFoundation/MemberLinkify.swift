@@ -4,7 +4,7 @@ import SwiftUI
 #endif
 
 /// Shows web addresses in a member's messages as short labels ("Booking link",
-/// "balancestudios.ie › book") instead of the full address. The same rules as the web inbox
+/// "examplestudio.ie › book") instead of the full address. The same rules as the web inbox
 /// (src/lib/linkify.ts). Nothing here changes the stored message: it only decides how it is shown.
 enum MemberLinkify {
     struct Segment: Equatable {
@@ -78,7 +78,7 @@ enum MemberLinkify {
         ("^(account|profile|portal)$", "Your account"),
     ]
 
-    /// "balancestudios.ie › book" for https://www.balancestudios.ie/book?utm_source=x. CURRENT's own
+    /// "examplestudio.ie › book" for https://www.examplestudio.ie/book?utm_source=x. CURRENT's own
     /// pages get plain names; any other site keeps its name, so nobody can disguise where a link goes.
     static func describe(_ url: URL) -> String {
         guard let rawHost = URLComponents(url: url, resolvingAgainstBaseURL: false)?.host else {

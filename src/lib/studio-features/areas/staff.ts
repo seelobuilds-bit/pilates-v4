@@ -16,7 +16,7 @@ export const staffFeatures = [
     type: "boolean",
     default: false,
     label: "Short links in the inbox",
-    description: "Web addresses in inbox messages show as short clickable links (for example \"balancestudios.ie › book\") instead of the full address. The full address shows when you point at the link, and it opens in a new tab. Applies to the studio inbox, the teacher inbox and the customer's inbox on the booking site. Messages themselves are not changed. Off shows full addresses as before.",
+    description: "Web addresses in inbox messages show as short clickable links (for example \"examplestudio.ie › book\") instead of the full address. The full address shows when you point at the link, and it opens in a new tab. Applies to the studio inbox, the teacher inbox and the customer's inbox on the booking site. Messages themselves are not changed. Off shows full addresses as before.",
   },
   {
     key: "staff.inboxWaitingBoard",
