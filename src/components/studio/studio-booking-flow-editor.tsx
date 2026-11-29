@@ -10,7 +10,6 @@ import { Switch } from "@/components/ui/switch"
 import {
   BOOKING_FLOW_MODES,
   type BookingFlowIntroOffer,
-  type BookingFlowLocationOverride,
   type BookingFlowMode,
   type BookingFlowPackOffer,
   type BookingFlowSingleOffer,
@@ -18,7 +17,7 @@ import {
   type StudioBookingFlowConfig,
   parseStudioBookingFlowConfig,
 } from "@/lib/booking-flow-config"
-import { applyIntroOfferChangeEverywhere } from "@/lib/welcome-offer-config"
+import * as editing from "@/lib/booking-flow-editing"
 import { Plus, Trash2 } from "lucide-react"
 
 type LocationPriceOption = {
@@ -31,13 +30,6 @@ type VisibilityOption = {
   id: string
   name: string
   isActive?: boolean
-}
-
-function createId(prefix: string) {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return `${prefix}-${crypto.randomUUID().slice(0, 8)}`
-  }
-  return `${prefix}-${Math.random().toString(36).slice(2, 10)}`
 }
 
 function modeLabel(mode: BookingFlowMode) {
@@ -172,340 +164,83 @@ export function StudioBookingFlowEditor(props: {
     )
   }
 
+  // Every change below is made by src/lib/booking-flow-editing.ts, shared with Products and Offers.
   const setDefaultSelection = (mode: BookingFlowMode, offerId: string | null) => {
-    setNormal((normal) => ({
-      ...normal,
-      defaultSelection: { mode, offerId },
-      defaultMode: mode,
-      locationOverrides: normal.locationOverrides?.map((override) => ({
-        ...override,
-        defaultSelection: { mode, offerId },
-        defaultMode: mode,
-      })),
-    }))
+    setNormal((normal) => editing.setDefaultSelection(normal, mode, offerId))
   }
 
   const toggleMode = (mode: BookingFlowMode, checked: boolean) => {
-    setNormal((normal) => {
-      const enabledModes = checked
-        ? Array.from(new Set([...normal.enabledModes, mode]))
-        : normal.enabledModes.filter((entry) => entry !== mode)
-      const safeModes = enabledModes.length > 0 ? enabledModes : [mode]
-      const defaultMode = safeModes.includes(normal.defaultSelection.mode)
-        ? normal.defaultSelection.mode
-        : safeModes[0]
-      const defaultOfferId =
-        defaultMode === "intro"
-          ? normal.introOffers[0]?.id ?? null
-        : defaultMode === "single"
-          ? normal.singleOffers[0]?.id ?? null
-          : defaultMode === "recurring"
-            ? normal.subscriptionOffers[0]?.id ?? null
-            : normal.packOffers[0]?.id ?? null
-
-      return {
-        ...normal,
-        enabledModes: safeModes,
-        defaultMode,
-        defaultSelection: {
-          mode: defaultMode,
-          offerId: defaultOfferId,
-        },
-        locationOverrides: normal.locationOverrides?.map((override) => ({
-          ...override,
-          enabledModes: checked
-            ? Array.from(new Set([...(override.enabledModes || normal.enabledModes), mode]))
-            : (override.enabledModes || normal.enabledModes).filter((entry) => entry !== mode),
-          defaultMode:
-            override.defaultMode && safeModes.includes(override.defaultMode)
-              ? override.defaultMode
-              : defaultMode,
-          defaultSelection:
-            override.defaultSelection && safeModes.includes(override.defaultSelection.mode)
-              ? override.defaultSelection
-              : { mode: defaultMode, offerId: defaultOfferId },
-        })),
-      }
-    })
+    setNormal((normal) => editing.toggleMode(normal, mode, checked))
   }
 
   const updateSingleOffer = (offerId: string, patch: Partial<BookingFlowSingleOffer>) => {
-    setNormal((normal) => ({
-      ...normal,
-      singleOffers: normal.singleOffers.map((offer) => (offer.id === offerId ? { ...offer, ...patch } : offer)),
-    }))
+    setNormal((normal) => editing.updateSingleOffer(normal, offerId, patch))
   }
 
-  // Name, credits, days and description also reach each location's saved copy (prices stay per
-  // location), the same as the welcome offer in Marketing > Offers.
   const updateIntroOffer = (offerId: string, patch: Partial<BookingFlowIntroOffer>) => {
-    setNormal((normal) => applyIntroOfferChangeEverywhere(normal, offerId, patch))
+    setNormal((normal) => editing.updateIntroOffer(normal, offerId, patch))
   }
 
   const updateSubscriptionOffer = (offerId: string, patch: Partial<BookingFlowSubscriptionOffer>) => {
-    setNormal((normal) => ({
-      ...normal,
-      subscriptionOffers: normal.subscriptionOffers.map((offer) =>
-        offer.id === offerId ? { ...offer, ...patch } : offer
-      ),
-    }))
+    setNormal((normal) => editing.updateSubscriptionOffer(normal, offerId, patch))
   }
 
   const updatePackOffer = (offerId: string, patch: Partial<BookingFlowPackOffer>) => {
-    setNormal((normal) => ({
-      ...normal,
-      packOffers: normal.packOffers.map((offer) => (offer.id === offerId ? { ...offer, ...patch } : offer)),
-    }))
+    setNormal((normal) => editing.updatePackOffer(normal, offerId, patch))
   }
 
-  const getLocationOverride = (location: LocationPriceOption) =>
-    value.normal.locationOverrides?.find((override) =>
-      (override.locationId && override.locationId === location.id) ||
-      (!override.locationId && override.locationName === location.name)
-    ) || null
-
-  const setLocationOverride = (
-    location: LocationPriceOption,
-    updater: (override: BookingFlowLocationOverride) => BookingFlowLocationOverride
-  ) => {
-    setNormal((normal) => {
-      const existing = normal.locationOverrides?.find((override) =>
-        (override.locationId && override.locationId === location.id) ||
-        (!override.locationId && override.locationName === location.name)
-      )
-      const baseOverride: BookingFlowLocationOverride = existing || {
-        locationId: location.id,
-        locationName: location.name,
-        enabledModes: normal.enabledModes,
-        defaultMode: normal.defaultMode,
-        defaultSelection: normal.defaultSelection,
-        introOffers: normal.introOffers,
-        singleOffers: normal.singleOffers,
-        subscriptionOffers: normal.subscriptionOffers,
-        packOffers: normal.packOffers,
-      }
-      const nextOverride = updater({
-        ...baseOverride,
-        locationId: location.id,
-        locationName: location.name,
-      })
-
-      return {
-        ...normal,
-        locationOverrides: [
-          ...(normal.locationOverrides || []).filter((override) =>
-            override.locationId
-              ? override.locationId !== location.id
-              : override.locationName !== location.name
-          ),
-          nextOverride,
-        ],
-      }
-    })
-  }
+  const getLocationOverride = (location: LocationPriceOption) => editing.getLocationOverride(value.normal, location)
 
   const updateLocationSinglePrice = (location: LocationPriceOption, offer: BookingFlowSingleOffer, rawValue: string) => {
     const fixedPrice = parseMoneyInput(rawValue)
     if (fixedPrice === undefined) return
-    setLocationOverride(location, (override) => ({
-      ...override,
-      singleOffers: value.normal.singleOffers.map((baseOffer) => {
-        const entry = override.singleOffers?.find((existing) => existing.id === baseOffer.id) || baseOffer
-        return entry.id === offer.id
-          ? {
-              ...entry,
-              pricingMode: fixedPrice === null ? "classPrice" : "fixedPrice",
-              fixedPrice,
-              discountPercent: fixedPrice === null ? entry.discountPercent : null,
-            }
-          : entry
-      }),
-    }))
+    setNormal((normal) => editing.setLocationSinglePrice(normal, location, offer.id, fixedPrice))
   }
 
   const updateLocationIntroPrice = (location: LocationPriceOption, offer: BookingFlowIntroOffer, rawValue: string) => {
     const fixedPrice = parseMoneyInput(rawValue)
     if (fixedPrice === undefined) return
-    setLocationOverride(location, (override) => ({
-      ...override,
-      introOffers: value.normal.introOffers.map((baseOffer) => {
-        const entry = override.introOffers?.find((existing) => existing.id === baseOffer.id) || baseOffer
-        return entry.id === offer.id ? { ...entry, fixedPrice } : entry
-      }),
-    }))
+    setNormal((normal) => editing.setLocationIntroPrice(normal, location, offer.id, fixedPrice))
   }
 
   const updateLocationSubscriptionPrice = (location: LocationPriceOption, offer: BookingFlowSubscriptionOffer, rawValue: string) => {
     const fixedPrice = parseMoneyInput(rawValue)
     if (fixedPrice === undefined) return
-    setLocationOverride(location, (override) => ({
-      ...override,
-      subscriptionOffers: value.normal.subscriptionOffers.map((baseOffer) => {
-        const entry = override.subscriptionOffers?.find((existing) => existing.id === baseOffer.id) || baseOffer
-        return entry.id === offer.id ? { ...entry, fixedPrice } : entry
-      }),
-    }))
+    setNormal((normal) => editing.setLocationSubscriptionPrice(normal, location, offer.id, fixedPrice))
   }
 
   const updateLocationPackPrice = (location: LocationPriceOption, offer: BookingFlowPackOffer, rawValue: string) => {
     const fixedPrice = parseMoneyInput(rawValue)
     if (fixedPrice === undefined) return
-    setLocationOverride(location, (override) => ({
-      ...override,
-      packOffers: value.normal.packOffers.map((baseOffer) => {
-        const entry = override.packOffers?.find((existing) => existing.id === baseOffer.id) || baseOffer
-        return entry.id === offer.id ? { ...entry, fixedPrice } : entry
-      }),
-    }))
+    setNormal((normal) => editing.setLocationPackPrice(normal, location, offer.id, fixedPrice))
   }
 
   const removeOffer = (mode: BookingFlowMode, offerId: string) => {
-    setNormal((normal) => {
-      const nextSingleOffers = mode === "single" ? normal.singleOffers.filter((offer) => offer.id !== offerId) : normal.singleOffers
-      const nextIntroOffers = mode === "intro" ? normal.introOffers.filter((offer) => offer.id !== offerId) : normal.introOffers
-      const nextSubscriptionOffers = mode === "recurring" ? normal.subscriptionOffers.filter((offer) => offer.id !== offerId) : normal.subscriptionOffers
-      const nextPackOffers = mode === "pack" ? normal.packOffers.filter((offer) => offer.id !== offerId) : normal.packOffers
-      const nextDefaultMode =
-        normal.defaultSelection.mode === mode && normal.defaultSelection.offerId === offerId
-          ? (mode === "intro" && nextIntroOffers[0]
-              ? "intro"
-              : mode === "single" && nextSingleOffers[0]
-              ? "single"
-              : mode === "recurring" && nextSubscriptionOffers[0]
-                ? "recurring"
-                  : mode === "pack" && nextPackOffers[0]
-                  ? "pack"
-                  : BOOKING_FLOW_MODES.find((entry) => {
-                      if (entry === "intro") return nextIntroOffers.length > 0
-                      if (entry === "single") return nextSingleOffers.length > 0
-                      if (entry === "recurring") return nextSubscriptionOffers.length > 0
-                      if (entry === "pack") return nextPackOffers.length > 0
-                      return false
-                    }) || "single")
-          : normal.defaultSelection.mode
-
-      const nextDefaultOfferId =
-        nextDefaultMode === "intro"
-          ? nextIntroOffers[0]?.id ?? null
-        : nextDefaultMode === "single"
-          ? nextSingleOffers[0]?.id ?? null
-          : nextDefaultMode === "recurring"
-            ? nextSubscriptionOffers[0]?.id ?? null
-            : nextPackOffers[0]?.id ?? null
-
-      return {
-        ...normal,
-        enabledModes: normal.enabledModes.filter((entry) => {
-          if (entry === "single") return nextSingleOffers.length > 0
-          if (entry === "intro") return nextIntroOffers.length > 0
-          if (entry === "recurring") return nextSubscriptionOffers.length > 0
-          if (entry === "pack") return nextPackOffers.length > 0
-          return true
-        }),
-        introOffers: nextIntroOffers,
-        singleOffers: nextSingleOffers,
-        subscriptionOffers: nextSubscriptionOffers,
-        packOffers: nextPackOffers,
-        defaultMode: nextDefaultMode,
-        defaultSelection: {
-          mode: nextDefaultMode,
-          offerId: nextDefaultOfferId,
-        },
-      }
-    })
+    setNormal((normal) => editing.removeOffer(normal, mode, offerId))
   }
 
   const addSingleOffer = () => {
-    setNormal((normal) => ({
-      ...normal,
-      enabledModes: Array.from(new Set([...normal.enabledModes, "single"])),
-      singleOffers: [
-        ...normal.singleOffers,
-        {
-          id: createId("single"),
-          label: `Single Session ${normal.singleOffers.length + 1}`,
-          description: "A one-off class booking option.",
-          pricingMode: "classPrice",
-          fixedPrice: null,
-          discountPercent: null,
-        },
-      ],
-    }))
+    setNormal((normal) => editing.addSingleOffer(normal, editing.createOfferId("single")))
   }
 
   const addIntroOffer = () => {
-    setNormal((normal) => ({
-      ...normal,
-      enabledModes: Array.from(new Set([...normal.enabledModes, "intro"])),
-      introOffers: [
-        ...normal.introOffers,
-        {
-          id: createId("intro"),
-          label: `Intro Offer ${normal.introOffers.length + 1}`,
-          description: "First-time client starter credits.",
-          packSize: 4,
-          discountPercent: 0,
-          fixedPrice: null,
-          expiresAfterDays: null,
-        },
-      ],
-    }))
+    setNormal((normal) => editing.addIntroOffer(normal, editing.createOfferId("intro")))
   }
 
   const addSubscriptionOffer = () => {
-    setNormal((normal) => ({
-      ...normal,
-      enabledModes: Array.from(new Set([...normal.enabledModes, "recurring"])),
-      subscriptionOffers: [
-        ...normal.subscriptionOffers,
-        {
-          id: createId("subscription"),
-          label: `Membership ${normal.subscriptionOffers.length + 1}`,
-          description: "Recurring access to this class.",
-          billingInterval: "week",
-          intervalCount: 1,
-          creditsPerInterval: 1,
-          discountPercent: 10,
-        },
-      ],
-    }))
+    setNormal((normal) => editing.addSubscriptionOffer(normal, editing.createOfferId("subscription")))
   }
 
   const addPackOffer = () => {
-    setNormal((normal) => ({
-      ...normal,
-      enabledModes: Array.from(new Set([...normal.enabledModes, "pack"])),
-      packOffers: [
-        ...normal.packOffers,
-        {
-          id: createId("pack"),
-          label: `Class Pack ${normal.packOffers.length + 1}`,
-          description: "Credit bundle for future bookings.",
-          packSize: 8,
-          discountPercent: 15,
-          autoRenewEnabled: true,
-          expiresAfterDays: null,
-        },
-      ],
-    }))
+    setNormal((normal) => editing.addPackOffer(normal, editing.createOfferId("pack")))
   }
 
   const toggleHiddenClassType = (classTypeId: string, hidden: boolean) => {
-    setNormal((normal) => ({
-      ...normal,
-      hiddenClassTypeIds: hidden
-        ? Array.from(new Set([...(normal.hiddenClassTypeIds || []), classTypeId]))
-        : (normal.hiddenClassTypeIds || []).filter((id) => id !== classTypeId),
-    }))
+    setNormal((normal) => editing.setClassTypeHidden(normal, classTypeId, hidden))
   }
 
   const toggleHiddenTeacher = (teacherId: string, hidden: boolean) => {
-    setNormal((normal) => ({
-      ...normal,
-      hiddenTeacherIds: hidden
-        ? Array.from(new Set([...(normal.hiddenTeacherIds || []), teacherId]))
-        : (normal.hiddenTeacherIds || []).filter((id) => id !== teacherId),
-    }))
+    setNormal((normal) => editing.setTeacherHidden(normal, teacherId, hidden))
   }
 
   return (

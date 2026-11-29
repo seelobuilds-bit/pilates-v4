@@ -30,6 +30,7 @@ import {
   Globe, 
   Palette, 
   FileSignature,
+  Gift,
   CreditCard, 
   Loader2,
   Mail,
@@ -40,7 +41,6 @@ import {
   ChevronsUpDown,
 } from "lucide-react"
 import Link from "next/link"
-import { GiftCreditSettings } from "@/components/studio/gift-credit-settings"
 
 type ClientAccountSetupOption = {
   id: string
@@ -1476,8 +1476,23 @@ export default function SettingsPage() {
           </CardContent>
         </Card>
 
-        {/* Gift Credits */}
-        <GiftCreditSettings />
+        {/* Gift vouchers moved to Marketing > Offers (29 Nov 2026). Old links to #gift-credits land here. */}
+        <Card id="gift-credits" className="scroll-mt-6 border-0 shadow-sm">
+          <CardHeader className="pb-4">
+            <CardTitle className="text-lg flex items-center gap-2">
+              <Gift className="h-5 w-5 text-gray-400" />
+              Gift vouchers
+            </CardTitle>
+            <CardDescription>
+              Gift settings and the gifts you&apos;ve sold are now with your other offers.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button asChild variant="outline">
+              <Link href="/studio/marketing?tab=offers&section=gifts">Open gift vouchers</Link>
+            </Button>
+          </CardContent>
+        </Card>
 
         <Card className="border-0 shadow-sm">
           <CardHeader className="pb-4">

@@ -177,6 +177,9 @@ jobs:
       - name: Welcome offer and Offers page regression
         run: pnpm test:offers:welcome
 
+      - name: Booking flow editing rules (Products, Offers, Booking page)
+        run: pnpm test:offers:booking-flow-editing
+
       - name: Free-class voucher codes regression
         run: pnpm test:offers:free-class-vouchers
 
