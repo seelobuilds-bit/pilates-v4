@@ -1,16 +1,23 @@
 "use client"
 
 import { useEffect, useState, type ReactNode } from "react"
-import { Check } from "lucide-react"
+import { CalendarDays, Check, ListOrdered } from "lucide-react"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { SegmentedControl } from "@/components/ui/segmented-control"
 import { Switch } from "@/components/ui/switch"
-import { type StudioBookingFlowConfig, parseStudioBookingFlowConfig } from "@/lib/booking-flow-config"
+import { type StudioBookingFlowConfig, normalizeBookingPhotoDisplay, parseStudioBookingFlowConfig } from "@/lib/booking-flow-config"
 import * as editing from "@/lib/booking-flow-editing"
-import { availabilityExamples, bookingWindowPreview, previewNames } from "@/lib/booking-settings-preview"
+import {
+  applyFirstScreenChoice,
+  availabilityExamples,
+  bookingWindowPreview,
+  firstScreenChoice,
+  previewNames,
+} from "@/lib/booking-settings-preview"
 import { formatLocalDate } from "@/lib/date-locale"
 import { MoreOptions } from "@/components/studio/offers/more-options"
+import { useStudioBookingLookEnabled } from "@/components/studio/booking-photo-field"
 
 type VisibilityOption = {
   id: string
@@ -161,7 +168,7 @@ function PictureChoice({
       }`}
     >
       {selected ? (
-        <span className="absolute right-3 top-3 flex h-5 w-5 items-center justify-center rounded-full bg-studio-deep text-white">
+        <span className="absolute -right-2 -top-2 flex h-5 w-5 items-center justify-center rounded-full bg-studio-deep text-white ring-2 ring-white">
           <Check className="h-3 w-3" aria-hidden="true" />
         </span>
       ) : null}
@@ -200,6 +207,29 @@ function TimetablePicture() {
           <span className="w-8 tabular-nums">{time}</span>
           <span className={`h-2 rounded-full bg-gray-200 ${width}`} />
           <span className="ml-auto rounded bg-gray-900 px-1.5 py-0.5 text-[10px] font-medium text-white">Book</span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+// The two buttons members get at the top of the booking page, with the one that opens first filled in.
+function BothPicture({ opensFirst }: { opensFirst: "guided" | "schedule" }) {
+  const half = (on: boolean) => `flex items-center justify-center rounded py-1 ${on ? "bg-gray-900 text-white" : "text-gray-400"}`
+  return (
+    <div className="space-y-1.5">
+      <div className="grid grid-cols-2 rounded-md border border-gray-200 p-0.5">
+        <span className={half(opensFirst === "guided")}>
+          <ListOrdered className="h-3 w-3" />
+        </span>
+        <span className={half(opensFirst === "schedule")}>
+          <CalendarDays className="h-3 w-3" />
+        </span>
+      </div>
+      {["w-20", "w-14"].map((width) => (
+        <div key={width} className="flex items-center gap-2">
+          <span className={`h-2 rounded-full bg-gray-200 ${width}`} />
+          <span className="ml-auto h-2 w-6 rounded-full bg-gray-200" />
         </div>
       ))}
     </div>
@@ -301,7 +331,7 @@ function CustomerViewPreview({
 
 // Booking page settings ("how booking works"), shown one tab at a time by the Booking page:
 //   view="booking"   what people land on, and how far ahead they can book
-//   view="customers" what customers see (spaces left, names, hidden classes and teachers)
+//   view="customers" what customers see (spaces left, names, photos, hidden classes and teachers)
 // The video library box settings are their own small form (VideoBoxSettings), shown beside its code.
 // What a studio SELLS lives on Products; the welcome offer in Offers. Same saved settings.
 export function StudioBookingFlowEditor(props: {
@@ -313,6 +343,10 @@ export function StudioBookingFlowEditor(props: {
   onChange: (value: StudioBookingFlowConfig) => void
 }) {
   const { value, view, disabled, classTypes = [], teachers = [], onChange } = props
+  // Photo choices only matter while the studio's own look (booking.studioBranding) is on: photos
+  // show nowhere without it, so the switches stay out of the way until then.
+  const photosAvailable = useStudioBookingLookEnabled()
+  const photoDisplay = normalizeBookingPhotoDisplay(value.normal.photoDisplay)
 
   const setNormal = (updater: (normal: StudioBookingFlowConfig["normal"]) => StudioBookingFlowConfig["normal"]) => {
     commitFlow({ ...value, normal: updater(value.normal) }, onChange)
@@ -328,20 +362,21 @@ export function StudioBookingFlowEditor(props: {
   }
 
   const hiddenCount = value.normal.hiddenClassTypeIds.length + value.normal.hiddenTeacherIds.length
-  const firstScreen = value.normal.defaultPublicView || "guided"
+  const firstScreen = firstScreenChoice(value.normal)
+  const opensFirst = value.normal.defaultPublicView === "schedule" ? "schedule" : "guided"
   const nextPeriod = value.normal.nextPeriodMembershipCredits
 
   if (view === "booking") {
     return (
       <div className="grid gap-6 xl:grid-cols-2">
-        <SettingsPanel title="First screen" hint="What people land on when they open your booking page." testId="booking-settings-first-screen">
-          <div className="grid gap-3 sm:grid-cols-2">
+        <SettingsPanel title="First screen" hint="How people book when they open your booking page." testId="booking-settings-first-screen">
+          <div className="grid gap-3 sm:grid-cols-3">
             <PictureChoice
               title="Step by step"
-              hint="Pick a location, then a class, then a time."
+              hint="A location, then a class, then a time."
               selected={firstScreen === "guided"}
               disabled={disabled}
-              onSelect={() => setNormal((normal) => ({ ...normal, defaultPublicView: "guided" }))}
+              onSelect={() => setNormal((normal) => applyFirstScreenChoice(normal, "guided"))}
               testId="booking-first-screen-guided"
             >
               <StepByStepPicture />
@@ -351,19 +386,44 @@ export function StudioBookingFlowEditor(props: {
               hint="Every class by day, ready to book."
               selected={firstScreen === "schedule"}
               disabled={disabled}
-              onSelect={() => setNormal((normal) => ({ ...normal, defaultPublicView: "schedule" }))}
+              onSelect={() => setNormal((normal) => applyFirstScreenChoice(normal, "schedule"))}
               testId="booking-first-screen-schedule"
             >
               <TimetablePicture />
             </PictureChoice>
+            <PictureChoice
+              title="Both"
+              hint="People switch between the two with one tap."
+              selected={firstScreen === "both"}
+              disabled={disabled}
+              onSelect={() => setNormal((normal) => applyFirstScreenChoice(normal, "both"))}
+              testId="booking-first-screen-both"
+            >
+              <BothPicture opensFirst={opensFirst} />
+            </PictureChoice>
           </div>
-          <SwitchRow
-            title="Let people switch between the two"
-            hint="Off: everyone books the way you picked."
-            checked={value.normal.publicViewToggleEnabled}
-            disabled={disabled}
-            onCheckedChange={(publicViewToggleEnabled) => setNormal((normal) => ({ ...normal, publicViewToggleEnabled }))}
-          />
+          {firstScreen === "both" ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-gray-50 p-4" data-testid="booking-first-screen-opens-first">
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-gray-900">Which one opens first?</p>
+                <p className="mt-0.5 text-sm text-gray-500">People change with two buttons at the top: Guided Flow and Schedule.</p>
+              </div>
+              <SegmentedControl
+                label="Which one opens first"
+                size="sm"
+                value={opensFirst}
+                onChange={(next) => setNormal((normal) => applyFirstScreenChoice(normal, "both", next))}
+                options={[
+                  { value: "guided", label: "Step by step", disabled },
+                  { value: "schedule", label: "Timetable", disabled },
+                ]}
+              />
+            </div>
+          ) : (
+            <p className="text-sm text-gray-500" data-testid="booking-first-screen-one-way">
+              Everyone books {firstScreen === "schedule" ? "from the timetable" : "step by step"}. Pick Both to let people choose.
+            </p>
+          )}
           <SwitchRow
             title="Buy without picking a class"
             hint="A button to buy a pack or membership on its own. Product links need this on."
@@ -565,6 +625,38 @@ export function StudioBookingFlowEditor(props: {
             testId="booking-settings-teacher-names"
           />
         </div>
+
+        {photosAvailable ? (
+          <div className="space-y-4 border-t border-gray-100 pt-5" data-testid="booking-settings-photos">
+            <div>
+              <p className="text-sm font-medium text-gray-900">Photos</p>
+              <p className="mt-0.5 text-sm text-gray-500">
+                Off: no photos for that part of your booking page and app. You add photos on each class and studio.
+              </p>
+            </div>
+            <SwitchRow
+              title="Show photos on upcoming events"
+              checked={photoDisplay.events}
+              disabled={disabled}
+              onCheckedChange={(events) => setNormal((normal) => ({ ...normal, photoDisplay: { ...photoDisplay, events } }))}
+              testId="booking-settings-photos-events"
+            />
+            <SwitchRow
+              title="Show photos of your studios"
+              checked={photoDisplay.locations}
+              disabled={disabled}
+              onCheckedChange={(locations) => setNormal((normal) => ({ ...normal, photoDisplay: { ...photoDisplay, locations } }))}
+              testId="booking-settings-photos-locations"
+            />
+            <SwitchRow
+              title="Show photos on classes"
+              checked={photoDisplay.classTypes}
+              disabled={disabled}
+              onCheckedChange={(classTypes) => setNormal((normal) => ({ ...normal, photoDisplay: { ...photoDisplay, classTypes } }))}
+              testId="booking-settings-photos-classes"
+            />
+          </div>
+        ) : null}
 
         <MoreOptions
           label="Leave a class or a teacher off"

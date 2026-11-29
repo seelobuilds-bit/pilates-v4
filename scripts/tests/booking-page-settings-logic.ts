@@ -4,8 +4,11 @@ import { join } from "node:path"
 import {
   BOOKING_SETTINGS_VIEWS,
   BOOKING_SETTINGS_VIEW_LABELS,
+  FIRST_SCREEN_CHOICES,
+  applyFirstScreenChoice,
   availabilityExamples,
   bookingWindowPreview,
+  firstScreenChoice,
   previewNames,
   resolveBookingSettingsView,
 } from "../../src/lib/booking-settings-preview"
@@ -86,9 +89,37 @@ assert.deepEqual(previewNames({ hideClassTypeNames: false, hideTeacherNames: fal
 assert.deepEqual(previewNames({ hideClassTypeNames: true, hideTeacherNames: true, className: "Reformer Flow", teacherName: "Anna Byrne" }), { className: "Class", teacherName: "Instructor" })
 assert.deepEqual(previewNames({ hideClassTypeNames: false, hideTeacherNames: false }), { className: "Reformer Pilates", teacherName: "Your teacher" })
 
+// --- First screen: step by step, timetable, or both (polish round 2) ---------------------------
+// One plain choice over two saved settings: which way opens first, and whether members can switch.
+assert.deepEqual([...FIRST_SCREEN_CHOICES], ["guided", "schedule", "both"])
+assert.equal(firstScreenChoice({ defaultPublicView: "guided", publicViewToggleEnabled: true }), "both")
+assert.equal(firstScreenChoice({ defaultPublicView: "schedule", publicViewToggleEnabled: true }), "both")
+assert.equal(firstScreenChoice({ defaultPublicView: "guided", publicViewToggleEnabled: false }), "guided")
+assert.equal(firstScreenChoice({ defaultPublicView: "schedule", publicViewToggleEnabled: false }), "schedule")
+// A studio that never saved anything gets the switch, as the booking page itself does.
+assert.equal(firstScreenChoice({}), "both")
+{
+  const saved = { defaultPublicView: "schedule" as const, publicViewToggleEnabled: false, maxAdvanceBookingDays: 14 }
+  // One way on its own takes the switch away and opens that way.
+  assert.deepEqual(applyFirstScreenChoice(saved, "guided"), { ...saved, defaultPublicView: "guided", publicViewToggleEnabled: false })
+  assert.deepEqual(applyFirstScreenChoice({ ...saved, publicViewToggleEnabled: true }, "schedule"), { ...saved, publicViewToggleEnabled: false })
+  // Both keeps whichever way opens first today, and touches nothing else.
+  assert.deepEqual(applyFirstScreenChoice(saved, "both"), { ...saved, publicViewToggleEnabled: true })
+  assert.deepEqual(applyFirstScreenChoice({ ...saved, defaultPublicView: "guided" }, "both"), { ...saved, defaultPublicView: "guided", publicViewToggleEnabled: true })
+  // "Which one opens first?" changes only that.
+  assert.deepEqual(applyFirstScreenChoice(saved, "both", "guided"), { ...saved, defaultPublicView: "guided", publicViewToggleEnabled: true })
+  assert.deepEqual(applyFirstScreenChoice(saved, "both", "schedule"), { ...saved, publicViewToggleEnabled: true })
+  // Every choice round-trips.
+  for (const choice of FIRST_SCREEN_CHOICES) assert.equal(firstScreenChoice(applyFirstScreenChoice(saved, choice)), choice)
+}
+// The real booking pages read the same two settings the same way (missing = switch shown).
+for (const page of ["src/app/(booking)/[subdomain]/book/page.tsx", "src/app/(booking)/[subdomain]/embed/page.tsx"]) {
+  assert.ok(read(page).includes("bookingFlowSettings?.publicViewToggleEnabled !== false"), `${page} shows the switch unless it is off`)
+}
+
 // --- The page still sets every setting it had ---------------------------------------------------
 const editor = read("src/components/studio/studio-booking-flow-editor.tsx")
-for (const setting of ["defaultPublicView", "publicViewToggleEnabled", "buyCreditsOnlyEnabled", "bookingStartDate", "maxAdvanceBookingDays", "memberMaxAdvanceBookingDays", "nextPeriodMembershipCredits", "failedPaymentGraceDays", "publicAvailabilityDisplay", "lowAvailabilityThreshold", "hideClassTypeNames", "hideTeacherNames", "toggleHiddenClassType", "toggleHiddenTeacher", "showSubscriptionPlans", "showBundles", "showCourses", "headline", "subheadline"]) {
+for (const setting of ["defaultPublicView", "applyFirstScreenChoice", "buyCreditsOnlyEnabled", "bookingStartDate", "maxAdvanceBookingDays", "memberMaxAdvanceBookingDays", "nextPeriodMembershipCredits", "failedPaymentGraceDays", "publicAvailabilityDisplay", "lowAvailabilityThreshold", "hideClassTypeNames", "hideTeacherNames", "toggleHiddenClassType", "toggleHiddenTeacher", "showSubscriptionPlans", "showBundles", "showCourses", "headline", "subheadline"]) {
   assert.ok(editor.includes(setting), `Booking page still sets ${setting}`)
 }
 for (const group of ["First screen", "How far ahead", "What customers see"]) {
@@ -97,8 +128,8 @@ for (const group of ["First screen", "How far ahead", "What customers see"]) {
 // The two "hide names" settings read as "Show ..." switches now; on must still mean "not hidden".
 assert.match(editor, /title="Show class names"[\s\S]{0,160}checked=\{!value\.normal\.hideClassTypeNames\}[\s\S]{0,160}hideClassTypeNames: !shown/)
 assert.match(editor, /title="Show teacher names"[\s\S]{0,180}checked=\{!value\.normal\.hideTeacherNames\}[\s\S]{0,160}hideTeacherNames: !shown/)
-// All three choices for spaces left, and both first screens, are still offered.
-for (const value of ['value: "exact"', 'value: "low_only"', 'value: "hidden"', 'defaultPublicView: "guided"', 'defaultPublicView: "schedule"']) {
+// All three choices for spaces left, and all three first screens, are still offered.
+for (const value of ['value: "exact"', 'value: "low_only"', 'value: "hidden"', 'applyFirstScreenChoice(normal, "guided")', 'applyFirstScreenChoice(normal, "schedule")', 'applyFirstScreenChoice(normal, "both")', 'applyFirstScreenChoice(normal, "both", next)']) {
   assert.ok(editor.includes(value), `Booking page offers ${value}`)
 }
 // Members can never be given fewer days than everyone.
@@ -126,5 +157,20 @@ assert.match(page, /bookingFlowConfig: studio\.bookingFlow,\s*bookingFlowConfigV
 assert.equal(page.split('method: "PATCH"').length - 1, 1)
 assert.equal(page.split("onClick={saveBookingFlow}").length - 1, 2, "Save in the header and in the unsaved-changes bar")
 assert.match(page, /const unsaved = savedFlow !== null && JSON\.stringify\(studio\.bookingFlow\) !== savedFlow/)
+
+// --- Page tabs (polish round 2): the shared underlined tabs, never restyled here -----------------
+// Charlie: the section rows "still look like radio buttons". Both rows use the shared look="tabs".
+const offersHub = read("src/components/studio/offers/offers-hub.tsx")
+for (const [name, source, label] of [
+  ["Booking page", page, "Booking page settings"],
+  ["Offers & codes", offersHub, "Offers and codes"],
+] as const) {
+  const start = source.indexOf(`label="${label}"`)
+  assert.ok(start > 0, `${name} has its tab row`)
+  const row = source.slice(start, source.indexOf("options=", start))
+  assert.match(row, /look="tabs"/, `${name} sections use the shared tabs`)
+  assert.doesNotMatch(row, /className=/, `${name} does not restyle the shared tabs`)
+}
+assert.match(read("src/components/ui/segmented-control.tsx"), /look\?: "segmented" \| "tabs" \| "chips"/)
 
 console.log("booking page settings logic passed")

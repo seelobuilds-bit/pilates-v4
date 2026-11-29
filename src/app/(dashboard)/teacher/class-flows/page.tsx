@@ -2,7 +2,8 @@
 
 import { useState, useEffect, useCallback } from "react"
 import { Button } from "@/components/ui/button"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Tabs, TabsContent } from "@/components/ui/tabs"
+import { SegmentedControl } from "@/components/ui/segmented-control"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -121,6 +122,7 @@ export default function TeacherClassFlowsPage() {
   const [progress, setProgress] = useState<Progress>({})
   const [selectedContent, setSelectedContent] = useState<(Content & { categoryColor?: string | null }) | null>(null)
   const [selectedCategory, setSelectedCategory] = useState<string>("")
+  const [pageTab, setPageTab] = useState<"library" | "requests">("library")
   const [teacherRequests, setTeacherRequests] = useState<TeacherRequest[]>([])
   const [canContribute, setCanContribute] = useState(false)
   const [requestKind, setRequestKind] = useState<RequestKind>("TRAINING")
@@ -702,11 +704,17 @@ export default function TeacherClassFlowsPage() {
         </div>
       ) : null}
 
-      <Tabs defaultValue="library" className="space-y-5">
-        <TabsList className="h-auto w-fit max-w-full justify-start gap-1 overflow-x-auto p-1">
-          <TabsTrigger value="library" className="shrink-0">Library</TabsTrigger>
-          <TabsTrigger value="requests" className="shrink-0">Requests</TabsTrigger>
-        </TabsList>
+      <Tabs value={pageTab} onValueChange={(value) => setPageTab(value as "library" | "requests")} className="space-y-5">
+        <SegmentedControl
+          look="tabs"
+          label="Class flows section"
+          value={pageTab}
+          onChange={setPageTab}
+          options={[
+            { value: "library", label: "Library" },
+            { value: "requests", label: "Requests" },
+          ]}
+        />
 
         {/* Library */}
         <TabsContent value="library" className="mt-0">
