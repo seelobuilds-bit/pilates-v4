@@ -9,6 +9,7 @@ import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent } from "@/components/ui/card"
+import { dashEnterStyle } from "@/components/ui/dash-card"
 import { EmptyState } from "@/components/ui/empty-state"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -170,13 +171,16 @@ export function DashboardHome({ data: initialData, linkPrefix = "/studio" }: Das
     defaultVisibleStatCards: HOME_DEFAULT_STAT_CARDS,
   })
 
+  // The next class still to start today, for the line under the date.
+  const nextClass = data.todayClasses.find((cls) => new Date(cls.startTime) >= now) ?? null
   const rangeLabel = pendingRangeLabel ?? selectedRange.label
   const periodWords =
     selectedRange.key === "today" ? "today" : selectedRange.key === "this_month" ? "this month" : "in this period"
   const offeredStatCards = statCardOrder.filter((card) => !REPEATED_STAT_CARDS.has(card))
   const shownStatCards = visibleStatCards.filter((card) => !REPEATED_STAT_CARDS.has(card))
 
-  const renderStatCard = (cardId: StatCardId) => {
+  const renderStatCard = (cardId: StatCardId, index: number) => {
+    const reportsHref = moduleAccess.reportsEnabled ? `${linkPrefix}/reports` : undefined
     switch (cardId) {
       case "monthlyRevenue":
         return (
@@ -194,6 +198,8 @@ export function DashboardHome({ data: initialData, linkPrefix = "/studio" }: Das
               </>
             }
             icon={<Wallet />}
+            href={reportsHref}
+            index={index}
           />
         )
       case "weekBookings":
@@ -208,6 +214,8 @@ export function DashboardHome({ data: initialData, linkPrefix = "/studio" }: Das
               </>
             }
             icon={<Calendar />}
+            href={`${linkPrefix}/activity`}
+            index={index}
           />
         )
       case "activeClients":
@@ -222,6 +230,8 @@ export function DashboardHome({ data: initialData, linkPrefix = "/studio" }: Das
               </>
             }
             icon={<Users />}
+            href={`${linkPrefix}/clients`}
+            index={index}
           />
         )
       case "atRiskClients":
@@ -236,6 +246,8 @@ export function DashboardHome({ data: initialData, linkPrefix = "/studio" }: Das
               </>
             }
             icon={<AlertCircle />}
+            href={`${linkPrefix}/clients?filter=at-risk`}
+            index={index}
           />
         )
       default: {
@@ -248,6 +260,8 @@ export function DashboardHome({ data: initialData, linkPrefix = "/studio" }: Das
             value={datapoint.value}
             hint={cardId === "avgFillRate" ? "of places filled" : "ran or are booked in"}
             icon={cardId === "avgFillRate" ? <Percent /> : <BarChart3 />}
+            href={reportsHref}
+            index={index}
           />
         )
       }
@@ -367,21 +381,36 @@ export function DashboardHome({ data: initialData, linkPrefix = "/studio" }: Das
     switch (widgetId) {
       case "overview":
         return (
-          <section aria-label={WIDGET_TITLES.overview} className="rounded-lg bg-violet-600 px-5 py-4 text-white shadow-sm sm:px-6">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <h2 className="text-lg font-semibold tracking-[0.01em]">Today</h2>
-                <p className="text-sm text-white/80">{data.currentDate}</p>
+          <section
+            aria-label={WIDGET_TITLES.overview}
+            className="overflow-hidden rounded-xl bg-studio-deep px-5 py-5 text-white shadow-sm sm:px-7"
+          >
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold uppercase tracking-[0.08em] text-white/75">Today</p>
+                <h2 className="mt-1 text-xl font-semibold tracking-[0.01em]">{data.currentDate}</h2>
+                <p className="mt-1 truncate text-sm text-white/85">
+                  {nextClass
+                    ? `Next: ${nextClass.classType.name} at ${formatDashboardTime(nextClass.startTime, displayTimeZone)}, ${nextClass._count.bookings} of ${nextClass.capacity} booked`
+                    : data.todayOverview.classCount > 0
+                      ? "All of today's classes have finished."
+                      : "No classes on the schedule today."}
+                </p>
               </div>
-              <dl className="grid grid-cols-3 divide-x divide-white/20 text-center sm:flex">
+              <dl className="grid grid-cols-3 gap-2 text-center sm:flex sm:gap-3">
                 {[
                   { label: "Classes", value: data.todayOverview.classCount },
                   { label: "Booked in", value: data.todayOverview.bookingsCount },
                   { label: "Full", value: `${data.todayOverview.fillRate}%` },
                 ].map((item) => (
-                  <div key={item.label} className="flex flex-col-reverse px-3 sm:px-6">
+                  <div
+                    key={item.label}
+                    // An inline colour: the dashboard's brand styles repaint any "bg-white…" class as a solid surface.
+                    style={{ backgroundColor: "rgb(255 255 255 / 0.13)" }}
+                    className="flex min-w-[5.5rem] flex-col-reverse rounded-lg px-3 py-2.5 ring-1 ring-inset ring-white/15"
+                  >
                     <dt className="text-xs text-white/80">{item.label}</dt>
-                    <dd className="text-2xl font-bold sm:text-3xl">{item.value}</dd>
+                    <dd className="text-2xl font-semibold tabular-nums sm:text-3xl">{item.value}</dd>
                   </div>
                 ))}
               </dl>
@@ -454,7 +483,7 @@ export function DashboardHome({ data: initialData, linkPrefix = "/studio" }: Das
                           </span>
                           <span className="mt-1 block h-1.5 overflow-hidden rounded-full bg-gray-200" aria-hidden="true">
                             <span
-                              className="block h-full rounded-full bg-violet-600"
+                              className="dash-bar-grow block h-full rounded-full bg-studio-deep"
                               style={{ width: `${Math.min(100, fillPercent)}%` }}
                             />
                           </span>
@@ -687,7 +716,7 @@ export function DashboardHome({ data: initialData, linkPrefix = "/studio" }: Das
       />
 
       {showLayoutControls && (
-        <div className="mb-6 space-y-5 rounded-lg border border-[#d7d2ca] bg-white p-4 shadow-sm">
+        <div className="dash-card dash-enter mb-6 space-y-5 p-4">
           <div>
             <p className="text-sm font-medium text-gray-900">Sections on this page</p>
             <p className="mb-3 mt-1 text-xs text-gray-500">
@@ -744,9 +773,10 @@ export function DashboardHome({ data: initialData, linkPrefix = "/studio" }: Das
       )}
 
       <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-3">
-        {visibleWidgets.map((widgetId) => (
+        {visibleWidgets.map((widgetId, widgetIndex) => (
           <div
             key={widgetId}
+            style={dashEnterStyle(widgetIndex)}
             draggable={showLayoutControls}
             onDragStart={() => {
               if (showLayoutControls) setDraggedWidget(widgetId)
@@ -761,7 +791,7 @@ export function DashboardHome({ data: initialData, linkPrefix = "/studio" }: Das
             }}
             onDragEnd={() => setDraggedWidget(null)}
             className={cn(
-              "min-w-0",
+              "dash-enter min-w-0",
               WIDGET_SPANS[widgetId],
               draggedWidget === widgetId && "opacity-70",
               showLayoutControls && "cursor-move"
