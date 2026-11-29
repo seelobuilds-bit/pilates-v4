@@ -184,9 +184,10 @@ function qrShortCode() {
 // ---------------------------------------------------------------------------
 
 const BRAND = {
-  // Her own files, linked from her website (the platform has no upload for demo builds).
-  logoUrl: `${SITE}/assets/balance-removebg-preview-CXrHYRuV.png`,
-  logoScale: 200,
+  // Her logo from her website with its see-through border cropped off, served from our own site
+  // (public/prospects/balance) so the dashboard can size it; demo builds can't upload files.
+  logoUrl: "https://staging.thecurrent.app/prospects/balance/balance-logo.png",
+  logoScale: 110,
   iconUrl: `${SITE}/apple-touch-icon.png`,
   // Colours from her site's style sheet and web app manifest.
   sage: "#A3C1AD", // buttons ("Buy Now" gradient centre), manifest theme colour
