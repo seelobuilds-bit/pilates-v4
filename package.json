@@ -429,6 +429,7 @@
     "test:instagram-connect": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/instagram-connect-logic.ts",
     "test:booking-sprint": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/booking-sprint-2026-09-25-logic.ts",
     "test:booking-events": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/booking-events-waiver-2026-09-26.ts",
+    "test:classes-events": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/classes-events-2026-11-29.ts",
     "test:prerelease-booking": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/prerelease-booking-fixes-2026-09-26.ts",
     "test:feature-gates": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/feature-gate-matrix-logic.ts",
     "test:mobile-invoice-gates": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/mobile-invoice-gates-logic.ts",

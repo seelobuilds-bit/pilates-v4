@@ -65,7 +65,6 @@ export function EventCheckoutSummary({
   return (
     <section aria-label={`About ${name}`} className="overflow-hidden rounded-2xl border border-gray-200 bg-white">
       {imageUrl ? (
-        // eslint-disable-next-line @next/next/no-img-element
         <img src={imageUrl} alt="" className="h-40 w-full object-cover sm:h-56" />
       ) : null}
       <div className="space-y-3 p-4 sm:p-5">

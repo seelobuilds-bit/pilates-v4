@@ -1,0 +1,161 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+
+// balance push, 29 November 2026 (classes-events): the Classes page split into Classes and
+// "Events & pop-ups", the event description tick, the event card at checkout, event links that
+// never fall back to the general booking flow, and members coming back to the event after
+// setting a password.
+
+const root = process.cwd()
+const read = (path: string) => readFileSync(join(root, path), "utf8")
+
+// Resolve the Next.js "@/" alias so the real helpers load under ts-node.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const Module = require("node:module") as {
+  _resolveFilename: (request: string, parent: unknown, isMain: boolean, options?: unknown) => string
+}
+const originalResolveFilename = Module._resolveFilename
+Module._resolveFilename = function resolveFilename(request: string, parent: unknown, isMain: boolean, options?: unknown) {
+  const resolvedRequest = request.startsWith("@/") ? join(root, "src", request.slice(2)) : request
+  return originalResolveFilename.call(this, resolvedRequest, parent, isMain, options)
+}
+
+/* eslint-disable @typescript-eslint/no-require-imports */
+const events = require("../../src/lib/class-event-settings") as typeof import("../../src/lib/class-event-settings")
+const flow = require("../../src/lib/booking-flow-config") as typeof import("../../src/lib/booking-flow-config")
+const publicEvents = require("../../src/lib/public-events") as typeof import("../../src/lib/public-events")
+const returns = require("../../src/lib/gift-claim-return") as typeof import("../../src/lib/gift-claim-return")
+const links = require("../../src/lib/class-booking-link") as typeof import("../../src/lib/class-booking-link")
+const colors = require("../../src/lib/class-type-color") as typeof import("../../src/lib/class-type-color")
+/* eslint-enable @typescript-eslint/no-require-imports */
+
+// ---------------------------------------------------------------------------------------------
+// 1. "Show the description on the booking page": on unless unticked, stored only when off.
+const plainEvent = { isEvent: true, showOnBookingPage: false, creditsCanPay: false }
+assert.deepEqual(events.parseClassEventSettings(plainEvent), plainEvent, "events saved before keep their shape")
+assert.equal(events.eventShowsDescription(events.parseClassEventSettings(plainEvent)), true, "description shown by default")
+assert.deepEqual(events.serializeClassEventSettings(plainEvent), plainEvent, "shown = nothing extra stored")
+const hidden = events.parseClassEventSettings({ ...plainEvent, hideDescription: true })
+assert.equal(hidden.showDescription, false)
+assert.equal(events.eventShowsDescription(hidden), false)
+assert.deepEqual(events.serializeClassEventSettings(hidden), { ...plainEvent, hideDescription: true })
+assert.equal(events.eventShowsDescription(events.NOT_AN_EVENT), true, "normal classes keep today's behaviour")
+assert.equal(events.serializeClassEventSettings({ ...events.NOT_AN_EVENT, showDescription: false }), null, "no event, nothing stored")
+
+// The tick survives the class type save path (sanitize -> parse -> serialize) and is not pricing.
+const saved = flow.sanitizeClassBookingFlowOverrideInput({ event: { ...plainEvent, hideDescription: true } })
+assert.deepEqual(saved?.event, { ...plainEvent, hideDescription: true })
+assert.equal(flow.classBookingFlowOverrideHasPricing(saved), false, "the description tick never changes prices")
+assert.deepEqual(
+  flow.resolveClassBookingFlow({ studioConfig: null, classOverride: { event: { ...plainEvent, hideDescription: true } } }).enabledModes,
+  ["single"],
+  "still an event: its own price only"
+)
+
+// What customers may see.
+assert.equal(events.publicClassTypeDescription({ description: "  Salsa and lunch  ", bookingFlowConfig: { event: plainEvent } }), "Salsa and lunch")
+assert.equal(events.publicClassTypeDescription({ description: "Salsa and lunch", bookingFlowConfig: { event: { ...plainEvent, hideDescription: true } } }), null)
+assert.equal(events.publicClassTypeDescription({ description: "Reformer", bookingFlowConfig: null }), "Reformer")
+assert.equal(events.publicClassTypeDescription({ description: "   ", bookingFlowConfig: null }), null)
+
+// The events box gets the description (or null when unticked).
+const eventInput = (bookingFlowConfig: unknown) => ({
+  studio: { timezone: "Europe/Dublin", country: "IE", stripeCurrency: "eur", bookingFlowConfig: null, stripeAccounts: [] },
+  classType: { id: "ct_xmas", name: "Christmas Retreat", description: "Reformer, salsa, lunch and a gift.", duration: 180, price: 60, bookingFlowConfig },
+  session: {
+    id: "cs_1",
+    startTime: new Date("2026-12-27T10:00:00Z"),
+    endTime: new Date("2026-12-27T13:00:00Z"),
+    timezone: null,
+    capacity: 20,
+    placesTaken: 3,
+    waitlistCount: 0,
+    location: { id: "loc_1", name: "Clane", address: "Main Street", city: "Clane", timezone: "Europe/Dublin" },
+    teacher: { id: "t_1", user: { firstName: "Kelly", lastName: "O" } },
+  },
+  presentation: { hideTeacherNames: false, hiddenTeacherIds: [] },
+})
+assert.equal(publicEvents.buildPublicEvent(eventInput({ event: plainEvent })).classType.description, "Reformer, salsa, lunch and a gift.")
+assert.equal(publicEvents.buildPublicEvent(eventInput({ event: { ...plainEvent, hideDescription: true } })).classType.description, null)
+assert.equal(publicEvents.buildPublicEvent(eventInput({ event: plainEvent })).price, 60, "price unchanged")
+
+// ---------------------------------------------------------------------------------------------
+// 2. Members who set a password from an event checkout come back to it.
+const code = links.signClassBookingLink({ studioId: "studio_1", classSessionId: "cs_event_1" }, "test-secret")!
+assert.equal(code.length, 32)
+const bookReturn = returns.buildClassLinkReturnTo("balance", { classSessionId: "cs_event_1", linkCode: code })
+assert.equal(bookReturn, `/balance/book?classSessionId=cs_event_1&link=${code}`)
+assert.equal(bookReturn, links.buildClassBookingLinkPath({ subdomain: "balance", classSessionId: "cs_event_1", code }), "same as the copied link")
+assert.equal(returns.normalizeClientAuthReturnTo(bookReturn, "balance"), bookReturn)
+assert.equal(returns.normalizeClientAuthReturnTo("/balance/book?classSessionId=cs_event_1", "balance"), "/balance/book?classSessionId=cs_event_1")
+assert.equal(
+  returns.normalizeClientAuthReturnTo("/balance/embed?classSessionId=cs_event_1&from=events&evil=1", "balance"),
+  "/balance/embed?classSessionId=cs_event_1&from=events",
+  "website box: only the known params survive"
+)
+for (const bad of [
+  "/other-studio/book?classSessionId=cs_event_1",
+  "//evil.example/balance/book?classSessionId=cs_event_1",
+  "https://evil.example/balance/book?classSessionId=cs_event_1",
+  "/balance/book",
+  "/balance/book?classSessionId=x",
+  "/balance/book?classSessionId=cs_event_1%3Cscript%3E",
+  "/balance/account?classSessionId=cs_event_1",
+  "/balance/book/extra?classSessionId=cs_event_1",
+]) {
+  assert.equal(returns.normalizeClientAuthReturnTo(bad, "balance"), null, `refused: ${bad}`)
+}
+assert.equal(returns.normalizeClientAuthReturnTo("/balance/book?classSessionId=cs_event_1&link=short", "balance"), "/balance/book?classSessionId=cs_event_1", "a bad link code is dropped")
+assert.equal(returns.withClientAuthReturnTo("/balance/forgot-password", null), "/balance/forgot-password")
+assert.equal(
+  returns.withClientAuthReturnTo("/balance/reset-password?token=t&mode=setup", bookReturn),
+  `/balance/reset-password?token=t&mode=setup&returnTo=${encodeURIComponent(bookReturn)}`
+)
+assert.equal(returns.clientAuthReturnLabel(bookReturn), "booking")
+assert.equal(returns.clientAuthReturnLabel("/balance/offer/abcdefghijklmnop"), "offer")
+assert.equal(returns.clientAuthReturnLabel("/balance/vault/watch/abcdefgh"), "video")
+assert.equal(returns.clientAuthReturnLabel("/balance/gift/claim?token=x"), "gift")
+// Old return targets still work.
+assert.equal(returns.normalizeClientAuthReturnTo("/balance/offer/abcdefghijklmnop", "balance"), "/balance/offer/abcdefghijklmnop")
+
+// ---------------------------------------------------------------------------------------------
+// 3. The pages.
+const bookPage = read("src/app/(booking)/[subdomain]/book/page.tsx")
+const embedPage = read("src/app/(booking)/[subdomain]/embed/page.tsx")
+for (const [name, source] of [["book", bookPage], ["embed", embedPage]] as const) {
+  assert.match(source, /<EventCheckoutSummary/, `${name}: event card at checkout`)
+  assert.match(source, /description=\{publicClassTypeDescription\(selectedSlot\.classType\)\}/, `${name}: description respects the tick`)
+  assert.match(source, /slots\?classSessionId=\$\{encodeURIComponent\(classSessionId\)\}\$\{bookingLinkCodeFromUrl \? `&link=/, `${name}: the signed link reaches the slots API`)
+  assert.match(source, /withClientAuthReturnTo\(`\/\$\{subdomain\}\/forgot-password`, classLinkReturnTo\)/, `${name}: Forgot password comes back`)
+  assert.match(source, /withClientAuthReturnTo\(data\.redirectTo, classLinkReturnTo\)/, `${name}: one-time password setup comes back`)
+}
+const slotsRoute = read("src/app/api/booking/[subdomain]/slots/route.ts")
+assert.match(slotsRoute, /verifyClassBookingLink\(\{ studioId: studio\.id, classSessionId, code: searchParams\.get\("link"\) \}\)/)
+assert.match(slotsRoute, /hiddenClassTypeIds\.size > 0 && !openedBySignedLink/, "hidden classes open only by their signed link")
+
+const overview = read("src/components/studio/classes-overview.tsx")
+for (const label of ["Events & pop-ups", "Add event or pop-up", "Copy booking link", "Who teaches it", "Archived ("]) {
+  assert.ok(overview.includes(label) || read("src/components/studio/copy-event-link-button.tsx").includes(label), `Classes page: ${label}`)
+}
+const loader = read("src/lib/studio-classes-overview.ts")
+assert.match(loader, /buildClassBookingLinkPath\(\{[\s\S]{0,200}signClassBookingLink\(\{ studioId, classSessionId: session\.id \}\)/, "each event date has a signed link")
+assert.match(loader, /presentation: \{ hideTeacherNames: false, hiddenTeacherIds: \[\] \}/, "staff see real teacher names")
+
+for (const page of ["src/app/(dashboard)/studio/classes/new/page.tsx", "src/app/(dashboard)/studio/classes/[classTypeId]/page.tsx"]) {
+  const source = read(page)
+  assert.match(source, /data-slot="who-can-book"/, `${page}: slot for the offers panel`)
+  assert.match(source, /<ClassBookingFlowOverrideEditor/, `${page}: booking options kept`)
+  assert.match(source, /<ClassTypeBasicsFields/, `${page}: name, description, length, places, price`)
+  assert.match(source, /<ClassEventSettingsFields/, `${page}: event ticks`)
+}
+assert.match(read("src/app/(dashboard)/studio/classes/new/page.tsx"), /searchParams\.get\("kind"\) === "event"/)
+assert.match(read("src/components/studio/class-type-basics-fields.tsx"), /Show the description on the booking page/)
+assert.match(read("src/app/(dashboard)/studio/schedule/new/page.tsx"), /searchParams\.get\("classTypeId"\)/, "Schedule / Add date picks the class")
+
+// ---------------------------------------------------------------------------------------------
+// 4. Class colours are steady.
+assert.equal(colors.classTypeColor("ct_1"), colors.classTypeColor("ct_1"))
+assert.ok(colors.CLASS_TYPE_COLORS.includes(colors.classTypeColor("anything")))
+
+console.log("PASS: classes and events (Classes page split, description tick, event card, event links, password return)")
