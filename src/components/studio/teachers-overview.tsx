@@ -24,6 +24,11 @@ function nextWeekLabel(count: number) {
   return `${count} class${count === 1 ? "" : "es"}`
 }
 
+// Their most-taught class, then how many others ("Reformer Classic +2"), so the column is never cut mid-word.
+function mainClassLabel(names: readonly string[]) {
+  return `${names[0]}${names.length > 1 ? ` +${names.length - 1}` : ""}`
+}
+
 function nextClassWhen(next: NonNullable<TeachersOverviewRow["nextClass"]>) {
   return `${formatDateInTimeZone(next.startTime, next.timeZone, { weekday: "short", day: "numeric", month: "short" })}, ${formatTimeInTimeZone(next.startTime, next.timeZone)}`
 }
@@ -71,7 +76,7 @@ function TeacherRow({ row }: { row: TeachersOverviewRow }) {
         </div>
 
         <span className="hidden truncate text-sm text-gray-700 md:block" title={row.classTypes.join(", ")}>
-          {row.classTypes.length > 0 ? shortNamesLabel(row.classTypes, "") : <span className="text-gray-400">Nothing scheduled</span>}
+          {row.classTypes.length > 0 ? mainClassLabel(row.classTypes) : <span className="text-gray-400">Nothing scheduled</span>}
         </span>
         <span className="hidden truncate text-sm text-gray-700 md:block" title={row.locations.join(", ")}>
           {row.locations.length > 0 ? shortNamesLabel(row.locations, "") : <span className="text-gray-400">None</span>}
