@@ -3090,8 +3090,8 @@ export default function AccountPage() {
         className="booking-font-scope min-h-screen bg-gradient-to-br from-gray-50 to-gray-100"
         style={{ "--booking-font-family": bookingFontFamily } as React.CSSProperties}
       >
-        {/* Header */}
-        <div className="bg-white border-b shadow-sm">
+        {/* Header (hidden when the studio's own look shows its logo header instead) */}
+        <div className="studio-page-namebar bg-white border-b shadow-sm">
           <div className="container mx-auto px-4 py-4">
             <Link href={`/${subdomain}`}>
               <h1 className="text-xl font-bold" style={{ color: primaryColor }}>
@@ -3391,7 +3391,7 @@ export default function AccountPage() {
       <div className="bg-white border-b shadow-sm">
         <div className="container mx-auto px-4 py-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <Link href={`/${subdomain}`}>
+            <Link href={`/${subdomain}`} className="studio-page-name">
               <h1 className="text-xl font-bold" style={{ color: primaryColor }}>
                 {studio.name}
               </h1>

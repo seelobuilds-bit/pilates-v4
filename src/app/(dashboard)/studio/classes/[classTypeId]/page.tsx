@@ -27,6 +27,7 @@ import { ClassWhoCanBookPanel } from "@/components/studio/class-who-can-book-pan
 import { NO_CLASS_ACCESS_RULES, classAccessRulesFromConfig, type ClassAccessRules } from "@/lib/class-access-rules"
 import { buildClassBookingFlowConfigForSave } from "@/lib/class-who-can-book"
 import { ClassTypeBasicsFields } from "@/components/studio/class-type-basics-fields"
+import { BookingPhotoField } from "@/components/studio/booking-photo-field"
 import { NOT_AN_EVENT, classEventSettingsFromConfig, serializeClassEventSettings, type ClassEventSettings } from "@/lib/class-event-settings"
 import { inferLocationCurrency } from "@/lib/location-currency"
 import { classTypeAvailableLocationIds } from "@/lib/class-type-locations"
@@ -57,6 +58,7 @@ interface ClassType {
   price: number
   isActive: boolean
   bookingFlowConfig?: unknown
+  imageUrl?: string | null
   lifecycleCounts?: ClassTypeLifecycleCounts
 }
 
@@ -482,6 +484,8 @@ export default function EditClassTypePage({
                   />
 
                   <ClassEventSettingsFields value={eventSettings} onChange={setEventSettings} prices={eventPrices} />
+
+                  {classType ? <BookingPhotoField kind="classType" id={classType.id} initialUrl={classType.imageUrl} /> : null}
 
                   {/* Active Status */}
                   <div className="flex items-center justify-between gap-3 rounded-lg border border-gray-200 px-3 py-2.5 sm:px-4">

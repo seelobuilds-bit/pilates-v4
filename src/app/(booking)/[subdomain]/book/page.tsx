@@ -15,6 +15,7 @@ import { BookingCheckoutPanel } from "@/components/booking/booking-checkout-pane
 import { BookingAddOnsPanel } from "@/components/booking/booking-add-ons-panel"
 import { BookingFlowChrome } from "@/components/booking/booking-flow-chrome"
 import { BookingSelectionSteps } from "@/components/booking/booking-selection-steps"
+import { resolveBrandPalette } from "@/components/booking/brand-contrast"
 import { GiftCreditRecipientPanel, type GiftRecipientDetails } from "@/components/booking/gift-credit-recipient-panel"
 import { BookingLocationFirstBar, BookingLocationFirstPicker } from "@/components/booking/booking-location-first"
 import { BookingCreditChooser, type BookingCreditOption } from "@/components/booking/booking-credit-chooser"
@@ -569,6 +570,8 @@ interface Location {
   city: string
   state: string
   timezone?: string | null
+  /** Shown only with the studio's full look switched on. */
+  imageUrl?: string | null
 }
 
 interface ClassType {
@@ -578,6 +581,8 @@ interface ClassType {
   duration: number
   price: number
   bookingFlowConfig?: unknown
+  /** Shown only with the studio's full look switched on. */
+  imageUrl?: string | null
 }
 
 interface Teacher {
@@ -650,6 +655,7 @@ interface StudioData {
     chooseCredits: boolean
     addPersonLater: boolean
     waiver: "off" | "signup" | "firstBooking"
+    studioBranding?: boolean
   }
   waiver?: PublicBookingWaiver | null
   creditPurchaseClassTypeIds?: Record<string, string>
@@ -3589,16 +3595,22 @@ export default function BookingPage() {
   const studioTimeZone = studioData.timezone || "UTC"
   const paymentFormCurrency = paymentCurrency || selectedDisplayCurrency
   const formatPrice = (amount: number) => formatCurrency(amount, selectedDisplayCurrency)
+  // Studio's full look switched on: text on the studio colour and the studio colour as text are
+  // made readable (pale colours get dark text; brand text uses the readable second colour).
+  const fullStudioBranding = studioData.bookingFeatures?.studioBranding === true
+  const onPrimaryColor = fullStudioBranding ? resolveBrandPalette(primaryColor).onPrimary : "#ffffff"
+  const brandTextColor = fullStudioBranding ? "var(--studio-ink)" : primaryColor
+  const showStudioPhotos = fullStudioBranding
   const accentBadgeStyle = {
     backgroundColor: primaryColor,
-    color: "#ffffff",
+    color: onPrimaryColor,
     borderColor: primaryColor,
   }
-  const accentTextStyle = { color: primaryColor }
+  const accentTextStyle = { color: brandTextColor }
   const primaryButtonStyle = {
     backgroundColor: primaryColor,
     borderColor: primaryColor,
-    color: "#ffffff",
+    color: onPrimaryColor,
   } satisfies React.CSSProperties
   const specialOfferNotice = specialOfferCheckoutNeedsNotice(specialOffer, studioData.stripeEnabled) ? (
     <SpecialOfferCheckoutNotice
@@ -3773,6 +3785,7 @@ export default function BookingPage() {
       currencyForLocation={(locationId) => resolveDisplayCurrency(studioData, locationId)}
       accentTextStyle={accentTextStyle}
       onSelect={chooseLocationFirst}
+      showPhotos={showStudioPhotos}
     />
   ) : (
     <Card className="border-0 shadow-none bg-transparent">
@@ -4022,6 +4035,11 @@ export default function BookingPage() {
                   }`}
                 >
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex min-w-0 items-center gap-3">
+                    {showStudioPhotos && slot.classType.imageUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element -- studio photos live on their own hosts
+                      <img src={slot.classType.imageUrl} alt="" className="h-16 w-16 shrink-0 rounded-xl object-cover" />
+                    ) : null}
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="font-semibold text-gray-900">{slot.classType.name}</p>
@@ -4042,6 +4060,7 @@ export default function BookingPage() {
                       <p className="mt-1 text-xs text-gray-500">
                         {slot.teacher.user.firstName} {slot.teacher.user.lastName}
                       </p>
+                    </div>
                     </div>
                     <span className="rounded-lg px-3 py-2 text-sm font-semibold text-white" style={primaryButtonStyle}>
                       {slot.isFull ? (specialOffer.active ? "Full" : "Join waitlist") : isSelected ? "Selected" : "Select"}
@@ -4118,6 +4137,8 @@ export default function BookingPage() {
               scope="booking-page"
               heading="Upcoming events"
               primaryColor={primaryColor}
+              onPrimaryColor={onPrimaryColor}
+              accentColor={brandTextColor}
               hideWhenEmpty
               onBook={(event) => openEventCheckout(event.id)}
             />
@@ -4158,6 +4179,7 @@ export default function BookingPage() {
               onNextDates={() => setDateOffset(Math.min(maxDateOffset, dateOffset + 1))}
               onSelectSlot={selectSlotAndContinue}
               fullSlotsUnavailable={specialOffer.active}
+              showPhotos={showStudioPhotos}
             />
           )
         ) : null}
@@ -4170,6 +4192,7 @@ export default function BookingPage() {
               <EventCheckoutSummary
                 name={selectedSlot.classType.name}
                 description={publicClassTypeDescription(selectedSlot.classType)}
+                imageUrl={showStudioPhotos ? selectedSlot.classType.imageUrl : null}
                 startTime={selectedSlot.startTime}
                 endTime={selectedSlot.endTime}
                 timeZone={resolveSlotTimeZone(selectedSlot, studioTimeZone)}
@@ -4184,7 +4207,7 @@ export default function BookingPage() {
                   lowAvailabilityThreshold,
                 })}
                 isFull={Boolean(selectedSlot.isFull || selectedSlot.spotsLeft <= 0)}
-                primaryColor={primaryColor}
+                primaryColor={brandTextColor}
               />
             ) : null}
             <fieldset disabled={paymentConfigurationLocked} className="contents">

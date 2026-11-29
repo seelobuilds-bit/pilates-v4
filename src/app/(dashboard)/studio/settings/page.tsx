@@ -13,6 +13,7 @@ import { Switch } from "@/components/ui/switch"
 import { buildStudioBrandCssVariables } from "@/lib/brand-color"
 import { DEMO_THEME_PRIMARY_COLOR_COOKIE, resolveDemoThemePrimaryColor } from "@/lib/demo-theme"
 import { EMBED_FONT_OPTIONS, EmbedFontKey, isEmbedFontKey } from "@/lib/embed-fonts"
+import { BookingLookSettings } from "@/components/studio/booking-look-settings"
 import {
   type StudioBookingFlowConfig,
   DEFAULT_STUDIO_BOOKING_FLOW_CONFIG,
@@ -2256,6 +2257,7 @@ export default function SettingsPage() {
                 </p>
               ) : null}
             </div>
+            <BookingLookSettings primaryColor={studio?.primaryColor || "#e3120b"} readOnly={isDemoSession} />
             {saveMessage && (
               <p className={`text-sm ${saveMessage.type === "success" ? "text-emerald-600" : "text-red-600"}`}>
                 {saveMessage.text}

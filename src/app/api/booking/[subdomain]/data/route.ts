@@ -105,6 +105,7 @@ export async function GET(
             duration: true,
             price: true,
             bookingFlowConfig: true,
+            imageUrl: true,
           },
         },
         teachers: {
