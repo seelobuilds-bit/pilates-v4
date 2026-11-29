@@ -230,7 +230,7 @@ export function ClassFlowLibrary<T extends LibraryItem>({
               variant="outline"
               onClick={onNewCategory}
               aria-label="New category"
-              className="h-9 shrink-0 rounded-full border-dashed px-3 text-gray-600 hover:text-gray-900"
+              className="h-9 shrink-0 rounded-lg border-dashed px-3 text-gray-600 hover:text-gray-900"
             >
               <FolderPlus className="h-4 w-4 sm:mr-1.5" />
               <span className="hidden sm:inline">New category</span>
