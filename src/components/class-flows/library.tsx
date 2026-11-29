@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState, type ReactNode } from "react"
+import { createElement, useMemo, useState, type ReactNode } from "react"
 import { FolderPlus, MoreHorizontal, Plus, Search, SearchX, Video } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -14,7 +14,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { cn } from "@/lib/utils"
-import { ClassFlowCategoryIcon } from "./category-icon"
+import { SegmentedControl } from "@/components/ui/segmented-control"
+import { ClassFlowCategoryIcon, categoryIconComponent } from "./category-icon"
 import { DIFFICULTY_OPTIONS, difficultyDotClass, difficultyLabel, type ClassFlowDifficulty } from "./labels"
 import { ClassFlowThumbnail, type ThumbnailContent } from "./thumbnail"
 
@@ -200,34 +201,40 @@ export function ClassFlowLibrary<T extends LibraryItem>({
 
   const shownCount = visibleCategories.reduce((sum, entry) => sum + entry.items.length, 0)
   const totalCount = categories.reduce((sum, category) => sum + category.contents.length, 0)
+  const categoryOptions = [
+    { value: "", label: "All", count: totalCount },
+    ...categories.map((category) => ({
+      value: category.id,
+      label: <span className="block max-w-[12rem] truncate">{category.name}</span>,
+      icon: createElement(categoryIconComponent(category.icon), { strokeWidth: 1.75, "aria-hidden": true }),
+      count: category.count,
+    })),
+  ]
 
   return (
     <div className="space-y-5">
       <div className="space-y-3">
-        <div className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1 scrollbar-none sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
-          <CategoryChip active={selectedCategoryId === ""} onClick={() => onSelectCategory("")} count={totalCount}>
-            All
-          </CategoryChip>
-          {categories.map((category) => (
-            <CategoryChip
-              key={category.id}
-              active={selectedCategoryId === category.id}
-              onClick={() => onSelectCategory(category.id)}
-              count={category.count}
-              icon={<ClassFlowCategoryIcon icon={category.icon} color={category.color} size="sm" />}
-            >
-              {category.name}
-            </CategoryChip>
-          ))}
+        <div className="flex items-start gap-2">
+          <SegmentedControl
+            look="chips"
+            label="Category"
+            value={selectedCategoryId}
+            onChange={onSelectCategory}
+            options={categoryOptions}
+            // Phones: one row that scrolls sideways instead of a tall stack of chips.
+            className="-ml-3 min-w-0 flex-1 pl-3 pb-1 scrollbar-none max-sm:flex-nowrap max-sm:overflow-x-auto sm:ml-0 sm:pl-0"
+          />
           {onNewCategory ? (
-            <button
+            <Button
               type="button"
+              variant="outline"
               onClick={onNewCategory}
-              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-dashed border-gray-300 px-3 text-sm font-medium text-gray-600 transition hover:border-gray-400 hover:text-gray-900"
+              aria-label="New category"
+              className="h-9 shrink-0 rounded-full border-dashed px-3 text-gray-600 hover:text-gray-900"
             >
-              <FolderPlus className="h-4 w-4" />
-              New category
-            </button>
+              <FolderPlus className="h-4 w-4 sm:mr-1.5" />
+              <span className="hidden sm:inline">New category</span>
+            </Button>
           ) : null}
         </div>
 
@@ -349,38 +356,5 @@ export function ClassFlowLibrary<T extends LibraryItem>({
         </div>
       )}
     </div>
-  )
-}
-
-function CategoryChip({
-  active,
-  onClick,
-  count,
-  icon,
-  children,
-}: {
-  active: boolean
-  onClick: () => void
-  count: number
-  icon?: ReactNode
-  children: ReactNode
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      className={cn(
-        "inline-flex h-9 shrink-0 items-center gap-2 rounded-full border pl-1.5 pr-3 text-sm font-medium transition",
-        !icon && "pl-3",
-        active
-          ? "border-gray-900 bg-gray-900 text-white"
-          : "border-gray-200 bg-white text-gray-700 hover:border-gray-300 hover:text-gray-900"
-      )}
-    >
-      {icon ? <span className={cn("rounded-md", active && "bg-white")}>{icon}</span> : null}
-      <span className="max-w-[12rem] truncate">{children}</span>
-      <span className={cn("text-xs tabular-nums", active ? "text-white/70" : "text-gray-400")}>{count}</span>
-    </button>
   )
 }
