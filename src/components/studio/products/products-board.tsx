@@ -244,13 +244,11 @@ export function ProductsBoard() {
   const bookingUrl = subdomain ? `${origin}/${encodeURIComponent(subdomain)}/book` : ""
 
   return (
-    <div className="mx-auto max-w-5xl space-y-8 px-4 pb-16 pt-4 sm:px-6 lg:px-8" data-testid="products-board">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+    <div className="min-h-screen max-w-6xl space-y-8 px-3 pb-16 pt-4 sm:px-4 sm:pt-5 lg:p-8 lg:pb-16" data-testid="products-board">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight text-gray-900">Products</h1>
-          <p className="mt-2 max-w-2xl text-sm text-gray-600">
-            Everything you sell, in one place. Open a product to change it, or copy its link to post on Instagram or put in an email.
-          </p>
+          <h1 className="text-2xl font-bold text-gray-900">Products</h1>
+          <p className="mt-1 text-gray-500">Everything you sell. Open one to change it, or copy its link to share.</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           {message ? (
@@ -289,7 +287,7 @@ export function ProductsBoard() {
               </div>
               {isWelcome ? (
                 <Button asChild variant="outline" size="sm">
-                  <Link href="/studio/marketing?tab=offers&section=welcome">Set up in Offers</Link>
+                  <Link href="/studio/offers?section=welcome">Set up in Offers</Link>
                 </Button>
               ) : (
                 <div className="flex flex-wrap items-center gap-4">
@@ -332,7 +330,7 @@ export function ProductsBoard() {
                           <p className="mt-1 text-sm text-gray-500">{row.detail}</p>
                           <p className="mt-1 text-sm font-medium text-gray-900" data-testid={`product-price-${row.key}`}>{row.priceSummary}</p>
                           {row.priceSummary.includes(" to ") && editable ? (
-                            <p className="text-xs text-gray-500">It follows the price of the class it&apos;s bought with. Open it and type a price to fix it.</p>
+                            <p className="text-xs text-gray-500">Its price follows the class. Open it to set a fixed price.</p>
                           ) : null}
                           {row.notSoldAt.length > 0 ? <p className="text-xs text-gray-500">Not sold at {row.notSoldAt.join(", ")}</p> : null}
                         </div>
@@ -414,7 +412,7 @@ export function ProductsBoard() {
         Your whole booking page is at{" "}
         {bookingUrl ? <a href={bookingUrl} target="_blank" rel="noreferrer" className="font-medium text-gray-900 underline">{bookingUrl.replace(/^https?:\/\//, "")}</a> : "your booking link"}.
         Discounts, special offers and gift vouchers are in{" "}
-        <Link href="/studio/marketing?tab=offers" className="font-medium text-gray-900 underline">Offers</Link>; how booking works is in{" "}
+        <Link href="/studio/offers" className="font-medium text-gray-900 underline">Offers</Link>; how booking works is in{" "}
         <Link href="/studio/booking-flow" className="font-medium text-gray-900 underline">Booking page</Link>.
       </p>
     </div>

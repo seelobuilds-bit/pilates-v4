@@ -377,6 +377,7 @@
     "test:offers:booking-flow-editing": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/booking-flow-editing-logic.ts",
     "test:classes:who-can-book": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/class-who-can-book-logic.ts",
     "test:products:overview": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/products-overview-logic.ts",
+    "test:booking-page:settings": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/booking-page-settings-logic.ts",
     "test:offers:free-class-vouchers": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/free-class-voucher-logic.ts",
     "test:offers:limits": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/promotion-limits-logic.ts",
     "test:reporting:promo-codes": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/promotion-code-report-logic.ts",

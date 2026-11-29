@@ -1,11 +1,32 @@
-// Marketing > Offers, grouped by what the studio is trying to do (balance push, 29 Nov 2026).
-// The section keys are the ones old links and bookmarks already use (?tab=offers&section=...),
-// so every old address still opens the same place. Only the order and the names changed.
+// Offers & codes, grouped by what the studio is trying to do (balance push, 29 Nov 2026).
+// It has its own page, /studio/offers, and Marketing shows a summary that opens it. The section
+// keys are the ones old links and bookmarks already use (/studio/marketing?tab=offers&section=...),
+// and every old address is sent on to the matching section of the new page.
 
 export const OFFER_SECTION_KEYS = ["welcome", "links", "referrals", "gifts", "codes", "qr"] as const
 
 export type OfferSectionKey = (typeof OFFER_SECTION_KEYS)[number]
 export type OfferViewKey = OfferSectionKey | "overview"
+
+/** Where Offers & codes lives. */
+export const OFFERS_PATH = "/studio/offers"
+
+/** The address of the Offers page, or of one of its sections. An unknown section opens the overview. */
+export function offersPath(section?: string | null): string {
+  return (OFFER_SECTION_KEYS as readonly string[]).includes(section || "") ? `${OFFERS_PATH}?section=${section}` : OFFERS_PATH
+}
+
+/**
+ * Offers used to be a tab of Marketing. Given what follows the "?" of a Marketing address, returns
+ * the Offers address an old link or bookmark should be sent on to, or null when it isn't one.
+ */
+export function offersPathForOldMarketingLink(search: string): string | null {
+  const params = new URLSearchParams(search)
+  const tab = params.get("tab")
+  if (tab === "promotions") return offersPath("codes")
+  if (tab === "offers") return offersPath(params.get("section"))
+  return null
+}
 
 export type OfferSectionInfo = {
   key: OfferSectionKey

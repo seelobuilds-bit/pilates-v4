@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { useSession } from "next-auth/react"
-import { Loader2, Plus, Sparkles, Trash2 } from "lucide-react"
+import { Check, Loader2, Plus, Sparkles, Trash2 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -243,10 +243,12 @@ export function WelcomeOfferSection() {
                 return (
                   <label
                     key={option.value}
-                    className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition ${
-                      selected ? "border-violet-400 bg-violet-50" : "border-gray-200 bg-white hover:border-gray-300"
+                    className={`relative flex cursor-pointer items-start gap-3 rounded-xl border-2 p-4 pr-10 transition focus-within:ring-2 focus-within:ring-ring ${
+                      selected ? "border-studio-deep bg-studio-tint" : "border-gray-200 bg-white hover:border-gray-300"
                     } ${disabled ? "cursor-not-allowed opacity-70" : ""}`}
                   >
+                    {/* Still a real either/or choice for keyboards and screen readers; it just looks
+                        like a card with a tick, not a radio button. */}
                     <input
                       type="radio"
                       name="welcome-offer-eligibility"
@@ -254,8 +256,13 @@ export function WelcomeOfferSection() {
                       checked={selected}
                       disabled={disabled}
                       onChange={() => edit({ kind: "eligibility", value: option.value })}
-                      className="mt-1 h-4 w-4 accent-violet-600"
+                      className="sr-only"
                     />
+                    {selected ? (
+                      <span className="absolute right-3 top-3 flex h-5 w-5 items-center justify-center rounded-full bg-studio-deep text-white" aria-hidden="true">
+                        <Check className="h-3 w-3" />
+                      </span>
+                    ) : null}
                     <span className="min-w-0">
                       <span className="block text-sm font-medium text-gray-900">
                         {option.label}
