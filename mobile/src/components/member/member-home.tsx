@@ -12,7 +12,7 @@ import { getStudioAppDisplayName } from "@/src/lib/theme"
 import type { MobileReferralResponse, MobileScheduleItem } from "@/src/types/mobile"
 import { ClassPill, classActionWord } from "./class-sheet"
 import { durationMinutes, greeting, hasStarted, longDay, relativeDay, remainingSpotsFor, spotsText, teacherFirstName, timeLabel } from "./member-format"
-import { haptic, memberAppSettings, memberShadow, memberTabBarSpace, memberType, photoFor, rgba, useMemberTheme, type MemberTheme } from "./member-theme"
+import { haptic, memberAppSettings, memberShadow, memberTabBarSpace, memberType, classPhoto, rgba, useMemberTheme, type MemberTheme } from "./member-theme"
 import { InlineError, Thumb } from "./member-ui"
 import { useMemberBooking } from "./use-member-booking"
 
@@ -82,7 +82,7 @@ export function MemberHome() {
 
     {!!error && <View style={{ marginHorizontal: 24, marginTop: 16 }}><InlineError message={error} theme={theme} /></View>}
 
-    {next ? <HeroCard item={next} photo={photoFor(photos, next.id)} theme={theme} width={heroWidth} onPress={() => open(next)} />
+    {next ? <HeroCard item={next} photo={classPhoto(next, photos)} theme={theme} width={heroWidth} onPress={() => open(next)} />
       : <View style={[styles.emptyHero, { backgroundColor: theme.brand }]}>
         <Text style={{ color: theme.onBrand, fontSize: 26, fontWeight: "800", letterSpacing: -0.8 }}>{loading && !upcoming ? "Loading your classes" : "Nothing booked yet"}</Text>
         <Text style={{ color: theme.onBrand, fontSize: 15, fontWeight: "500", opacity: 0.9 }}>Pick a class and you&apos;re in with three taps.</Text>
@@ -99,7 +99,7 @@ export function MemberHome() {
         </Pressable>
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingHorizontal: 24, paddingTop: 4, paddingBottom: 8 }}>
-        {picks.map((item) => <PickCard key={item.id} item={item} photo={photoFor(photos, item.id)} theme={theme} onPress={() => open(item)} />)}
+        {picks.map((item) => <PickCard key={item.id} item={item} photo={classPhoto(item, photos)} theme={theme} onPress={() => open(item)} />)}
       </ScrollView>
     </>}
 
@@ -111,7 +111,7 @@ export function MemberHome() {
         {others.map((item) => <Pressable key={item.bookingId || item.id} accessibilityRole="button"
           accessibilityLabel={`${item.classType.name}, ${relativeDay(item.startTime)} at ${timeLabel(item.startTime)}, booked`}
           onPress={() => open(item)} style={[styles.row, { backgroundColor: theme.surface }, memberShadow.card]}>
-          <Thumb photo={photoFor(photos, item.id)} fallback={timeLabel(item.startTime)} theme={theme} />
+          <Thumb photo={classPhoto(item, photos)} fallback={timeLabel(item.startTime)} theme={theme} />
           <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
             <Text style={{ color: theme.deep, fontSize: 13, fontWeight: "700" }}>{relativeDay(item.startTime)} · {timeLabel(item.startTime)}</Text>
             <Text numberOfLines={1} style={{ color: theme.text, fontSize: 17, fontWeight: "700", letterSpacing: -0.34 }}>{item.classType.name}</Text>
