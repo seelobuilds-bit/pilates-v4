@@ -13,7 +13,7 @@ export type ClipReading = {
 
 const FRAME_COUNT = 6
 const FRAME_LONG_SIDE = 512
-const POSTER_LONG_SIDE = 320
+const POSTER_LONG_SIDE = 240
 const LOAD_TIMEOUT_MS = 15_000
 const SEEK_TIMEOUT_MS = 8_000
 
@@ -71,7 +71,7 @@ export async function readClipInBrowser(file: File): Promise<ClipReading> {
       const dataUrl = draw(video, FRAME_LONG_SIDE, 0.72)
       if (dataUrl) reading.frames.push({ atSeconds: Math.round(atSeconds * 10) / 10, dataUrl })
       // The second still (a moment in, past any black first frame) is the library picture.
-      if (index === Math.min(1, count - 1)) reading.poster = draw(video, POSTER_LONG_SIDE, 0.7)
+      if (index === Math.min(1, count - 1)) reading.poster = draw(video, POSTER_LONG_SIDE, 0.6)
     }
     return reading
   } catch {

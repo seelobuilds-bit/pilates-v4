@@ -99,7 +99,9 @@ the clip is ready). Nothing runs in the background, after the lesson of the 12 N
 jam. A clip is claimed in the database before it is tagged, so two requests can never tag the same
 clip, and an abandoned claim frees itself after three minutes.
 
-Limits: 500 clips a studio, 10 minutes a clip, MP4, MOV or WebM.
+Limits: 300 clips a studio, 10 minutes a clip, MP4, MOV or WebM. The library is sent to the page
+in one answer (small stills, the first 1,200 characters of each transcript), which is why the cap
+is 300; paging the library is the way to lift it.
 
 Known gap: a clip the browser can't decode (some phone formats on some Windows computers) gets no
 stills. If it also has no speech it is marked "needs a look". The fix is to take the stills from
@@ -266,7 +268,7 @@ studio's ad budget, which is why the safety rules below are about spend.
 - **Nothing is logged** from a clip: no stills, no words, no plan text. Only status lines.
 - **AI refusals** are handled: the request retries on another model at the API, and a refusal
   shows as "needs a look" on the clip.
-- **Limits**: 500 clips, 10 minutes a clip, 20 sets of plans a day, one set at a time.
+- **Limits**: 300 clips, 10 minutes a clip, 20 sets of plans a day, one set at a time.
 
 ## Tested in round 1
 

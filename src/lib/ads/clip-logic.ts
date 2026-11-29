@@ -7,13 +7,17 @@ export const ADS_SWITCH = "ads.contentLibrary"
 /** Where a studio's raw ad clips live in private storage, under its own studio/<id>/ prefix. */
 export const ADS_CLIP_FOLDER = "ads/clips"
 
-export const MAX_CLIPS_PER_STUDIO = 500
+// The library is sent to the page in one answer, so its size is kept well inside the 4.5 MB a
+// server answer may be: 300 clips, a small still each, and the first part of each transcript.
+export const MAX_CLIPS_PER_STUDIO = 300
 /** Raw clips are short takes, not whole classes. */
 export const MAX_CLIP_SECONDS = 10 * 60
 export const MAX_SAMPLE_FRAMES = 8
 /** Each still is a small JPEG the browser made (about 512px on the long side). */
 export const MAX_FRAME_BASE64_CHARS = 220_000
-export const MAX_POSTER_CHARS = 90_000
+export const MAX_POSTER_CHARS = 40_000
+/** How much of a clip's words the library shows. The planner always reads the timed lines in full. */
+export const LIBRARY_TRANSCRIPT_CHARS = 1_200
 export const MAX_TITLE_LENGTH = 120
 /** A tagging claim older than this was abandoned (the request died) and may be taken again. */
 export const TAG_CLAIM_STALE_MS = 3 * 60 * 1000

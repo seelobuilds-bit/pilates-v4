@@ -11,6 +11,7 @@ import { AdsAiError, isAdsAiConfigured, tagClipWithClaude } from "./claude"
 import {
   ADS_CLIP_FOLDER,
   ClipTagsSchema,
+  LIBRARY_TRANSCRIPT_CHARS,
   MAX_CLIPS_PER_STUDIO,
   MAX_CLIP_SECONDS,
   MAX_TITLE_LENGTH,
@@ -83,7 +84,7 @@ function toClipView(row: ClipListRow) {
     statusLabel: clipStatusLabel({ status, transcriptStatus, statusReason: row.statusReason }),
     statusReason: row.statusReason,
     transcriptStatus,
-    transcript: row.transcript,
+    transcript: row.transcript && row.transcript.length > LIBRARY_TRANSCRIPT_CHARS ? `${row.transcript.slice(0, LIBRARY_TRANSCRIPT_CHARS).trimEnd()}…` : row.transcript,
     tags: status === "READY" ? readTags(row.tags) : null,
     createdAt: row.createdAt.toISOString(),
   }
