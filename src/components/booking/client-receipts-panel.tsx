@@ -5,6 +5,7 @@ import { Loader2, ReceiptText } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { storedClientAuthHeaders } from "@/lib/client-browser-session"
+import { friendlyErrorMessage } from "@/lib/plain-words"
 
 // The Receipts tab in a customer's account: every payment they made at the
 // studio, each opening its full receipt.
@@ -36,7 +37,7 @@ export function ClientReceiptsPanel({ subdomain, primaryColor }: { subdomain: st
         if (!cancelled) setReceipts(body.receipts)
       })
       .catch((caught) => {
-        if (!cancelled) setError(caught instanceof Error ? caught.message : "Your receipts could not be loaded.")
+        if (!cancelled) setError(friendlyErrorMessage(caught, "Your receipts could not be loaded."))
       })
     return () => {
       cancelled = true

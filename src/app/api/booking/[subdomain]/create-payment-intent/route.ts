@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { PAYMENT_SETUP_PUBLIC_MESSAGE } from "@/lib/payments/provider-route-cutover"
 import { getIntroOfferEligibility, introIneligibleMessage, isClientIntroEligible } from "@/lib/intro-offer-eligibility"
 import type { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
@@ -507,8 +508,7 @@ export async function POST(
       if (!configuredCurrencies.includes(requestedCurrency)) {
         return NextResponse.json(
           {
-            error:
-              `No payment route matches the authoritative ${requestedCurrency.toUpperCase()} booking price. The studio must correct the location route before taking payment.`,
+            error: PAYMENT_SETUP_PUBLIC_MESSAGE,
             code: "PAYMENT_ROUTE_CURRENCY_MISMATCH",
           },
           { status: 409 }

@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { DEFAULT_GIFT_CREDIT_CONFIG, type GiftCreditConfig } from "@/lib/gift-credit-config"
 import { MoreOptions } from "@/components/studio/offers/more-options"
+import { friendlyErrorMessage } from "@/lib/plain-words"
 
 // Marketing > Offers > Gift vouchers (moved here from Settings on 29 Nov 2026): the gift switches,
 // the link that opens "buy as a gift", and the gifts sold. Saved through /api/studio/gifts as before.
@@ -64,7 +65,7 @@ export function GiftCreditSettings() {
 
   useEffect(() => {
     load()
-      .catch((error) => setMessage(error instanceof Error ? error.message : "Could not load gifts"))
+      .catch((error) => setMessage(friendlyErrorMessage(error, "Could not load gifts")))
       .finally(() => setLoading(false))
     // The link a studio can post anywhere: it opens buying credits already set to "As a gift".
     fetch("/api/studio/settings", { cache: "no-store" })
@@ -99,7 +100,7 @@ export function GiftCreditSettings() {
       setConfig(data.config)
       setMessage("Gift settings saved.")
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Could not save gift settings")
+      setMessage(friendlyErrorMessage(error, "Could not save gift settings"))
     } finally {
       setSaving(false)
     }
@@ -119,7 +120,7 @@ export function GiftCreditSettings() {
       setMessage("Gift email resent.")
       await load()
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Could not resend gift")
+      setMessage(friendlyErrorMessage(error, "Could not resend gift"))
     } finally {
       setResendingId(null)
     }

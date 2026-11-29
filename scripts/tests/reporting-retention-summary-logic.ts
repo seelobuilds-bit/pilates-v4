@@ -60,7 +60,7 @@ assert.deepEqual(summary.membershipBreakdown, [
 ])
 assert.deepEqual(summary.churnReasons, [
   { reason: "Sick", count: 2 },
-  { reason: "No reason provided", count: 1 },
+  { reason: "No reason recorded", count: 1 },
 ])
 assert.deepEqual(summary.cohortRetention, [
   { cohort: "0-30 days", retained: 100 },

@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
+import { describeStatus } from "@/lib/plain-words"
 
 const PAGE_SIZE = 100
 const BOOKING_STATUS_OPTIONS = ["ALL", "CONFIRMED", "PENDING", "COMPLETED", "CANCELLED", "NO_SHOW"] as const
@@ -141,7 +142,7 @@ export default async function StudioActivityPage({
               <span className="text-sm font-medium text-gray-700">Status</span>
               <select name="status" defaultValue={status} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm">
                 {BOOKING_STATUS_OPTIONS.map((option) => (
-                  <option key={option} value={option}>{option === "ALL" ? "All statuses" : option}</option>
+                  <option key={option} value={option}>{option === "ALL" ? "All statuses" : describeStatus("booking", option)}</option>
                 ))}
               </select>
             </label>
@@ -208,7 +209,7 @@ export default async function StudioActivityPage({
                     <div className="flex items-center justify-between gap-3 lg:justify-end">
                       <Badge variant="outline" className={statusBadgeClass(booking.status)}>
                         <span className="mr-1">{statusIcon(booking.status)}</span>
-                        {booking.status}
+                        {describeStatus("booking", booking.status)}
                       </Badge>
                       <span className="text-xs text-gray-400">{formatDateTime(booking.createdAt, timeZone)}</span>
                     </div>

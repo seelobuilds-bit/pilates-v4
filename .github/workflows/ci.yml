@@ -200,6 +200,9 @@ jobs:
       - name: Promo code report regression
         run: pnpm test:reporting:promo-codes
 
+      - name: Plain words logic
+        run: pnpm test:plain-words
+
       - name: Currency minor-unit regression
         run: pnpm test:currency
 

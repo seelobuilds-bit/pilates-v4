@@ -70,6 +70,7 @@ import {
   MapPin,
   Package
 } from "lucide-react"
+import { friendlyErrorMessage } from "@/lib/plain-words"
 
 // Empty default data - real data will be fetched from API
 const defaultData = {
@@ -745,14 +746,14 @@ export default function ReportsPage() {
           savedAt: fetchedAt.getTime(),
         })
         if (isPartialResponse) {
-          setReportsError("Reports are temporarily degraded. Showing fallback data.")
+          setReportsError("Some report figures couldn't load just now, so a few may be missing")
         }
       } catch (error) {
         if (options?.signal?.aborted) return
         if (activeFetchRef.current !== fetchId) return
         console.error("Failed to fetch report data:", error)
         if (!isBackground) {
-          setReportsError(error instanceof Error ? error.message : "Failed to load reports")
+          setReportsError(friendlyErrorMessage(error, "The reports didn't load").replace(/\.$/, ""))
         }
       } finally {
         if (activeFetchRef.current === fetchId && !isBackground) {
@@ -1252,7 +1253,7 @@ export default function ReportsPage() {
       {reportsError && (
         <Card className="mb-4 border border-red-200 bg-red-50">
           <CardContent className="p-3 text-sm text-red-700">
-            {reportsError}. Try a shorter date range if this persists.
+            {reportsError}. If it keeps happening, try a shorter date range.
           </CardContent>
         </Card>
       )}
@@ -2231,18 +2232,18 @@ export default function ReportsPage() {
             {/* Churn Reasons */}
             <Card className="border-0 shadow-sm">
               <CardContent className="p-6">
-                <h3 className="font-semibold text-gray-900 mb-4">Why Clients Leave</h3>
-                <p className="text-sm text-gray-500 mb-4">Understanding churn reasons</p>
+                <h3 className="font-semibold text-gray-900 mb-4">Why bookings get cancelled</h3>
+                <p className="text-sm text-gray-500 mb-4">Who cancelled, and whether it was in time</p>
                 <div className="space-y-3">
                   {reportData.retention.churnReasons.length === 0 ? (
                     <div className="rounded-lg border border-dashed border-gray-300 bg-gray-50 p-4 text-sm text-gray-500">
-                      No churn reasons recorded for this period.
+                      No cancellations in this period.
                     </div>
                   ) : (
                     reportData.retention.churnReasons.map((reason, i) => (
                       <div key={i} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
                         <span className="text-gray-700">{reason.reason}</span>
-                        <Badge variant="secondary">{reason.count} clients</Badge>
+                        <Badge variant="secondary">{reason.count} {reason.count === 1 ? "cancellation" : "cancellations"}</Badge>
                       </div>
                     ))
                   )}

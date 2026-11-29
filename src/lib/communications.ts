@@ -16,6 +16,7 @@ import {
 import { TEXT_SKIP_LABELS, type TextKind } from "@/lib/texts/logic"
 import { linkTextToMessage, sendStudioText } from "@/lib/texts/send"
 import { getAppBaseUrl } from "@/lib/studio-links"
+import { linkifyEmailHtml } from "@/lib/plain-words"
 
 /**
  * Communications Service
@@ -259,9 +260,11 @@ export async function sendEmail(
 
     // Same look as every other email: a typed message or a bare fragment gets
     // the sender's branded card; a complete HTML document is sent as written.
+    // A web address in a typed message shows as short link text, not the whole address.
     const emailBranding = await loadStudioEmailBranding(studioId)
+    const emailTheme = resolveEmailTheme(emailBranding)
     const htmlContent = ensureBrandedEmailHtml(
-      emailParams.htmlBody || emailTextBlock(emailParams.body, resolveEmailTheme(emailBranding)),
+      emailParams.htmlBody || linkifyEmailHtml(emailTextBlock(emailParams.body, emailTheme), {}, emailTheme.primary),
       emailBranding,
       { title: emailParams.subject }
     )

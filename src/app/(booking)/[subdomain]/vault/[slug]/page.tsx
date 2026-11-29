@@ -30,6 +30,7 @@ import {
   MessageSquare,
   Award,
 } from "lucide-react"
+import { friendlyErrorMessage } from "@/lib/plain-words"
 
 interface Course {
   id: string
@@ -201,9 +202,7 @@ function LegacyVaultCoursePage({
       } catch (error) {
         if (!cancelled) {
           setCheckoutError(
-            error instanceof Error
-              ? error.message
-              : "Payment could not be confirmed"
+            friendlyErrorMessage(error, "Payment could not be confirmed")
           )
         }
       } finally {
@@ -345,7 +344,7 @@ function LegacyVaultCoursePage({
       }
     } catch (err) {
       console.error("Failed to enroll:", err)
-      setCheckoutError(err instanceof Error ? err.message : "Failed to enroll")
+      setCheckoutError(friendlyErrorMessage(err, "Failed to enroll"))
     }
     setEnrolling(false)
   }

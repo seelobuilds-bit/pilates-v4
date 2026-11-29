@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { friendlyErrorMessage } from "@/lib/plain-words"
 
 // CURRENT admin > Studios > a studio > Communications: the studio's own Twilio account for texts.
 
@@ -97,7 +98,7 @@ export function StudioTextsPanel({ studioId }: { studioId: string }) {
       if (!response.ok) throw new Error(payload.error || "Could not load text messages.")
       apply(payload)
     } catch (error) {
-      setLoadError(error instanceof Error ? error.message : "Could not load text messages.")
+      setLoadError(friendlyErrorMessage(error, "Could not load text messages."))
     }
   }, [apply, studioId])
 
@@ -153,7 +154,7 @@ export function StudioTextsPanel({ studioId }: { studioId: string }) {
         })
       }
     } catch (error) {
-      setMessage({ type: "error", text: error instanceof Error ? error.message : "That didn't work. Try again." })
+      setMessage({ type: "error", text: friendlyErrorMessage(error, "That didn't work. Try again.") })
     } finally {
       setBusy("")
     }

@@ -4,11 +4,30 @@
 
 import { renderAutomationTemplate } from "./automation-variables"
 import { appendMarketingOptOut } from "./opt-out"
+import { linkifyEmailHtml } from "../plain-words"
+import { textLink } from "../texts/wording"
 
 export type AutomationMessageVars = Record<string, string | null | undefined>
 
 const FORM_LINK_TOKEN = /\{\{formLink\}\}|\{formLink\}/
 const REVIEW_LINK_TOKEN = /\{\{reviewLink\}\}|\{reviewLink\}/
+
+// What a link reads as when the copy has {bookingLink} etc. in the text of an email.
+const LINK_LABELS: Record<string, string> = {
+  bookingLink: "Book a class",
+  reviewLink: "Leave a review",
+  formLink: "Complete your form",
+  referralLink: "Your invite link",
+}
+
+function automationLinkLabels(vars: AutomationMessageVars) {
+  const labels: Record<string, string> = {}
+  for (const [key, label] of Object.entries(LINK_LABELS)) {
+    const value = vars[key]
+    if (value) labels[value] = key === "formLink" && vars.formTitle ? `Complete ${vars.formTitle}` : label
+  }
+  return labels
+}
 
 function escapeHtml(value: string) {
   return value
@@ -47,22 +66,31 @@ export function renderAutomationMessage(input: {
   addReviewLink?: boolean
 }) {
   const { vars } = input
+  // Texts: links without "https://" in front, so they read shorter (they still open).
+  const bodyVars: AutomationMessageVars =
+    input.channel === "SMS"
+      ? Object.fromEntries(Object.entries(vars).map(([key, value]) => [key, LINK_LABELS[key] && value ? textLink(value) : value]))
+      : vars
   const subject = input.subject ? renderAutomationTemplate(input.subject, vars) : null
-  let body = renderAutomationTemplate(input.body, vars)
+  let body = renderAutomationTemplate(input.body, bodyVars)
   let htmlBody = input.htmlBody ? renderAutomationTemplate(input.htmlBody, vars, { escapeHtml: true }) : null
 
   // A linked form is added at the end unless the copy already shows the link.
   if (vars.formLink && !copyUsesAutomationFormLink(input.body, input.htmlBody)) {
     const formTitle = vars.formTitle || "your form"
-    body = `${body}\n\nComplete ${formTitle}: ${vars.formLink}`.trim()
-    htmlBody = `${htmlBody || `<p>${body.replace(/\n/g, "<br>")}</p>`}<p><a href="${escapeHtml(vars.formLink)}">Complete ${escapeHtml(formTitle)}</a></p>`
+    const htmlBefore = htmlBody || `<p>${escapeHtml(body).replace(/\n/g, "<br>")}</p>`
+    body = `${body}\n\nComplete ${formTitle}: ${bodyVars.formLink}`.trim()
+    htmlBody = `${htmlBefore}<p><a href="${escapeHtml(vars.formLink)}">Complete ${escapeHtml(formTitle)}</a></p>`
   }
 
   // A review request always carries its link: added at the end when the copy doesn't place it.
   if (input.addReviewLink && vars.reviewLink && !texts(input).some((text) => REVIEW_LINK_TOKEN.test(text))) {
-    body = `${body}\n\nLeave a review: ${vars.reviewLink}`.trim()
+    body = `${body}\n\nLeave a review: ${bodyVars.reviewLink}`.trim()
     htmlBody = htmlBody ? insertBeforeBodyEnd(htmlBody, `<p style="text-align:center;margin:24px 0"><a href="${escapeHtml(vars.reviewLink)}">Leave a review</a></p>`) : null
   }
+
+  // Emails: an address typed out as text becomes short link text ("Book a class").
+  if (htmlBody && input.channel === "EMAIL") htmlBody = linkifyEmailHtml(htmlBody, automationLinkLabels(vars))
 
   const withOptOut = appendMarketingOptOut({ body, htmlBody, channel: input.channel, optOutUrl: input.optOutUrl, smsFooter: input.smsFooter })
   return { subject, body: withOptOut.body, htmlBody: withOptOut.htmlBody }

@@ -56,6 +56,7 @@ import {
   Code2
 } from "lucide-react"
 import { buildEventsEmbedCode } from "@/lib/events-embed-code"
+import { describeCancellationReason, formatFriendlyDateTime } from "@/lib/plain-words"
 import {
   formatDateInTimeZone,
   formatTimeInTimeZone,
@@ -1592,8 +1593,10 @@ export default function ClassSessionDetailPage({
                               <span className="block font-medium text-gray-900">{booking.attendeeName || clientName}</span>
                               {booking.attendeeName ? <span className="block text-xs text-gray-500">Booked by {clientName}</span> : null}
                               <span className="block text-xs text-gray-500">
-                                Cancelled {formatClassDateTime(booking.cancelledAt, getClassSessionTimeZone(classSession))}
-                                {booking.cancellationReason ? ` · ${booking.cancellationReason}` : ""}
+                                Cancelled {formatFriendlyDateTime(booking.cancelledAt, getClassSessionTimeZone(classSession))}
+                                {describeCancellationReason(booking.cancellationReason, { currency: classSession.paymentCurrency })
+                                  ? ` · ${describeCancellationReason(booking.cancellationReason, { currency: classSession.paymentCurrency })}`
+                                  : ""}
                               </span>
                             </span>
                             <span className="shrink-0 sm:text-right">

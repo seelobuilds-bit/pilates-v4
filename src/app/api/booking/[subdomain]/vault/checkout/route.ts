@@ -10,7 +10,7 @@ import { currentVaultSubscriptionAccessWhere } from "@/lib/vault-access"
 import { isBackupStripeRequestedForStudio } from "@/lib/stripe-payment-processor"
 import { paymentLocationScopeKey } from "@/lib/payments/payment-routing"
 import {
-  ProviderRouteCutoverError,
+  ProviderRouteCutoverError, providerRouteCutoverPublicMessage,
   providerRouteCutoverDecision,
 } from "@/lib/payments/provider-route-cutover"
 import {
@@ -212,7 +212,7 @@ export async function POST(
       } catch (error) {
         if (error instanceof ProviderRouteCutoverError) {
           return NextResponse.json(
-            { error: error.message, code: error.code },
+            { error: providerRouteCutoverPublicMessage(error), code: error.code },
             { status: 409 }
           )
         }
@@ -448,7 +448,7 @@ export async function POST(
     } catch (error) {
       if (error instanceof ProviderRouteCutoverError) {
         return NextResponse.json(
-          { error: error.message, code: error.code },
+          { error: providerRouteCutoverPublicMessage(error), code: error.code },
           { status: 409 }
         )
       }

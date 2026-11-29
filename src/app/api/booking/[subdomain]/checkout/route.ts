@@ -19,6 +19,7 @@ import {
   isInstantWithinAdvanceBookingWindow,
 } from "@/lib/booking-window"
 import { resolveClassSessionTimeZone } from "@/lib/timezone"
+import { formatFriendlyDateTime } from "@/lib/plain-words"
 import { paymentLocationScopeKey } from "@/lib/payments/payment-routing"
 import { paymentProviderRuntimeEnvironment } from "@/lib/payments/provider-platform-runtime"
 import {
@@ -291,7 +292,8 @@ export async function POST(
             currency,
             product_data: {
               name: classSession.classType.name,
-              description: `${new Date(classSession.startTime).toLocaleDateString()} at ${new Date(classSession.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} with ${classSession.teacher.user.firstName} ${classSession.teacher.user.lastName}`,
+              // Shown on the card company's payment page: the class's own day and time.
+              description: `${formatFriendlyDateTime(classSession.startTime, bookingWindowTimeZone, { withYear: true })} with ${classSession.teacher.user.firstName} ${classSession.teacher.user.lastName}`,
               metadata: {
                 classTypeId: classSession.classType.id,
                 classSessionId: classSession.id,
@@ -332,7 +334,7 @@ export async function POST(
         stripeCheckoutSessionId: checkoutSession.id,
         stripeConnectedAccountId: paymentRoute.accountScopeId,
         stripeProcessor: paymentRoute.processor,
-        description: `${classSession.classType.name} - ${new Date(classSession.startTime).toLocaleDateString()}`,
+        description: `${classSession.classType.name}, ${formatFriendlyDateTime(classSession.startTime, bookingWindowTimeZone, { withYear: true })}`,
         studioId: studio.id,
         clientId: client.id,
       },

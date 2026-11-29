@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
+import { friendlyErrorMessage } from "@/lib/plain-words"
 
 type ProviderName =
   | "STRIPE" | "REVOLUT" | "MOLLIE" | "SQUARE" | "PAYPAL" | "SUMUP"
@@ -297,7 +298,7 @@ export default function PaymentProviderSettingsPage() {
             )?.id || ""
       )
     } catch (error) {
-      setNotice({ kind: "error", text: error instanceof Error ? error.message : "Unable to load payment providers" })
+      setNotice({ kind: "error", text: friendlyErrorMessage(error, "Unable to load payment providers") })
     } finally {
       setLoading(false)
     }
@@ -443,7 +444,7 @@ export default function PaymentProviderSettingsPage() {
       resetAccountForm()
       await reload()
     } catch (error) {
-      setNotice({ kind: "error", text: error instanceof Error ? error.message : "Unable to save processor account" })
+      setNotice({ kind: "error", text: friendlyErrorMessage(error, "Unable to save processor account") })
     } finally {
       setBusy(null)
     }
@@ -499,7 +500,7 @@ export default function PaymentProviderSettingsPage() {
       }
       await reload()
     } catch (error) {
-      setNotice({ kind: "error", text: error instanceof Error ? error.message : "Account action failed" })
+      setNotice({ kind: "error", text: friendlyErrorMessage(error, "Account action failed") })
     } finally {
       setBusy(null)
     }
@@ -518,7 +519,7 @@ export default function PaymentProviderSettingsPage() {
         : { kind: "error", text: "The check reached SumUp but Current could not confirm the notification yet. Try again in a minute." })
       await reload()
     } catch (error) {
-      setNotice({ kind: "error", text: error instanceof Error ? error.message : "Connection check failed" })
+      setNotice({ kind: "error", text: friendlyErrorMessage(error, "Connection check failed") })
     } finally {
       setBusy(null)
     }
@@ -536,7 +537,7 @@ export default function PaymentProviderSettingsPage() {
           : "It stays pending until Current receives and verifies the first event."
       setNotice({ kind: "ok", text: `Webhook URL copied. Add it in the processor dashboard with the required payment, refund, subscription, and saved-method events. ${readiness}` })
     } catch (error) {
-      setNotice({ kind: "error", text: error instanceof Error ? error.message : "Unable to copy webhook URL" })
+      setNotice({ kind: "error", text: friendlyErrorMessage(error, "Unable to copy webhook URL") })
     } finally {
       setBusy(null)
     }
@@ -581,7 +582,7 @@ export default function PaymentProviderSettingsPage() {
       })
       await reload()
     } catch (error) {
-      setNotice({ kind: "error", text: error instanceof Error ? error.message : "Unable to activate route" })
+      setNotice({ kind: "error", text: friendlyErrorMessage(error, "Unable to activate route") })
     } finally {
       setBusy(null)
     }
@@ -595,7 +596,7 @@ export default function PaymentProviderSettingsPage() {
       setNotice({ kind: "ok", text: "This location no longer has an active processor account for new payments." })
       await reload()
     } catch (error) {
-      setNotice({ kind: "error", text: error instanceof Error ? error.message : "Unable to retire route" })
+      setNotice({ kind: "error", text: friendlyErrorMessage(error, "Unable to retire route") })
     } finally {
       setBusy(null)
     }
@@ -690,9 +691,7 @@ export default function PaymentProviderSettingsPage() {
       setNotice({
         kind: "error",
         text:
-          error instanceof Error
-            ? error.message
-            : "Unable to finish the location switch",
+          friendlyErrorMessage(error, "Unable to finish the location switch"),
       })
     } finally {
       setBusy(null)

@@ -5,6 +5,7 @@ import { Check, Copy, Gift, Loader2, Share2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { storedClientAuthHeaders } from "@/lib/client-browser-session"
+import { friendlyErrorMessage } from "@/lib/plain-words"
 
 // "Refer a friend" in a member's account: their own link to share and the rewards it has earned.
 // Hidden unless the studio runs a programme.
@@ -60,7 +61,7 @@ export function ReferFriendCard({ subdomain, studioName, primaryColor }: { subdo
       if (!response.ok) throw new Error(data.error || "Your link could not be made.")
       setSummary(data)
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Your link could not be made.")
+      setError(friendlyErrorMessage(reason, "Your link could not be made."))
     } finally {
       setMaking(false)
     }

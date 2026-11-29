@@ -33,7 +33,8 @@ import { buildMarketingOptOutUrl } from "@/lib/marketing/opt-out"
 import { canReachMarketingClient } from "@/lib/marketing/reachability"
 import { evaluateStoredSegment } from "@/lib/segments"
 import { buildTeacherReviewLink, createTeacherReviewToken } from "@/lib/teacher-reviews"
-import { formatDateInTimeZone, formatTimeInTimeZone, resolveClassSessionTimeZone, zonedDateTimeToUtc } from "@/lib/timezone"
+import { formatDateInTimeZone, resolveClassSessionTimeZone, zonedDateTimeToUtc } from "@/lib/timezone"
+import { formatFriendlyDateWithYear, formatFriendlyTime } from "@/lib/plain-words"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
 import {
   AUTOMATION_MESSAGE_SUCCESS_STATUSES,
@@ -235,17 +236,13 @@ type DispatchResult =
   | { ok: true; messageId: string | null }
   | { ok: false; reason: string }
 
+// "Monday 30 November 2026" and "6:30pm", in the studio's time zone.
 function toDateLabel(date: Date, timeZone?: string | null) {
-  return formatDateInTimeZone(date, timeZone || "UTC", {
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-    year: "numeric",
-  })
+  return formatFriendlyDateWithYear(date, timeZone || "Europe/Dublin")
 }
 
 function toTimeLabel(date: Date, timeZone?: string | null) {
-  return formatTimeInTimeZone(date, timeZone || "UTC")
+  return formatFriendlyTime(date, timeZone || "Europe/Dublin")
 }
 
 // Only these triggers stop when the customer books. A booking must never cancel a class

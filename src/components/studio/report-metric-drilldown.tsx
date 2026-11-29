@@ -15,6 +15,15 @@ import {
   aggregateReportMetricDrilldownSeries,
   type ReportMetricDrilldownGranularity,
 } from "@/lib/reporting/drilldown-aggregation"
+import { humanizeCode } from "@/lib/plain-words"
+
+/** "2026-11-29" -> "Sat 29 Nov 2026". The day is already the studio's own day. */
+function formatDrilldownDay(value: string | null | undefined) {
+  const match = value?.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  if (!match) return value || "—"
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12))
+  return new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short", year: "numeric" }).format(date).replace(",", "")
+}
 
 export type ReportMetricDrilldownKey =
   | "revenue"
@@ -52,6 +61,7 @@ type DrilldownRow = {
   date: string | null
   value: number
   status?: string | null
+  statusLabel?: string | null
   metadata?: Record<string, string | number | boolean | null>
 }
 
@@ -616,10 +626,10 @@ export function ReportMetricDrilldown(props: {
                       <tbody className="divide-y divide-gray-100">
                         {detailRows.map((row) => (
                           <tr key={row.id} className="bg-white">
-                            <td className="px-4 py-3 text-gray-600">{row.date || "N/A"}</td>
+                            <td className="px-4 py-3 text-gray-600">{formatDrilldownDay(row.date)}</td>
                             <td className="px-4 py-3 font-medium text-gray-900">{row.label}</td>
-                            <td className="px-4 py-3 text-gray-600">{row.secondaryLabel || "N/A"}</td>
-                            <td className="px-4 py-3 text-gray-600">{row.status || "N/A"}</td>
+                            <td className="px-4 py-3 text-gray-600">{row.secondaryLabel || "—"}</td>
+                            <td className="px-4 py-3 text-gray-600">{row.statusLabel || (row.status ? humanizeCode(row.status) : "—")}</td>
                             <td className="px-4 py-3 text-right font-semibold text-gray-900">
                               {formatMetricValue(row.value, metricCopy.format, currency)}
                             </td>

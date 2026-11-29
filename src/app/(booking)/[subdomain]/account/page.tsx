@@ -87,6 +87,7 @@ import {
   RefreshCw,
   Receipt
 } from "lucide-react"
+import { describeStatus, friendlyErrorMessage } from "@/lib/plain-words"
 
 type RevolutCardSubmit = NonNullable<
   Parameters<RevolutCheckoutCardField["submit"]>[0]
@@ -233,7 +234,7 @@ function SubscriptionPaymentForm({
 
       onSuccess()
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to complete subscription")
+      setError(friendlyErrorMessage(err, "Failed to complete subscription"))
       setProcessing(false)
     }
   }
@@ -334,7 +335,7 @@ function SubscriptionPaymentForm({
       await handlePaymentSuccess(data.paymentIntentId)
       setSavedCardProcessing(false)
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Saved card payment could not be completed")
+      setError(friendlyErrorMessage(err, "Saved card payment could not be completed"))
       setSavedCardProcessing(false)
     }
   }
@@ -547,7 +548,7 @@ function SumUpPaymentMethodSetup({
           if (type === "success") {
             void confirmSetup().catch((caught) => {
               setSubmitting(false)
-              setError(caught instanceof Error ? caught.message : "SumUp did not confirm the saved card.")
+              setError(friendlyErrorMessage(caught, "SumUp did not confirm the saved card."))
             })
           } else if (type === "error") {
             setError("SumUp could not verify this card. Check the details and try again.")
@@ -753,7 +754,7 @@ function SquarePaymentMethodSetup(props: EmbeddedPaymentMethodSetupProps) {
       props.onSuccess(message)
     } catch (caught) {
       setSubmitting(false)
-      setError(caught instanceof Error ? caught.message : "Square could not save this card.")
+      setError(friendlyErrorMessage(caught, "Square could not save this card."))
     }
   }
 
@@ -868,7 +869,7 @@ function RevolutPaymentMethodSetup(props: EmbeddedPaymentMethodSetupProps) {
           const current = propsRef.current
           void confirmEmbeddedProviderSetup(current).then(current.onSuccess).catch((caught) => {
             setSubmitting(false)
-            setError(caught instanceof Error ? caught.message : "Revolut did not confirm the saved card.")
+            setError(friendlyErrorMessage(caught, "Revolut did not confirm the saved card."))
           })
         },
         onError: () => {
@@ -1013,7 +1014,7 @@ function PayPalPaymentMethodSetup(props: EmbeddedPaymentMethodSetupProps) {
             providerConfirmationToken: token,
           }).then(current.onSuccess).catch((caught) => {
             setSubmitting(false)
-            setError(caught instanceof Error ? caught.message : "PayPal did not confirm the saved card.")
+            setError(friendlyErrorMessage(caught, "PayPal did not confirm the saved card."))
           })
         },
         onError: () => {
@@ -2109,7 +2110,7 @@ export default function AccountPage() {
       })
       .catch((error) => {
         setupIntentReturnHandledRef.current = null
-        setPaymentMethodUpdateMessage(error instanceof Error ? error.message : "The payment method could not be saved.")
+        setPaymentMethodUpdateMessage(friendlyErrorMessage(error, "The payment method could not be saved."))
       })
   }, [client, searchParams, subdomain])
 
@@ -2209,9 +2210,7 @@ export default function AccountPage() {
         if (!cancelled) {
           setActiveTab("subscriptions")
           setPaymentMethodUpdateMessage(
-            error instanceof Error
-              ? error.message
-              : "Vault payment could not be confirmed"
+            friendlyErrorMessage(error, "Vault payment could not be confirmed")
           )
         }
       }
@@ -2271,7 +2270,7 @@ export default function AccountPage() {
       }
     } catch (error) {
       console.error("Failed to fetch bookings:", error)
-      setBookingsError(error instanceof Error ? error.message : "We couldn't load your bookings.")
+      setBookingsError(friendlyErrorMessage(error, "We couldn't load your bookings."))
     } finally {
       setBookingsLoading(false)
     }
@@ -2418,7 +2417,7 @@ export default function AccountPage() {
       // login payload itself is never used as a credit balance cache.
       await fetchData(data.token)
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : "Authentication failed")
+      setAuthError(friendlyErrorMessage(err, "Authentication failed"))
     } finally {
       setAuthLoading(false)
     }
@@ -2467,7 +2466,7 @@ export default function AccountPage() {
       router.replace(`/${subdomain}/account?deleted=1`)
     } catch (error) {
       setDeleteAccountError(
-        error instanceof Error ? error.message : "Account deletion could not be completed. Please try again."
+        friendlyErrorMessage(error, "Account deletion could not be completed. Please try again.")
       )
     } finally {
       setDeletingAccount(false)
@@ -2564,7 +2563,7 @@ export default function AccountPage() {
       }
       setBookingToCancel(null)
     } catch (error) {
-      setCancelBookingError(error instanceof Error ? error.message : "Failed to cancel booking")
+      setCancelBookingError(friendlyErrorMessage(error, "Failed to cancel booking"))
     } finally {
       setCancelling(false)
     }
@@ -2586,7 +2585,7 @@ export default function AccountPage() {
 
       await fetchData()
     } catch (error) {
-      alert(error instanceof Error ? error.message : "Failed to leave waitlist")
+      alert(friendlyErrorMessage(error, "Failed to leave waitlist"))
     }
   }
 
@@ -2731,7 +2730,7 @@ export default function AccountPage() {
     } catch (error) {
       if (!requestIsCurrent()) return
       setPaymentError(
-        error instanceof Error ? error.message : "Failed to initialize payment"
+        friendlyErrorMessage(error, "Failed to initialize payment")
       )
     } finally {
       if (requestIsCurrent()) setCreatingPaymentIntent(false)
@@ -2939,7 +2938,7 @@ export default function AccountPage() {
         providerNeutral,
       })
     } catch (error) {
-      setPaymentMethodUpdateMessage(error instanceof Error ? error.message : "The secure card form could not be opened.")
+      setPaymentMethodUpdateMessage(friendlyErrorMessage(error, "The secure card form could not be opened."))
     } finally {
       setPaymentMethodUpdateLoadingId(null)
     }
@@ -3029,9 +3028,7 @@ export default function AccountPage() {
       })
     } catch (error) {
       setPaymentMethodUpdateMessage(
-        error instanceof Error
-          ? error.message
-          : "The secure payment form could not be opened."
+        friendlyErrorMessage(error, "The secure payment form could not be opened.")
       )
     } finally {
       setPaymentMethodUpdateLoadingId(null)
@@ -4464,7 +4461,7 @@ export default function AccountPage() {
                             <p className="font-semibold text-gray-900">
                               {formatCurrency(order.totalAmount, order.currency || studio.stripeCurrency || "usd")}
                             </p>
-                            <Badge variant="secondary">{order.status}</Badge>
+                            <Badge variant="secondary">{describeStatus("order", order.status)}</Badge>
                           </div>
                         </div>
                         {order.items.length > 0 && (
@@ -4727,7 +4724,7 @@ export default function AccountPage() {
                   {selectedBooking.classSession.location.name} • {selectedBooking.classSession.teacher.user.firstName} {selectedBooking.classSession.teacher.user.lastName}
                 </p>
                 <div className="mt-3">
-                  <Badge variant="secondary">{selectedBooking.status}</Badge>
+                  <Badge variant="secondary">{describeStatus("booking", selectedBooking.status)}</Badge>
                 </div>
               </div>
               <div className="flex flex-col gap-3 sm:flex-row">
