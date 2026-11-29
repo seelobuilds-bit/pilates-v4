@@ -25,6 +25,9 @@ import {
   classPlacePriceForDisplay,
   resolveClassBookingFlowForLocation,
   type BookingFlowMode,
+  bookingClassPhoto,
+  DEFAULT_BOOKING_PHOTO_DISPLAY,
+  type BookingPhotoDisplay,
 } from "@/lib/booking-flow-config"
 import { loadBookingPageFeatures } from "@/lib/booking-page-features"
 import { isStudioFeatureOn } from "@/lib/studio-features/store"
@@ -69,7 +72,10 @@ function mapSession(session: {
   teacher: { user: { firstName: string; lastName: string } }
   location: { id: string; name: string; imageUrl?: string | null }
   _count: { bookings: number }
-}, options: { photos?: boolean } = {}) {
+}, options: { photos?: boolean; photoDisplay?: BookingPhotoDisplay } = {}) {
+  // The studio may choose no photos for events, studios or classes (Booking page settings): the
+  // field stays in the reply (the app expects it) and is null.
+  const photoDisplay = options.photoDisplay ?? DEFAULT_BOOKING_PHOTO_DISPLAY
   return {
     id: session.id,
     startTime: session.startTime.toISOString(),
@@ -82,7 +88,15 @@ function mapSession(session: {
       // An event shows its own price.
       price: classPlacePriceForDisplay({ classType: session.classType, location: session.location }),
       // Members only, while the studio's own look (booking.studioBranding) is on: the class photo.
-      ...(options.photos ? { imageUrl: session.classType.imageUrl ?? null } : {}),
+      ...(options.photos
+        ? {
+            imageUrl: bookingClassPhoto(
+              session.classType.imageUrl,
+              photoDisplay,
+              classEventSettingsFromConfig(session.classType.bookingFlowConfig).isEvent
+            ),
+          }
+        : {}),
     },
     teacher: {
       id: session.teacherId,
@@ -92,7 +106,7 @@ function mapSession(session: {
     location: {
       id: session.location.id,
       name: session.location.name,
-      ...(options.photos ? { imageUrl: session.location.imageUrl ?? null } : {}),
+      ...(options.photos ? { imageUrl: photoDisplay.locations ? session.location.imageUrl ?? null : null } : {}),
     },
   }
 }
@@ -754,7 +768,7 @@ export async function GET(request: NextRequest) {
         )
         const bookingCurrency = currencyForSession(session)
 
-        const mapped = mapSession(session, { photos: showStudioPhotos })
+        const mapped = mapSession(session, { photos: showStudioPhotos, photoDisplay: bookingSettings.photoDisplay })
         const remainingSpots = Math.max(0, session.capacity - session._count.bookings)
 
         return {
