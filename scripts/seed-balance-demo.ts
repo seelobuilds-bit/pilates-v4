@@ -40,6 +40,14 @@ import {
   TeacherEngagementType,
   WaitlistStatus,
 } from "@prisma/client"
+// Pure helpers from the app itself (no database), so the draft email matches what the builder saves.
+import { withAutomationBodyMarkers } from "../src/lib/automation-metadata"
+import { buildMarketingEmailHtml, buildPlainTextFromMarketingEmailBuilder } from "../src/lib/marketing-message-preview"
+import {
+  FILL_QUIET_CLASSES_AUTOMATION_DEFAULTS,
+  FILL_QUIET_CLASSES_DEFAULTS,
+  buildFillQuietClassesEmail,
+} from "../src/lib/marketing/fill-quiet-classes"
 
 const STAGING_REF = "qedkwzakvnbwqpcnxtah"
 const PROD_REF = "bjbnhzniewdbzmwiuank"
@@ -593,6 +601,8 @@ const INSTRUCTORS_PER_STUDIO: Record<LocationKey, number> = {
   Bray: 7,
   Enfield: 5,
 }
+// Pregnancy, postnatal and the other notes below only go to women's names.
+const MALE_FIRST_NAMES = new Set(["Mark", "David", "Conor", "Ciaran"])
 const HEALTH_NOTES = [
   null, null, null, null, null, null, null, null,
   "Lower back niggle, prefers modifications on footwork.",
@@ -624,6 +634,9 @@ async function resetExisting() {
   console.log("Removing the previous demo build ...")
   await prisma.$transaction(
     async (tx) => {
+      // Deleting payments checks every booking (Booking.paymentId has no index), which can outlast the
+      // database's 2-minute limit per statement. Lift it for this transaction only.
+      await tx.$executeRawUnsafe("SET LOCAL statement_timeout = '20min'")
       // Rows that only carry the studio id (no link the studio delete would follow).
       await tx.leaderboardWinner.deleteMany({ where: { studioId } })
       await tx.leaderboardEntry.deleteMany({ where: { studioId } })
@@ -662,7 +675,7 @@ async function resetExisting() {
       await tx.studio.delete({ where: { id: studioId } })
       await tx.user.deleteMany({ where: { id: { in: ourUsers.map((row) => row.id) } } })
     },
-    { timeout: 10 * 60 * 1000, maxWait: 60 * 1000 }
+    { timeout: 25 * 60 * 1000, maxWait: 60 * 1000 }
   )
 }
 
@@ -1023,7 +1036,7 @@ async function main() {
       firstName,
       lastName,
       phone: `+3538${String(5 + (index % 3))}${String(1000000 + ((index * 7919) % 8999999)).padStart(7, "0")}`,
-      healthIssues: HEALTH_NOTES[index % HEALTH_NOTES.length],
+      healthIssues: MALE_FIRST_NAMES.has(firstName) ? null : HEALTH_NOTES[index % HEALTH_NOTES.length],
       marketingEmailOptIn: rng() < 0.78,
       marketingSmsOptIn: rng() < 0.4,
       marketingConsentSource: "balance-demo",
@@ -1851,7 +1864,7 @@ async function main() {
     {
       home: "Bray",
       lines: [
-        { from: "client", hoursAgo: 26, channel: "EMAIL", subject: "Freezing my membership", body: "Hi, I'm away for three weeks in January. Can I freeze my 8 a month membership while I'm gone? Thanks, Orla" },
+        { from: "client", hoursAgo: 26, channel: "EMAIL", subject: "Freezing my membership", body: "Hi, I'm away for three weeks in January. Can I freeze my 8 a month membership while I'm gone? Thanks!" },
       ],
     },
     {
@@ -1918,7 +1931,7 @@ async function main() {
   const inboxRows: Prisma.InboxConversationCreateManyInput[] = []
   const usedInboxClients = new Set<string>()
   for (const conversation of conversations) {
-    const client = shuffle(clientsByHome.get(conversation.home) || clients).find((c) => !usedInboxClients.has(c.id) && c.joined.getTime() < now.getTime() - 20 * DAY_MS && !c.lapsedAt)!
+    const client = shuffle(clientsByHome.get(conversation.home) || clients).find((c) => !usedInboxClients.has(c.id) && !MALE_FIRST_NAMES.has(c.firstName) && c.joined.getTime() < now.getTime() - 20 * DAY_MS && !c.lapsedAt)!
     usedInboxClients.add(client.id)
     const threadId = `s_${studioId}_c_${client.id}`
     let lastReplyAt: Date | null = null
@@ -1967,6 +1980,252 @@ async function main() {
   await prisma.message.createMany({ data: messageRows })
   if (inboxRows.length) await prisma.inboxConversation.createMany({ data: inboxRows })
   console.log(`Inbox conversations: ${conversations.length} (${messageRows.length} messages)`)
+
+  // ----- Round 2 (balance push): class flows, the "fill quiet classes" draft, new leads in the inbox -----
+
+  // Class flows: the studio's own lesson plans for instructors (made up, written as balance would).
+  const reformerTeachers = [...teachersByHome.values()].flat().filter((teacher) => teacher.id !== kelly.id)
+  const flowCategories: Array<{ name: string; description: string; icon: string; color: string; items: Array<{ title: string; difficulty: "BEGINNER" | "INTERMEDIATE" | "ADVANCED"; minutes: number; photo: string; featured?: boolean; byKelly?: boolean; plan: string }> }> = [
+    {
+      name: "Reformer Classic",
+      description: "Foundation plans for Classic: the core principles, full body, every client set up to feel confident.",
+      icon: "📚",
+      color: BRAND.sageDeep,
+      items: [
+        {
+          title: "Classic 45: the balance foundations",
+          difficulty: "BEGINNER",
+          minutes: 45,
+          photo: "limerick-reformer-instructor-SstEjynV.jpg",
+          featured: true,
+          byKelly: true,
+          plan: "Warm-up (5 min): breathing in neutral, pelvic tilts, imprint and release.\nFootwork (8 min): heels, toes, tendon stretch, single leg heels. 3 red springs.\nAbs (6 min): hundred prep, coordination, feet in straps frogs.\nLong box (6 min): pulling straps, T-pull, backstroke prep.\nKneeling (8 min): arm series facing out, chest expansion, hug a tree.\nStanding (7 min): side splits with blue spring, standing lunge.\nStretch (5 min): mermaid, hamstring stretch, roll down.\n\nCues to keep: ribs soft, long neck, slow on the way back in. New clients: always set springs for them.",
+        },
+        {
+          title: "First-timer set-up: walk them through the Reformer",
+          difficulty: "BEGINNER",
+          minutes: 10,
+          photo: "studio-instructor-helping-BEvRsPSn.jpg",
+          plan: "Before class: greet by name, check the health form, point out grip socks.\nThe machine: carriage, springs (red heavy, blue medium, yellow light), headrest up for neck issues, footbar positions.\nGetting on and off: always step onto the frame, never the carriage.\nFirst class promise: 'You can always do less. Ask me anything.'",
+        },
+        {
+          title: "Classic 45: lower body focus",
+          difficulty: "BEGINNER",
+          minutes: 45,
+          photo: "studio-reformers-row-bu_FcwA-.jpg",
+          plan: "Footwork series, bridging on the footbar, feet in straps (frogs, circles, openings), side-lying leg series, standing lunge, scooter, stretch. Keep springs moderate; focus on alignment of knees over toes.",
+        },
+      ],
+    },
+    {
+      name: "Sculpt and Challenge",
+      description: "Plans for clients ready to work harder: quicker transitions, more core, more burn.",
+      icon: "🔥",
+      color: "#d97706",
+      items: [
+        {
+          title: "Sculpt 45: core and glutes",
+          difficulty: "INTERMEDIATE",
+          minutes: 45,
+          photo: "studio-leg-raise-BXq3ftuK.jpg",
+          featured: true,
+          plan: "Warm-up on the mat (4 min). Footwork with pulses (6 min). Hundred with legs in tabletop, coordination, short spine prep (8 min). Long stretch series: plank, up stretch, elephant (8 min). Kneeling side kicks on the box (6 min). Scooter and skater (6 min). Teaser prep and stretch (7 min).\n\nMusic: 120-126 bpm. Count down the last 8 reps.",
+        },
+        {
+          title: "Challenge 45: strength and stamina",
+          difficulty: "ADVANCED",
+          minutes: 45,
+          photo: "studio-lunge-workout-CPBQYO3s.jpg",
+          plan: "Jump board option for footwork. Long stretch to down stretch flow, knee stretches round and flat, star prep, tendon stretch, standing side splits with pulses, single leg lunge on the box, control front prep. Short rests, 3 rounds of 40 seconds on the finisher.\n\nOnly for clients with Sculpt behind them: check the booking list before class.",
+        },
+        {
+          title: "Slow burn: fewer moves, more reps",
+          difficulty: "INTERMEDIATE",
+          minutes: 45,
+          photo: "studio-mirror-BAae7nts.jpg",
+          plan: "Six blocks of 6 minutes: footwork, bridge, feet in straps, kneeling arms, side-lying legs, standing lunge. Light springs, slow tempo (4 down, 4 up), finish each block with 16 pulses.",
+        },
+      ],
+    },
+    {
+      name: "Gentle Flow, pre and postnatal",
+      description: "Soft, supportive plans for pregnancy, postnatal clients, injury recovery and slower days.",
+      icon: "🩺",
+      color: "#0f766e",
+      items: [
+        {
+          title: "Gentle Flow 45: second trimester",
+          difficulty: "BEGINNER",
+          minutes: 45,
+          photo: "studio-welcome-odcGJf8G.jpg",
+          featured: true,
+          plan: "No lying flat on the back after 16 weeks: headrest up and a wedge, or work side-lying and seated.\nSeated breathing and pelvic floor connection (5 min). Seated arm series (8 min). Side-lying leg series with light springs (10 min). Kneeling cat-cow on the box (5 min). Standing calf raises and mini squats at the frame (8 min). Mermaid and hip openers (9 min).\nStop if anything feels sharp, dizzy or breathless.",
+        },
+        {
+          title: "Postnatal return: weeks 6 to 16",
+          difficulty: "BEGINNER",
+          minutes: 45,
+          photo: "studio-instructor-helping-BEvRsPSn.jpg",
+          plan: "Needs GP clearance on file. Rebuild deep core and pelvic floor before load: breathing with connection, heel slides, bridging, side-lying clams, quadruped work. No crunch-style abs until a check for tummy separation.",
+        },
+      ],
+    },
+    {
+      name: "Mat, Barre and Yoga",
+      description: "Plans for the mat, barre and yoga classes in Limerick and Kildare Town.",
+      icon: "🧘",
+      color: "#7c3aed",
+      items: [
+        {
+          title: "Mat 45: the classical order, made friendly",
+          difficulty: "INTERMEDIATE",
+          minutes: 45,
+          photo: "clients-mat-workout-CauWVV4O.jpg",
+          plan: "Hundred, roll up, single leg circles, rolling like a ball, the stretch series, spine stretch, saw, swan prep, side kick series, seal. Offer a modification for every move.",
+        },
+        {
+          title: "Pilates Barre 45",
+          difficulty: "BEGINNER",
+          minutes: 45,
+          photo: "stock-barre-CjBr3svm.jpg",
+          plan: "Warm-up at the barre, plies in first and second, releves, attitude lifts, standing core, centre work with light weights, glute series on the mat, stretch. Not a ballet class: keep cues simple.",
+        },
+      ],
+    },
+    {
+      name: "Instructor standards",
+      description: "How we teach at balance: welcomes, cueing, safety and the little things.",
+      icon: "⭐",
+      color: BRAND.sageDeep,
+      items: [
+        {
+          title: "The balance way: start and end of every class",
+          difficulty: "BEGINNER",
+          minutes: 5,
+          photo: "balance-studio-interior-hero-8fENvNoc.jpg",
+          byKelly: true,
+          plan: "Doors open 10 minutes before. Music on, lights warm. Welcome everyone by name, check for new faces and injuries. Start on time. Last 2 minutes: thank them, remind them about the next class and the waiting list. Wipe down reformers together.",
+        },
+      ],
+    },
+  ]
+  let flowOrder = 0
+  for (const [index, category] of flowCategories.entries()) {
+    const created = await prisma.classFlowCategory.create({
+      data: { studioId, name: category.name, description: category.description, icon: category.icon, color: category.color, order: index },
+    })
+    for (const item of category.items) {
+      flowOrder += 1
+      await prisma.classFlowContent.create({
+        data: {
+          categoryId: created.id,
+          title: item.title,
+          description: item.plan.split("\n")[0],
+          type: "ARTICLE",
+          difficulty: item.difficulty,
+          thumbnailUrl: `${SITE}/assets/${item.photo}`,
+          articleContent: item.plan,
+          duration: item.minutes,
+          order: flowOrder,
+          isPublished: true,
+          isFeatured: !!item.featured,
+          createdByTeacherId: item.byKelly ? kelly.id : reformerTeachers[(flowOrder * 5) % reformerTeachers.length].id,
+          createdAt: new Date(now.getTime() - (40 - flowOrder * 2) * DAY_MS),
+        },
+      })
+    }
+  }
+  console.log(`Class flows: ${flowCategories.length} categories, ${flowOrder} plans`)
+
+  // "Fill quiet classes": the ready-made email, saved as a DRAFT exactly as the builder saves it. It never
+  // sends unless someone switches it on (and every email from this studio is blocked anyway).
+  {
+    const builder = buildFillQuietClassesEmail()
+    const defaults = FILL_QUIET_CLASSES_AUTOMATION_DEFAULTS
+    const body = buildPlainTextFromMarketingEmailBuilder(builder)
+    const htmlBody = buildMarketingEmailHtml({
+      subject: defaults.subject,
+      preheader: defaults.preheader,
+      body,
+      branding: {
+        studioName: "balance",
+        primaryColor: BRAND.sage,
+        textColor: BRAND.ink,
+        mutedColor: BRAND.muted,
+        canvasColor: BRAND.cream,
+        surfaceColor: "#FFFFFF",
+        bodyFontFamily: "Raleway",
+        displayFontFamily: "Libre Baskerville",
+        logoUrl: BRAND.logoUrl,
+      },
+      builder,
+      renderMode: "template",
+    })
+    await prisma.automation.create({
+      data: {
+        studioId,
+        name: defaults.name,
+        trigger: "FILL_QUIET_CLASSES",
+        channel: "EMAIL",
+        status: "DRAFT",
+        subject: defaults.subject,
+        body: withAutomationBodyMarkers({ body, stopOnBooking: defaults.stopOnBooking, stopOnReply: defaults.stopOnReply }),
+        htmlBody,
+        triggerDelay: 1,
+        fillClassSettings: { ...FILL_QUIET_CLASSES_DEFAULTS } as Prisma.InputJsonValue,
+        steps: { create: [{ stepId: "step-1", stepOrder: 0, channel: "EMAIL", subject: defaults.subject, body, htmlBody, delayMinutes: 1 }] },
+      },
+    })
+    console.log("Fill quiet classes: saved as a draft (off)")
+  }
+
+  // New people asking before they've booked anything ("New lead" on the waiting board), plus a booking question.
+  {
+    const leads = [
+      { firstName: "Sadhbh", lastName: "Mulligan", home: "Bray" as LocationKey, hoursAgo: 2, channel: "CHAT" as const, body: "Hi! I've never done Reformer before. Is the intro offer 3 classes for €50 and can I use it at Bray and Blessington?" },
+      { firstName: "Leanne", lastName: "Fitzpatrick", home: "Limerick" as LocationKey, hoursAgo: 5, channel: "EMAIL" as const, subject: "Gift for my sister", body: "Hello, do you sell gift vouchers I can print? My sister lives near the Coach House studio. Thanks, Leanne" },
+      { firstName: "Ruth", lastName: "Geoghegan", home: "Enfield" as LocationKey, hoursAgo: 9, channel: "CHAT" as const, body: "I'm 6 months postnatal and cleared by my GP. Which class should I start with?" },
+    ]
+    for (const lead of leads) {
+      const joined = new Date(now.getTime() - (lead.hoursAgo + 3) * HOUR_MS)
+      const leadClient = await prisma.client.create({
+        data: {
+          studioId,
+          email: `${slug(lead.firstName)}.${slug(lead.lastName)}@${DOMAIN}`,
+          password: unusableHash,
+          firstName: lead.firstName,
+          lastName: lead.lastName,
+          marketingEmailOptIn: true,
+          marketingConsentSource: "balance-demo",
+          marketingConsentUpdatedAt: joined,
+          createdAt: joined,
+          updatedAt: joined,
+        },
+      })
+      const at = new Date(now.getTime() - lead.hoursAgo * HOUR_MS)
+      const studioAddress = lead.channel === "EMAIL" ? `hello@${DOMAIN}` : studioInbox
+      await prisma.message.create({
+        data: {
+          channel: lead.channel,
+          direction: "INBOUND",
+          status: "SENT",
+          subject: lead.subject || null,
+          body: lead.body,
+          fromAddress: leadClient.email,
+          toAddress: studioAddress,
+          fromName: `${lead.firstName} ${lead.lastName}`,
+          toName: "balance studios",
+          threadId: `s_${studioId}_c_${leadClient.id}`,
+          studioId,
+          clientId: leadClient.id,
+          sentAt: at,
+          createdAt: at,
+          updatedAt: at,
+        },
+      })
+    }
+    console.log(`Inbox: ${leads.length} new leads waiting for a reply`)
+  }
 
   // ----- Accounting: running costs per studio and for the business (made-up but realistic) -----
   const costStart = "2026-01-01"

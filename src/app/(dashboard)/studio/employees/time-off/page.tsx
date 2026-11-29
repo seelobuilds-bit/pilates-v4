@@ -1,6 +1,7 @@
 "use client"
 
 import Link from "next/link"
+import { SettingsShortcuts } from "@/components/settings/settings-shortcut"
 import { useEffect, useMemo, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -408,6 +409,7 @@ export default function StudioEmployeesTimeOffPage() {
           <p className="text-gray-500 mt-1">Review requests, approve/decline, and track upcoming leave.</p>
         </div>
         <div className="flex items-center gap-2">
+          <SettingsShortcuts links={[{ href: "/studio/teachers/team-settings", label: "Time off policy" }]} className="[&_a]:h-10" />
           <Input
             type="month"
             value={month}

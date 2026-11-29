@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react"
 import Link from "next/link"
+import { SettingsShortcuts } from "@/components/settings/settings-shortcut"
 import { useRouter } from "next/navigation"
 import { CalendarPlus, ChevronDown, ChevronRight, ExternalLink, Plus, Search, Sparkles, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -279,6 +280,7 @@ export function ClassesOverviewView({ overview, initialView }: { overview: Class
           <p className="mt-1 text-gray-500">Your classes, events and pop-ups: what they cost, how long they run and who teaches them.</p>
         </div>
         <div className="flex flex-col gap-2 sm:flex-row">
+          <SettingsShortcuts links={[{ href: "/studio/classes/booking-rules", label: "Booking rules" }]} className="[&_a]:h-10" />
           {view === "events" ? (
             <>
               {addClassButton}

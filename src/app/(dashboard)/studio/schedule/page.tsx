@@ -3,6 +3,7 @@
 import { useState, useEffect, useMemo } from "react"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import Link from "next/link"
+import { SettingsShortcuts } from "@/components/settings/settings-shortcut"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -1076,6 +1077,7 @@ export default function SchedulePage() {
           </p>
         </div>
         <div className="grid grid-cols-2 gap-2 sm:flex sm:justify-end">
+          <SettingsShortcuts links={[{ href: "/studio/schedule/settings", label: "Schedule settings" }]} className="col-span-2 [&_a]:h-10" />
           <Link href="/studio/schedule/new" className="w-full sm:w-auto">
             <Button className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto">
               <Plus className="h-4 w-4 mr-2" />

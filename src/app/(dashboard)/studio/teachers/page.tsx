@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation"
 import Link from "next/link"
+import { SettingsShortcuts } from "@/components/settings/settings-shortcut"
 import { db } from "@/lib/db"
 import { getSession } from "@/lib/session"
 import { Card, CardContent } from "@/components/ui/card"
@@ -33,6 +34,7 @@ export default async function TeachersPage() {
           <h1 className="text-2xl font-bold text-gray-900">Teachers</h1>
           <p className="text-gray-500 mt-1">Manage your teaching staff</p>
         </div>
+        <SettingsShortcuts links={[{ href: "/studio/teachers/team-settings", label: "Team settings" }]} className="lg:ml-auto [&_a]:h-10" />
         <Link href="/studio/teachers/invite" className="w-full sm:w-auto">
           <Button className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto">
             <Plus className="h-4 w-4 mr-2" />

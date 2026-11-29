@@ -119,6 +119,9 @@ jobs:
       - name: Dashboard menu and home page regression
         run: pnpm test:dashboard-menu
 
+      - name: Dashboard settings sections and search regression
+        run: pnpm test:dashboard-settings
+
       - name: Studio text messages regression
         run: pnpm test:studio-texts
       - name: Instagram auto stories regression

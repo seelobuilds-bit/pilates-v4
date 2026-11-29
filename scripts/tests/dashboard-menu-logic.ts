@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { existsSync, readFileSync } from "node:fs"
 import {
   navLinkPath,
+  resolveMenuAlias,
   studioLinkGroups,
   studioMenuFooterLinks,
   studioMenuGroups,
@@ -37,7 +38,8 @@ assert.deepEqual(
         "Store|/studio/store",
       ],
     ],
-    ["Growth", ["Marketing|/studio/marketing", "Leaderboards|/studio/leaderboards"]],
+    // Ads only ever shows for a studio with the Ads switch on (off everywhere by default).
+    ["Growth", ["Marketing|/studio/marketing", "Ads|/studio/marketing/ads", "Leaderboards|/studio/leaderboards"]],
     ["Content", ["The Vault|/studio/vault"]],
     ["Settings", ["Settings|/studio/settings"]],
   ],
@@ -53,8 +55,8 @@ assert.equal(new Set(newHrefs).size, newHrefs.length, "no page appears twice in 
 for (const href of classicHrefs) assert.ok(newHrefs.includes(href), `${href} is still in the new menu`)
 assert.deepEqual(
   newHrefs.filter((href) => !classicHrefs.includes(href)).sort(),
-  ["/studio/booking-flow", "/studio/marketing?tab=offers"],
-  "the only additions are Memberships & packs and Offers & codes"
+  ["/studio/booking-flow", "/studio/classes?view=events", "/studio/marketing?tab=offers", "/studio/products"],
+  "the additions: Booking page, Events & pop-ups, Offers & codes and Memberships & packs (the products page)"
 )
 assert.deepEqual(
   studioMenuGroups.map((group) => group.title),
@@ -76,8 +78,9 @@ for (const href of newHrefs) {
 const classesGroup = studioMenuGroups.find((group) => group.title === "Classes & events")
 const payGroup = studioMenuGroups.find((group) => group.title === "Memberships & offers")
 assert.ok(classesGroup?.hint && payGroup?.hint, "both groups say in plain words what they are")
-assert.ok(!payGroup?.links.some((link) => link.href === "/studio/classes"))
-assert.ok(!classesGroup?.links.some((link) => link.href === "/studio/booking-flow"))
+assert.ok(!payGroup?.links.some((link) => link.href.startsWith("/studio/classes")))
+assert.ok(!classesGroup?.links.some((link) => link.href === "/studio/products"))
+assert.equal(payGroup?.links.find((link) => link.label === "Memberships & packs")?.href, "/studio/products", "Memberships & packs opens the products page")
 
 // --- Who gets it --------------------------------------------------------------------------------
 const shell = readFileSync("src/lib/studio-shell-context.ts", "utf8")
@@ -97,8 +100,26 @@ assert.match(sidebar, /if \(link\.href\.startsWith\("\/studio\/marketing\?"\)\) 
 // Icons in one colour: grey, and the studio's colour for the page you are on.
 assert.match(sidebar, /<Icon className=\{cn\("h-5 w-5 shrink-0", isActive \? "text-violet-600" : "text-gray-400"\)\} \/>/)
 
+// Ads and Events & pop-ups follow their own switches, in both menus.
+assert.match(sidebar, /if \(link\.href === "\/studio\/marketing\/ads"\) return moduleAccess\.adsEnabled === true && moduleAccess\.marketingEnabled/, "Ads needs its switch and Marketing")
+assert.match(sidebar, /if \(link\.href === "\/studio\/classes\?view=events"\) return moduleAccess\.eventsTabEnabled === true/, "Events & pop-ups needs the events tab")
+assert.match(sidebar, /adsEnabled: data\?\.adsEnabled === true/, "off unless the server says on")
+assert.match(shell, /ownerOnly \? isAdsOn\(studioId\)\.catch\(\(\) => false\) : Promise\.resolve\(false\)/, "Ads link: owners only, never the demo")
+assert.match(shell, /const adsEnabled = adsOn && modules\.marketingEnabled/)
+assert.match(shell, /adsEnabled: false,/, "off by default")
+
 const demo = readFileSync("src/app/demo/layout-client.tsx", "utf8")
 assert.doesNotMatch(demo, /studioMenuGroups/, "the public demo keeps today's menu")
+assert.match(demo, /\.filter\(\(link\) => link\.href !== "\/studio\/marketing\/ads"\)/, "and has no Ads link")
+
+// Pages that sit under Settings by address light up the menu link they belong to (new menu only).
+assert.equal(resolveMenuAlias("/studio/settings/emails"), "/studio/marketing")
+assert.equal(resolveMenuAlias("/studio/settings/email"), "/studio/marketing")
+assert.equal(resolveMenuAlias("/studio/settings/forms"), "/studio/clients")
+assert.equal(resolveMenuAlias("/studio/settings/payment-providers"), "/studio/payments")
+assert.equal(resolveMenuAlias("/studio/settings"), "/studio/settings", "Settings itself is not sent anywhere")
+assert.equal(resolveMenuAlias("/studio/clients/abc"), "/studio/clients/abc")
+assert.match(sidebar, /const menuPathname = useNewMenu \? resolveMenuAlias\(pathname\) : pathname/, "today's menu highlights as it always has")
 
 const home = readFileSync("src/app/(dashboard)/studio/page.tsx", "utf8")
 assert.match(home, /isStudioFeatureOn\(studioId, "dashboard\.simpleMenu"\)\.catch\(\(\) => false\)/)
@@ -122,7 +143,7 @@ console.log(`PASS: new menu behind dashboard.simpleMenu (off by default); ${newH
 // Pop-ups render outside the dashboard frame; on the new look their titles get the dashboard's
 // heading font. The rule only applies under the mark the new look sets, never for today's look.
 const layout = readFileSync("src/app/(dashboard)/layout.tsx", "utf8")
-assert.match(layout, /<DashboardLookFlag look=\{studioShellContext\?\.simpleMenuEnabled \? "simple" : null\} \/>/)
+assert.match(layout, /<DashboardLookFlag look=\{studioShellContext\?\.simpleMenuEnabled \? "simple" : null\}>\{children\}<\/DashboardLookFlag>/)
 const css = readFileSync("src/app/globals.css", "utf8")
 assert.match(css, /html\[data-dash-look="simple"\] :is\(\[role="dialog"\], \[role="alertdialog"\]\) :is\(h1, h2, h3, h4, h5, h6\) \{\s*font-family: var\(--font-body\), sans-serif;/)
 assert.equal((css.match(/data-dash-look/g) ?? []).length, 1, "nothing else in the styles keys off the new look")

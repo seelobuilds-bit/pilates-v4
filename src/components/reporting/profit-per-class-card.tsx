@@ -173,7 +173,7 @@ function PayRateForm({
         )
       })}
       {error ? <p className="text-sm text-red-600">{error}</p> : null}
-      <p className="text-xs text-amber-800">This is saved as the instructor&apos;s pay rate, the same one on their instructor page.</p>
+      <p className="text-xs text-amber-800">This is saved as the pay rate on their instructor profile. If you later set their pay in Accounting › Wages, that is used instead.</p>
     </div>
   )
 }
@@ -327,7 +327,7 @@ export function ProfitPerClassCard({
               <Notice>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span>
-                    No pay is set for {report.instructorsWithoutPay.map((teacher) => teacher.name).join(", ")}, so their classes show no instructor pay.
+                    No pay is set for {report.instructorsWithoutPay.map((teacher) => teacher.name).join(", ")}, (not in Accounting › Wages, their profile or Payroll), so their classes show no instructor pay.
                   </span>
                   {editable ? (
                     <Button variant="outline" size="sm" className="bg-white" onClick={() => setShowPayForm((value) => !value)}>
@@ -466,7 +466,7 @@ export function ProfitPerClassCard({
                   <li>Class packs and intro offers: the price divided by the classes in it (a 10-class pack for €150 is €15 a class).</li>
                   <li>Memberships: each month&apos;s price shared across the classes booked with it.</li>
                   <li>Free places count as nothing. A cancelled booking only counts if you kept the money.</li>
-                  <li>Instructor pay: their pay in Accounting, otherwise the pay rate on their instructor page.</li>
+                  <li>Instructor pay: Accounting › Wages first; if they aren&apos;t there, the pay rate on their instructor profile; if not, the hourly rate in Employees › Payroll.</li>
                   <li>
                     Running costs: your costs in Accounting for these dates (rent, bills, finance and so on), shared out by class hour at each location.
                     Wages entered as costs are left out so pay isn&apos;t counted twice, and so are tax payments.
