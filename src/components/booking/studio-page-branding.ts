@@ -137,7 +137,8 @@ export function buildStudioPageBranding(input: StudioPageBrandingInput): StudioP
       : "#f9f9f9"
   const border = mixHex(background, "#000000", 0.1)
   const secondary = normalizeHexColor(input.secondaryColor)
-  const ink = secondary ? darkenForAll(secondary, [background, surface], TEXT_MIN_CONTRAST) : brand.ink
+  // Checked against this studio's own page and card colours, not just white.
+  const ink = darkenForAll(secondary || brand.primary, [background, surface], TEXT_MIN_CONTRAST)
 
   const heading = fontStack(input.headingFontKey)
   const body = fontStack(input.bodyFontKey)
@@ -168,10 +169,49 @@ export function buildStudioPageBranding(input: StudioPageBrandingInput): StudioP
   if (heading) {
     css.push(`${scope} :is(h1,h2,h3){font-family:var(--studio-font-heading) !important;letter-spacing:0;}`)
   }
-  if (secondary) {
-    // Brand-coloured words and icons use the studio's second colour (made readable above).
+  const inkForText = Boolean(secondary) || ink !== brand.primary
+  if (inkForText) {
+    // Brand-coloured words and icons use the readable brand colour (the second colour when set).
     css.push(`${scope} :is(${BRAND_TEXT}){color:var(--studio-ink) !important;}`)
   }
+
+  // Many customer pages colour things inline with the studio colour (style="color: …" and
+  // style="background-color: …"), which the class-based rules above can't reach. These rules match
+  // the studio's exact colour in those inline styles, both as the server writes it (#a3c1ad) and as
+  // the browser rewrites it (rgb(163, 193, 173)), so the whole account area, shop, vault and
+  // checkout stay readable without touching each page.
+  const { r, g, b } = toRgb(brand.primary)
+  const hex = brand.primary
+  const rgb = `rgb(${r}, ${g}, ${b})`
+  if (brand.isPale) {
+    const fills = [
+      `[style*="background-color:${hex}"]`,
+      `[style*="background-color: ${rgb}"]`,
+      `[style*="background:${hex}"]`,
+      `[style*="background: ${rgb}"]`,
+      `[style*="gradient(135deg, ${hex} 0%"]`,
+      `[style*="gradient(135deg, ${rgb} 0%"]`,
+    ].join(",")
+    css.push(
+      `${scope} :is(${fills}){color:var(--studio-on-primary) !important;}`,
+      // Any white or see-through white text on the fill (text-white, text-white/85, hover:text-white…).
+      `${scope} :is(${fills}) [class*="text-white"]{color:var(--studio-on-primary) !important;}`
+    )
+  }
+  if (inkForText) {
+    const texts = [
+      `[style^="color:${hex}"]`,
+      `[style*=";color:${hex}"]`,
+      `[style^="color: ${rgb}"]`,
+      `[style*="; color: ${rgb}"]`,
+    ].join(",")
+    css.push(`${scope} :is(${texts}){color:var(--studio-ink) !important;}`)
+  }
+
+  // Pages that paint their own light-grey backdrop get the studio's background instead.
+  css.push(`${scope} :is(.bg-gradient-to-br.from-gray-50,.bg-gradient-to-b.from-gray-50,.bg-gradient-to-br.from-slate-50){background:var(--studio-shell) !important;}`)
+  // The account page's own studio-name bar: the logo header above already shows who this is.
+  css.push(`${scope} .studio-page-namebar{display:none !important;}`, `${scope} .studio-page-name{display:none !important;}`)
 
   return {
     variables,

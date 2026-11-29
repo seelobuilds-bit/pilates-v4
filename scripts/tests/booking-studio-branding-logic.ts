@@ -57,6 +57,17 @@ assert.deepEqual(
 assert.ok(balance.css.split("\n").every((line) => line.startsWith(".studio-brand-full.studio-brand-full")), "every rule is scoped to the switch class")
 assert.match(balance.css, /:is\(h1,h2,h3\)\{font-family:var\(--studio-font-heading\)/)
 assert.match(balance.css, /--booking-font-family:var\(--studio-font-body\) !important/)
+// Inline studio-colour styles (both the server's "#a3c1ad" and the browser's "rgb(163, 193, 173)")
+// get dark text on sage fills and deep sage for sage-coloured words.
+assert.ok(balance.css.includes('[style*="background-color:#a3c1ad"]'))
+assert.ok(balance.css.includes('[style*="background-color: rgb(163, 193, 173)"]'))
+assert.ok(balance.css.includes('[style^="color:#a3c1ad"]'))
+assert.ok(balance.css.includes('[style*="; color: rgb(163, 193, 173)"]'))
+assert.match(balance.css, /\.studio-page-namebar\{display:none !important;\}/)
+// A dark studio colour with no second colour needs none of the inline fixes.
+const darkBrand = buildStudioPageBranding({ primaryColor: "#111111" })
+assert.ok(!darkBrand.css.includes("background-color:#111111"), "dark colours keep white text")
+assert.ok(!darkBrand.css.includes("color:#111111"), "dark colours are already readable as text")
 
 // --- Hard colours are made readable -----------------------------------------------------------
 // A dark background would hide the dark text: it is lightened until grey text reads on it.
@@ -75,20 +86,22 @@ for (const surface of [pale.palette.background, pale.palette.surface]) {
 const junk = buildStudioPageBranding({ primaryColor: "not a colour", secondaryColor: "red", backgroundColor: "url(x)" })
 assert.equal(junk.palette.background, DEFAULT_PAGE_BACKGROUND)
 assert.ok(!/url\(/.test(JSON.stringify(junk)), "nothing unchecked is printed into CSS")
-assert.ok(!junk.css.includes("--studio-ink"), "no second colour, no brand-text override")
+const darkOnly = buildStudioPageBranding({ primaryColor: "#111111", secondaryColor: "red" })
+assert.ok(!darkOnly.css.includes(":is(.text-violet-500"), "no usable second colour and a readable main colour: no brand-text override")
 
 // --- No fonts chosen: nothing to load, no font rules ------------------------------------------
 const plain = buildStudioPageBranding({ primaryColor: "#111111" })
 assert.deepEqual(plain.fontHrefs, [])
-assert.equal(plain.css, "")
+assert.ok(!plain.css.includes("font-family"), "no font rules")
 // System fonts load nothing from Google.
 assert.deepEqual(buildStudioPageBranding({ primaryColor: "#111111", headingFontKey: "classic", bodyFontKey: "system" }).fontHrefs, [])
 
 // --- Logo size ---------------------------------------------------------------------------------
-assert.equal(studioHeaderLogoHeight(100), 36)
-assert.equal(studioHeaderLogoHeight(200), 60, "capped so a big logo never takes over the page")
+assert.equal(studioHeaderLogoHeight(100), 48)
+assert.equal(studioHeaderLogoHeight(200), 96, "balance's padded logo file at 200%")
+assert.equal(studioHeaderLogoHeight(400), 96, "capped so a big logo never takes over the page")
 assert.equal(studioHeaderLogoHeight(50), 28)
-assert.equal(studioHeaderLogoHeight(undefined), 36)
+assert.equal(studioHeaderLogoHeight(undefined), 48)
 
 // --- Photo links --------------------------------------------------------------------------------
 assert.deepEqual(normalizeBookingPhotoUrl(""), { ok: true, value: null })

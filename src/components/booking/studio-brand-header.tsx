@@ -9,10 +9,13 @@ import { usePathname } from "next/navigation"
 
 const HIDDEN_SEGMENTS = new Set(["embed", "story", "q"])
 
-/** Logo height in pixels for the studio's logo size setting (100% = 36px), kept between 28 and 60. */
+/**
+ * Logo height in pixels for the studio's logo size setting (100% = 48px), kept between 28 and 96.
+ * Many logo files carry empty space around the mark, which is why studios raise the size.
+ */
 export function studioHeaderLogoHeight(logoScale: number | null | undefined) {
   const scale = Number.isFinite(logoScale) ? Number(logoScale) : 100
-  return Math.round(Math.max(28, Math.min(60, (36 * scale) / 100)))
+  return Math.round(Math.max(28, Math.min(96, (48 * scale) / 100)))
 }
 
 export function StudioBrandHeader({
@@ -44,7 +47,7 @@ export function StudioBrandHeader({
             <img
               src={logoUrl}
               alt={studioName}
-              className="block w-auto max-w-[60vw] object-contain sm:max-w-[320px]"
+              className="block max-h-16 w-auto max-w-[60vw] object-contain sm:max-h-none sm:max-w-[320px]"
               style={{ height: `${logoHeight}px` }}
             />
           ) : (

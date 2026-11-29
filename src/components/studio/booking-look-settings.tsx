@@ -161,9 +161,9 @@ export function BookingLookSettings({ primaryColor, readOnly = false }: { primar
       {backgroundAdjusted || secondaryAdjusted || brand.isPale ? (
         <p className="text-xs text-gray-600">
           So everything stays easy to read, the pages use
-          {backgroundAdjusted ? ` a lighter background (${preview.background})` : ""}
+          {backgroundAdjusted ? ` a slightly lighter background (${preview.background})` : ""}
           {backgroundAdjusted && secondaryAdjusted ? " and" : ""}
-          {secondaryAdjusted ? ` a darker second colour (${preview.ink})` : ""}
+          {secondaryAdjusted ? ` a slightly darker second colour (${preview.ink})` : ""}
           {(backgroundAdjusted || secondaryAdjusted) && brand.isPale ? ", and" : ""}
           {brand.isPale ? " dark text on your main colour" : ""}.
         </p>
