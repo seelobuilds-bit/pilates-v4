@@ -831,7 +831,7 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
           "flex items-center justify-between",
           isCompact ? "p-3" : "p-4",
           // New look with a logo: the logo sits on its own line, at the left like the menu under it.
-          logoOnOwnLine && "relative border-b border-gray-100 pb-4 pt-5"
+          logoOnOwnLine && "relative border-b border-gray-100 py-4"
         )}
       >
         <div className={cn("min-w-0 flex-1", isCompact && "hidden")}>
@@ -863,7 +863,8 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
             style={{ height: `${Math.min(headerLogoHeight, 44)}px`, width: "auto" }}
           />
         )}
-        <div className={cn("flex items-center gap-1", logoOnOwnLine && "absolute right-2 top-2")}>
+        {/* With a logo on its own line the fold-away arrow sits level with the middle of the logo, not in the top corner. */}
+        <div className={cn("flex items-center gap-1", logoOnOwnLine && "absolute right-2 top-1/2 -translate-y-1/2")}>
           <button
             type="button"
             onClick={() => setIsMobileOpen(false)}
