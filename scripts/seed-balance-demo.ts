@@ -877,7 +877,8 @@ async function main() {
         engagementType: isKelly ? TeacherEngagementType.EMPLOYEE : rng() < 0.35 ? TeacherEngagementType.EMPLOYEE : TeacherEngagementType.CONTRACTOR,
       },
     })
-    const rate = isKelly ? 0 : 28 + Math.round(rng() * 4) * 2.5
+    // Kelly pays herself per class too, so Reports and Wages have no gaps.
+    const rate = isKelly ? 40 : 28 + Math.round(rng() * 4) * 2.5
     await prisma.teacherPayRate.create({ data: { teacherId: teacher.id, type: PayRateType.PER_CLASS, rate, currency: "EUR" } })
     const employee = teacher.engagementType === TeacherEngagementType.EMPLOYEE
     const row = { id: teacher.id, userId: user.id, name, home, rate, employee }
@@ -1326,7 +1327,7 @@ async function main() {
   }
   const usable = (grant: Grant | null | undefined, seat: Seat): grant is Grant =>
     !!grant && grant.remaining > 0 && grant.startsAt.getTime() <= seat.bookedAt.getTime() + 2 * DAY_MS && grant.expiresAt.getTime() > seat.startTime.getTime()
-  const useGrant = (seat: Seat, grant: Grant, planId: string | null = null) => {
+  const spendCredit = (seat: Seat, grant: Grant, planId: string | null = null) => {
     seat.booking.cashPaidAmountMinor = 0
     const at = new Date(Math.max(seat.bookedAt.getTime(), grant.startsAt.getTime()))
     const base = { grant, bookingId: seat.booking.id as string, planId, locationId: seat.locationId }
@@ -1469,14 +1470,14 @@ async function main() {
           continue
         }
         const cycle = cycles.find((c) => c.start.getTime() <= t && t < c.end.getTime())
-        if (cycle && usable(cycle.grant, seat)) useGrant(seat, cycle.grant, planId)
-        else if (usable(intro, seat)) useGrant(seat, intro)
-        else if (usable(extraPack, seat)) useGrant(seat, extraPack)
+        if (cycle && usable(cycle.grant, seat)) spendCredit(seat, cycle.grant, planId)
+        else if (usable(intro, seat)) spendCredit(seat, intro)
+        else if (usable(extraPack, seat)) spendCredit(seat, extraPack)
         else if (!cycle && !cancelledAt && t < membershipStart.getTime()) dropIn(seat)
         else if (rng() < 0.5 && !cancelledAt) {
           // Ran out this month: some top up with a pack, the rest pay for the class.
           extraPack = buyPack(client, new Date(seat.bookedAt.getTime() - (1 + rng() * 24) * HOUR_MS), client.mby ? MBY_PACKS[0] : REFORMER_PACKS[0])
-          useGrant(seat, extraPack)
+          spendCredit(seat, extraPack)
         } else dropIn(seat)
       }
       const current = cycles[cycles.length - 1]
@@ -1511,18 +1512,18 @@ async function main() {
     } else if (client.profile === "pack") {
       let pack: Grant | null = null
       for (const seat of creditSeats) {
-        if (usable(intro, seat)) useGrant(seat, intro)
-        else if (usable(pack, seat)) useGrant(seat, pack)
+        if (usable(intro, seat)) spendCredit(seat, intro)
+        else if (usable(pack, seat)) spendCredit(seat, pack)
         else {
           const offer = client.mby ? weighted(MBY_PACKS, [0.55, 0.45]) : weighted(REFORMER_PACKS, [0.14, 0.4, 0.36, 0.1])
           const at = new Date(Math.max(client.joined.getTime() + HOUR_MS, seat.bookedAt.getTime() - (1 + rng() * 47) * HOUR_MS))
           pack = buyPack(client, at, offer)
-          useGrant(seat, pack)
+          spendCredit(seat, pack)
         }
       }
     } else {
       for (const seat of creditSeats) {
-        if (usable(intro, seat)) useGrant(seat, intro)
+        if (usable(intro, seat)) spendCredit(seat, intro)
         else dropIn(seat)
       }
     }
@@ -1947,7 +1948,6 @@ async function main() {
   const wageRows: Prisma.StaffWageProfileCreateManyInput[] = []
   for (const list of teachersByHome.values()) {
     for (const teacher of list) {
-      if (teacher.id === kelly.id) continue
       wageRows.push({
         id: id("bal_wage"),
         studioId,
