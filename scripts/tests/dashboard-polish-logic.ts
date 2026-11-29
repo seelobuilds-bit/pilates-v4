@@ -68,7 +68,20 @@ assert.match(segmented, /role="radiogroup"/, "one choice out of several, announc
 assert.match(segmented, /aria-checked=\{selected\}/)
 assert.match(segmented, /event\.key === "ArrowRight"/, "arrow keys move between options")
 assert.doesNotMatch(segmented, /type="radio"/, "no radio buttons")
-assert.match(segmented, /border border-transparent/, "both states are the same size, so nothing shifts")
+// Polish round 2: tabs and chips are readable in every studio's colours, the chosen one is
+// obvious without a pale tint, and none look like radio buttons (no outlined round pills).
+assert.match(segmented, /look\?: "segmented" \| "tabs" \| "chips"/, "three looks: switcher, page tabs, filter chips")
+assert.doesNotMatch(segmented, /rounded-full border/, "chips are not outlined pills")
+assert.doesNotMatch(segmented, /bg-studio-tint|text-studio-deep/, "no pale tint, no studio-coloured words")
+assert.match(segmented, /"bg-studio-deep text-white shadow-sm"/, "a chosen chip is solid")
+assert.match(segmented, /"border-studio-deep text-gray-900"/, "a chosen tab: dark words and a solid line under it")
+assert.match(segmented, /border-transparent text-gray-500/, "tabs keep their size: the line is always there, see-through when not chosen")
+// Reformed black, the two sages, a very light and a very dark colour: white words on the chosen
+// chip always reach 4.5:1, and the line under a tab always stands out from the page.
+for (const colour of ["#000000", "#9caf88", "#a3c1ad", "#fdf6e3", "#fff59d", "#0b0b0f", "#e3120b"]) {
+  const deep = resolveDashboardDeepColor(colour)
+  assert.ok(contrastRatio(deep, "#ffffff") >= DASHBOARD_BRAND_MIN_CONTRAST, `${colour}: chosen chip is readable`)
+}
 const toolbar = readFileSync("src/components/ui/page-toolbar.tsx", "utf8")
 assert.match(toolbar, /w-\[11\.5rem\]/, "the date label has a fixed width")
 assert.match(toolbar, /<p className="h-4 truncate/, "the second line keeps its height when empty")
