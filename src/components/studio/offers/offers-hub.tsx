@@ -1,8 +1,9 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { ArrowRight, Gift, HeartHandshake, LayoutGrid, Link2, QrCode, Sparkles, Tag, type LucideIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { SegmentedControl } from "@/components/ui/segmented-control"
 import { OFFERS_PATH, OFFER_SECTION_INFO, offersPath, resolveOfferView, type OfferSectionKey, type OfferViewKey } from "@/lib/offers-overview"
 import { GiftCreditSettings } from "@/components/studio/gift-credit-settings"
 import { DiscountCodesSection } from "./discount-codes-section"
@@ -64,6 +65,15 @@ export function OffersHub({ initialSection }: { initialSection?: string | null }
     if (sectionMissing) setView("overview")
   }, [sectionMissing])
 
+  // On a phone the sections are one row that scrolls sideways: keep the open one in sight.
+  const tabsRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    const row = tabsRef.current
+    const picked = row?.querySelector<HTMLElement>('[aria-checked="true"]')
+    if (!row || !picked) return
+    row.scrollTo({ left: Math.max(0, picked.offsetLeft - row.offsetLeft - 12) })
+  }, [view, visibleSections.length])
+
   function choose(next: OfferViewKey) {
     setView(next)
     // Keep the section in the address so a refresh or a shared link opens the same place.
@@ -73,30 +83,21 @@ export function OffersHub({ initialSection }: { initialSection?: string | null }
     window.history.replaceState(window.history.state, "", url.toString())
   }
 
-  const tabs: Array<{ key: OfferViewKey; label: string; icon: LucideIcon }> = [
-    { key: "overview", label: "Overview", icon: LayoutGrid },
-    ...visibleSections.map(({ key, label, icon }) => ({ key, label, icon })),
-  ]
-
   return (
     <div className="space-y-6">
-      <div className="inline-flex max-w-full gap-1 overflow-x-auto rounded-lg bg-gray-100 p-1" role="tablist" aria-label="Offers and codes">
-        {tabs.map(({ key, label, icon: Icon }) => (
-          <button
-            key={key}
-            type="button"
-            role="tab"
-            aria-selected={view === key}
-            data-testid={`offers-tab-${key}`}
-            onClick={() => choose(key)}
-            className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md px-3 py-2 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-              view === key ? "bg-white text-gray-900 shadow-sm" : "text-gray-600 hover:text-gray-900"
-            }`}
-          >
-            <Icon className="h-4 w-4" aria-hidden="true" />
-            {label}
-          </button>
-        ))}
+      {/* One row that scrolls sideways on a phone, so seven sections don't push the page down. */}
+      <div ref={tabsRef} className="max-sm:-mx-3 max-sm:overflow-x-auto max-sm:px-3 max-sm:pb-1" data-testid="offers-tabs">
+        <SegmentedControl
+          label="Offers and codes"
+          look="chips"
+          className="max-sm:w-max max-sm:flex-nowrap"
+          value={view}
+          onChange={choose}
+          options={[
+            { value: "overview" as OfferViewKey, label: "Overview", icon: <LayoutGrid aria-hidden="true" /> },
+            ...visibleSections.map(({ key, label, icon: Icon }) => ({ value: key as OfferViewKey, label, icon: <Icon aria-hidden="true" /> })),
+          ]}
+        />
       </div>
 
       {view === "overview" ? <OffersOverview sections={visibleSections} onOpen={choose} /> : null}

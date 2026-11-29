@@ -14,6 +14,13 @@ export const BOOKING_SETTINGS_VIEW_LABELS: Record<BookingSettingsView, string> =
   website: "Your website",
 }
 
+/** The same three, short enough to sit side by side on a phone. */
+export const BOOKING_SETTINGS_VIEW_SHORT_LABELS: Record<BookingSettingsView, string> = {
+  booking: "Booking",
+  customers: "What they see",
+  website: "Website",
+}
+
 /** An unknown or missing ?view= opens the first tab. */
 export function resolveBookingSettingsView(value: string | null | undefined): BookingSettingsView {
   return (BOOKING_SETTINGS_VIEWS as readonly string[]).includes(value || "") ? (value as BookingSettingsView) : "booking"

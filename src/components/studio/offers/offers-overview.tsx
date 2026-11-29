@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react"
 import Link from "next/link"
 import { ArrowRight, type LucideIcon } from "lucide-react"
+import { DASH_CARD_INTERACTIVE_CLASS, DASH_ENTER_CLASS, dashEnterStyle } from "@/components/ui/dash-card"
 import { IconTile } from "@/components/ui/icon-tile"
 import { parseStudioBookingFlowConfig } from "@/lib/booking-flow-config"
 import {
@@ -125,8 +126,8 @@ export function OffersOverview({
               type="button"
               onClick={() => onOpen(key)}
               data-testid={`offers-card-${key}`}
-              style={{ animationDelay: `${index * 40}ms` }}
-              className="group flex h-full flex-col rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm transition duration-200 animate-in fade-in slide-in-from-bottom-1 fill-mode-both hover:-translate-y-0.5 hover:border-gray-300 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transform-none motion-reduce:animate-none"
+              style={dashEnterStyle(index)}
+              className={`group flex h-full flex-col p-5 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ${DASH_CARD_INTERACTIVE_CLASS} ${DASH_ENTER_CLASS}`}
             >
               <div className="flex items-center justify-between gap-3">
                 <IconTile>

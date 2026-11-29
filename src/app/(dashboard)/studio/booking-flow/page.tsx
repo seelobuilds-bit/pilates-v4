@@ -4,15 +4,18 @@ import { useEffect, useMemo, useState } from "react"
 import { buildEventsEmbedCode, buildEventsEmbedUrl } from "@/lib/events-embed-code"
 import { useSession } from "next-auth/react"
 import Link from "next/link"
+import { useDashboardLook } from "@/components/layout/dashboard-look-flag"
 import { SettingsShortcuts } from "@/components/settings/settings-shortcut"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { PageHeader, PageShell } from "@/components/ui/page-header"
+import { SegmentedControl } from "@/components/ui/segmented-control"
 import { MoreOptions } from "@/components/studio/offers/more-options"
 import { SettingsPanel, StudioBookingFlowEditor, VideoBoxSettings } from "@/components/studio/studio-booking-flow-editor"
 import {
   BOOKING_SETTINGS_VIEWS,
   BOOKING_SETTINGS_VIEW_LABELS,
+  BOOKING_SETTINGS_VIEW_SHORT_LABELS,
   resolveBookingSettingsView,
   type BookingSettingsView,
 } from "@/lib/booking-settings-preview"
@@ -50,6 +53,8 @@ type TeacherVisibilityOption = {
 export default function StudioBookingFlowPage() {
   const { data: session } = useSession()
   const isDemoSession = session?.user?.isDemoSession === true
+  // Today's menu has no link to this page (it is opened from Settings), so it keeps its way back.
+  const onNewMenu = useDashboardLook() === "simple"
   const [studio, setStudio] = useState<BookingFlowStudioState | null>(null)
   const [classTypes, setClassTypes] = useState<ClassTypeVisibilityOption[]>([])
   const [teachers, setTeachers] = useState<TeacherVisibilityOption[]>([])
@@ -313,6 +318,7 @@ ${buildEmbedResizeScript(iframeId, 1100)}`
         <PageHeader
           title="Booking page"
           description="How booking works for your customers."
+          back={onNewMenu ? undefined : { href: "/studio/settings", label: "Back to settings" }}
           actions={
             <>
               {message ? (
@@ -333,22 +339,23 @@ ${buildEmbedResizeScript(iframeId, 1100)}`
           <SettingsShortcuts links={[{ href: "/studio/classes/booking-rules", label: "Booking rules: cancelling and waiting lists" }]} className="mt-3" />
         </PageHeader>
 
-        <div role="tablist" aria-label="Booking page settings" className="mb-6 inline-flex max-w-full gap-1 overflow-x-auto rounded-lg bg-gray-100 p-1">
-          {BOOKING_SETTINGS_VIEWS.map((key) => (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              aria-selected={view === key}
-              data-testid={`booking-settings-tab-${key}`}
-              onClick={() => chooseView(key)}
-              className={`shrink-0 whitespace-nowrap rounded-md px-4 py-2 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                view === key ? "bg-white text-gray-900 shadow-sm" : "text-gray-600 hover:text-gray-900"
-              }`}
-            >
-              {BOOKING_SETTINGS_VIEW_LABELS[key]}
-            </button>
-          ))}
+        <div className="mb-6" data-testid="booking-settings-tabs">
+          {/* Full width with short names on a phone, so all three fit without scrolling. */}
+          <SegmentedControl
+            label="Booking page settings"
+            value={view}
+            onChange={chooseView}
+            className="max-sm:flex max-sm:w-full [&>button]:max-sm:flex-1 [&>button]:max-sm:px-2"
+            options={BOOKING_SETTINGS_VIEWS.map((key) => ({
+              value: key,
+              label: (
+                <>
+                  <span className="sm:hidden">{BOOKING_SETTINGS_VIEW_SHORT_LABELS[key]}</span>
+                  <span className="max-sm:hidden">{BOOKING_SETTINGS_VIEW_LABELS[key]}</span>
+                </>
+              ),
+            }))}
+          />
         </div>
 
         {view === "booking" || view === "customers" ? (
@@ -441,7 +448,7 @@ ${buildEmbedResizeScript(iframeId, 1100)}`
               Copy it and send it to whoever looks after your website. They paste it where the box should appear.
             </DialogDescription>
           </DialogHeader>
-          <Button type="button" onClick={() => copy(openBox?.code || "", "code")} className="w-full sm:w-auto sm:justify-self-start" data-testid="website-code-copy">
+          <Button type="button" onClick={() => copy(openBox?.code || "", "code")} className="w-full bg-gray-900 text-white hover:bg-gray-800 sm:w-auto sm:justify-self-start" data-testid="website-code-copy">
             {copied === "code" ? <Check className="mr-2 h-4 w-4" /> : <Copy className="mr-2 h-4 w-4" />}
             {copied === "code" ? "Copied" : "Copy the code"}
           </Button>

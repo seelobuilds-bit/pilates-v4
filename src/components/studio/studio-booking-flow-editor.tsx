@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from "react"
 import { Check } from "lucide-react"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { SegmentedControl } from "@/components/ui/segmented-control"
 import { Switch } from "@/components/ui/switch"
 import { type StudioBookingFlowConfig, parseStudioBookingFlowConfig } from "@/lib/booking-flow-config"
 import * as editing from "@/lib/booking-flow-editing"
@@ -90,12 +91,12 @@ function commitFlow(next: StudioBookingFlowConfig, onChange: (value: StudioBooki
 
 // ---------------------------------------------------------------------------------------------
 // Small shared pieces of the Booking page settings: one calm panel, one switch row, one way to
-// pick between a few choices (never radio buttons).
+// pick between a few choices (the shared segmented control or a picture card).
 // ---------------------------------------------------------------------------------------------
 
 export function SettingsPanel({ title, hint, children, testId }: { title: string; hint?: string; children: ReactNode; testId?: string }) {
   return (
-    <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6" data-testid={testId}>
+    <section className="dash-card p-5 sm:p-6" data-testid={testId}>
       <h2 className="text-base font-semibold text-gray-900">{title}</h2>
       {hint ? <p className="mt-1 text-sm text-gray-500">{hint}</p> : null}
       <div className="mt-5 space-y-5">{children}</div>
@@ -129,44 +130,6 @@ export function SwitchRow({
   )
 }
 
-function ChoicePills<T extends string>({
-  label,
-  value,
-  options,
-  disabled,
-  onChange,
-  testId,
-}: {
-  label: string
-  value: T
-  options: ReadonlyArray<{ value: T; label: string }>
-  disabled?: boolean
-  onChange: (value: T) => void
-  testId?: string
-}) {
-  return (
-    <div role="group" aria-label={label} className="inline-flex max-w-full flex-wrap gap-1 rounded-lg bg-gray-100 p-1" data-testid={testId}>
-      {options.map((option) => {
-        const active = option.value === value
-        return (
-          <button
-            key={option.value}
-            type="button"
-            aria-pressed={active}
-            disabled={disabled}
-            onClick={() => onChange(option.value)}
-            className={`rounded-md px-3 py-1.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 ${
-              active ? "bg-white text-gray-900 shadow-sm" : "text-gray-600 hover:text-gray-900"
-            }`}
-          >
-            {option.label}
-          </button>
-        )
-      })}
-    </div>
-  )
-}
-
 // A big tappable choice with a small picture of what it means.
 function PictureChoice({
   title,
@@ -193,11 +156,11 @@ function PictureChoice({
       onClick={onSelect}
       data-testid={testId}
       className={`relative flex w-full flex-col gap-3 rounded-xl border-2 p-4 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 ${
-        selected ? "border-violet-600 bg-violet-50" : "border-gray-200 bg-white hover:border-gray-300"
+        selected ? "border-studio-deep bg-studio-tint" : "border-gray-200 bg-white hover:border-gray-300"
       }`}
     >
       {selected ? (
-        <span className="absolute right-3 top-3 flex h-5 w-5 items-center justify-center rounded-full bg-gray-900 text-white">
+        <span className="absolute right-3 top-3 flex h-5 w-5 items-center justify-center rounded-full bg-studio-deep text-white">
           <Check className="h-3 w-3" aria-hidden="true" />
         </span>
       ) : null}
@@ -212,15 +175,13 @@ function PictureChoice({
 
 function StepByStepPicture() {
   return (
-    <div className="flex items-center gap-1.5 text-[11px] font-medium text-gray-600">
+    <div className="space-y-1.5">
       {["Location", "Class", "Time"].map((step, index) => (
-        <span key={step} className="flex items-center gap-1.5">
-          {index > 0 ? <span className="h-px w-2 bg-gray-300" /> : null}
-          <span className="flex items-center gap-1 rounded-full bg-gray-100 px-2 py-1">
-            <span className="flex h-4 w-4 items-center justify-center rounded-full bg-gray-900 text-[10px] text-white">{index + 1}</span>
-            {step}
-          </span>
-        </span>
+        <div key={step} className="flex items-center gap-2 text-[11px] font-medium text-gray-600">
+          <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-gray-900 text-[10px] text-white">{index + 1}</span>
+          <span>{step}</span>
+          <span className={`ml-auto h-2 rounded-full ${index === 0 ? "w-16 bg-gray-900" : "w-16 bg-gray-200"}`} />
+        </div>
       ))}
     </div>
   )
@@ -304,32 +265,30 @@ function CustomerViewPreview({
   })
   const examples = availabilityExamples(normal.publicAvailabilityDisplay, normal.lowAvailabilityThreshold)
   const times = { plenty: "9:30am", nearlyFull: "12:00pm", full: "6:15pm" } as const
-  const notes = { plenty: "Plenty of room", nearlyFull: "Nearly full", full: "Full" } as const
+  const notes = { plenty: "When there's plenty of room", nearlyFull: "When it's nearly full", full: "When it's full" } as const
   return (
-    <aside className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm lg:sticky lg:top-6" data-testid="booking-customer-preview">
-      <p className="text-xs font-medium uppercase tracking-wide text-gray-500">What customers see</p>
+    <aside className="dash-card h-fit p-5 lg:sticky lg:top-6" data-testid="booking-customer-preview">
+      <p className="text-base font-semibold text-gray-900">What customers see</p>
       <p className="mt-1 text-sm text-gray-500">An example. It changes as you change the settings.</p>
-      <div className="mt-4 space-y-2">
+      <div className="mt-4 space-y-4">
         {examples.map((example) => (
-          <div key={example.kind} className="rounded-lg border border-gray-200 p-3">
-            <div className="flex items-start justify-between gap-3">
+          <div key={example.kind}>
+            <p className="mb-1.5 text-xs font-medium text-gray-500">{notes[example.kind]}</p>
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-gray-200 bg-white p-3">
               <div className="min-w-0">
                 <p className="truncate text-sm font-semibold text-gray-900">{names.className}</p>
                 <p className="truncate text-xs text-gray-500">
                   {times[example.kind]} · {names.teacherName}
                 </p>
+                <p className="mt-1.5 text-xs font-medium text-gray-900" data-testid={`booking-preview-spaces-${example.kind}`}>{example.label}</p>
               </div>
               <span
-                className={`shrink-0 rounded-full px-2 py-1 text-xs font-medium ${
+                className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${
                   example.kind === "full" ? "bg-gray-100 text-gray-600" : "bg-gray-900 text-white"
                 }`}
               >
                 {example.kind === "full" ? "Join waitlist" : "Book"}
               </span>
-            </div>
-            <div className="mt-2 flex items-center justify-between gap-3 text-xs">
-              <span className="font-medium text-gray-900" data-testid={`booking-preview-spaces-${example.kind}`}>{example.label}</span>
-              <span className="text-gray-400">{notes[example.kind]} class</span>
             </div>
           </div>
         ))}
@@ -547,18 +506,19 @@ export function StudioBookingFlowEditor(props: {
       >
         <div className="space-y-2">
           <p className="text-sm font-medium text-gray-900">Spaces left</p>
-          <ChoicePills
-            label="Spaces left"
-            value={value.normal.publicAvailabilityDisplay}
-            disabled={disabled}
-            testId="booking-settings-spaces-left"
-            options={[
-              { value: "exact", label: "Always show the number" },
-              { value: "low_only", label: "Only when nearly full" },
-              { value: "hidden", label: "Never" },
-            ]}
-            onChange={(publicAvailabilityDisplay) => setNormal((normal) => ({ ...normal, publicAvailabilityDisplay }))}
-          />
+          <div data-testid="booking-settings-spaces-left">
+            <SegmentedControl
+              label="Spaces left"
+              look="chips"
+              value={value.normal.publicAvailabilityDisplay}
+              onChange={(publicAvailabilityDisplay) => setNormal((normal) => ({ ...normal, publicAvailabilityDisplay }))}
+              options={[
+                { value: "exact", label: "Always show the number", disabled },
+                { value: "low_only", label: "Only when nearly full", disabled },
+                { value: "hidden", label: "Never", disabled },
+              ]}
+            />
+          </div>
           {value.normal.publicAvailabilityDisplay === "low_only" ? (
             <div className="flex flex-wrap items-center gap-2 pt-1 text-sm text-gray-900">
               <Label htmlFor="lowAvailabilityThreshold" className="text-sm text-gray-900">Show the number when there are</Label>
