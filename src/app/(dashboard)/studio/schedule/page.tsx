@@ -42,17 +42,23 @@ import {
   weekStartKeyFromOffset,
   type CopiedScheduleClass,
 } from "@/lib/schedule-view-memory"
-import { ChevronLeft, ChevronRight, Calendar, CalendarDays, Plus, Filter, X, Users, RefreshCw, Ban, CheckSquare, Square, Trash2, UserCog, Loader2, List, Search, MoreHorizontal, Eye, Pencil, XCircle, AlertTriangle, Copy, ClipboardPaste, CopyPlus, Sparkles } from "lucide-react"
+import { Calendar, CalendarDays, Check, Plus, SlidersHorizontal, X, Users, RefreshCw, Ban, CheckSquare, Square, Trash2, UserCog, Loader2, List, Search, MoreHorizontal, Eye, Pencil, XCircle, AlertTriangle, Copy, ClipboardPaste, CopyPlus, Sparkles } from "lucide-react"
 import { BulkClassCancelDialog, ClassCancelDialog } from "@/components/schedule/class-cancel-dialog"
 import { TimetableEndingBanner } from "@/components/schedule/timetable-ending-banner"
 import {
   BookedFaces,
   ScheduleClassCard,
   ScheduleFillLine,
+  TimelineClassCard,
   getBookedPeople,
   type ScheduleCardBooking,
+  type TimelineCardSize,
 } from "@/components/schedule/schedule-class-card"
-import { formatLocalDate } from "@/lib/date-locale"
+import { DayTimeline } from "@/components/schedule/day-timeline"
+import { ScheduleDatePickerButton, ScheduleLocationPicker } from "@/components/schedule/schedule-toolbar"
+import { PageToolbar, ToolbarDateNav, ToolbarGroup } from "@/components/ui/page-toolbar"
+import { SegmentedControl } from "@/components/ui/segmented-control"
+import { dateLocaleFor, formatLocalDate } from "@/lib/date-locale"
 
 interface Location {
   id: string
@@ -136,8 +142,9 @@ type ScheduleView = "week" | "day" | "list"
 
 const dayNames = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]
 
-// One colour per location, used for the small dot on cards and tabs.
-const locationDotColors = ["bg-violet-500", "bg-blue-500", "bg-emerald-500", "bg-amber-500", "bg-pink-500", "bg-teal-500"]
+// One colour per location, used for the small dot on cards, columns and the location picker.
+// Fixed colours (not the studio's), so a dot reads the same inside drop-down lists.
+const locationDotColors = ["bg-indigo-500", "bg-blue-500", "bg-emerald-500", "bg-amber-500", "bg-pink-500", "bg-teal-500"]
 
 // Per-viewer conveniences only: which view and which location the owner last looked at.
 const VIEW_STORAGE_KEY = "current.schedule.view"
@@ -218,12 +225,6 @@ function formatSessionTimeRange(cls: { startTime: string; endTime: string; timez
   return formatTimeRangeInTimeZone(cls.startTime, cls.endTime, timeZone)
 }
 
-function getFillToneFromRate(fillRate: number) {
-  if (fillRate >= 85) return "text-emerald-700 bg-emerald-50 border-emerald-100"
-  if (fillRate >= 40) return "text-amber-700 bg-amber-50 border-amber-100"
-  return "text-red-700 bg-red-50 border-red-100"
-}
-
 function getFillSummary(classes: Array<Pick<ClassSession, "capacity" | "_count">>) {
   const totals = classes.reduce(
     (summary, cls) => ({
@@ -251,6 +252,21 @@ function groupByStartTime(classes: ClassSession[]) {
     groups.set(key, group)
   }
   return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([key, group]) => ({ key, ...group }))
+}
+
+/** "23–29 Nov 2026" or "30 Nov – 6 Dec 2026" (month first for US studios). */
+function formatWeekLabel(start: Date, end: Date) {
+  const format = new Intl.DateTimeFormat(dateLocaleFor(), { day: "numeric", month: "short", year: "numeric" })
+  try {
+    return format.formatRange(start, end)
+  } catch {
+    return `${format.format(start)} – ${format.format(end)}`
+  }
+}
+
+/** "Sun 29 Nov 2026" */
+function formatDayLabel(date: Date) {
+  return formatLocalDate(date, { weekday: "short", day: "numeric", month: "short", year: "numeric" })
 }
 
 function formatBlockedRange(bt: BlockedTime) {
@@ -294,6 +310,8 @@ export default function SchedulePage() {
   const [dayIndex, setDayIndex] = useState(() => getMondayFirstDayIndex(new Date().getDay()))
   const [searchQuery, setSearchQuery] = useState("")
   const [timeScope, setTimeScope] = useState<"upcoming" | "past">("upcoming")
+  // Phone only: the filters and tools row is folded away until asked for.
+  const [showTools, setShowTools] = useState(false)
 
   // Multi-select state
   const [selectMode, setSelectMode] = useState(false)
@@ -367,7 +385,10 @@ export default function SchedulePage() {
 
   const jumpToDate = (value: string) => {
     const offset = weekOffsetFromDateKey(value)
-    if (offset !== null) setWeekOffset(offset)
+    if (offset === null) return
+    setWeekOffset(offset)
+    const [year, month, day] = value.split("-").map(Number)
+    setDayIndex(getMondayFirstDayIndex(new Date(year, month - 1, day).getDay()))
   }
 
   const goToToday = () => {
@@ -420,7 +441,7 @@ export default function SchedulePage() {
   const handlePasteClass = async (date: Date) => {
     if (!copiedClass || pastingDateKey) return
     const dateKey = toDateKey(date)
-    const dayLabel = date.toLocaleDateString("en-IE", { weekday: "long", day: "numeric", month: "long" })
+    const dayLabel = formatLocalDate(date, { weekday: "long", day: "numeric", month: "long" })
     setPastingDateKey(dateKey)
     setPasteNotice(null)
     try {
@@ -753,17 +774,11 @@ export default function SchedulePage() {
     })
   }
 
-  const formatDateRange = () => {
-    const options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: 'numeric' }
-    return `${formatLocalDate(weekDates[0], options)} - ${formatLocalDate(weekDates[6], options)}`
-  }
-
   const activeLocations = locations.filter((location) => location.isActive !== false || classes.some((cls) => cls.locationId === location.id))
   const hasMultipleLocations = activeLocations.length > 1
   const showLocationOnCards = hasMultipleLocations && filterLocation === "all"
   const hasActiveFilters = filterLocation !== "all" || filterTeacher !== "all" || filterClassType !== "all"
   const weeklyFillSummary = getFillSummary(filteredClasses)
-  const weeklyFillTone = getFillToneFromRate(weeklyFillSummary.fillRate)
   const dayClasses = classesByDay[dayIndex] || []
   const dayDate = weekDates[dayIndex]
   const visibleClasses = viewMode === "list" ? listFilteredClasses : viewMode === "day" ? dayClasses : filteredClasses
@@ -824,6 +839,28 @@ export default function SchedulePage() {
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+    )
+  }
+
+  // List view with nothing to show: say why in plain words and offer the obvious next step.
+  const renderListEmpty = () => {
+    const nothingFiltered = !searchQuery.trim() && !hasActiveFilters
+    if (nothingFiltered && timeScope === "upcoming") {
+      return (
+        <>
+          <p className="text-base font-medium text-gray-700">No more classes this week</p>
+          <Button variant="outline" size="sm" className="mt-3" onClick={() => setWeekOffset((prev) => prev + 1)}>
+            See next week
+          </Button>
+        </>
+      )
+    }
+    if (nothingFiltered) return <p className="text-base font-medium text-gray-700">No past classes this week</p>
+    return (
+      <>
+        <p className="text-base font-medium text-gray-700">No classes match</p>
+        <p className="mt-1 text-sm text-gray-500">Try a different search or filter.</p>
+      </>
     )
   }
 
@@ -906,9 +943,63 @@ export default function SchedulePage() {
   // Day view columns: one per location when the whole studio is showing, so classes at the
   // same time in different studios sit side by side on the same row.
   const dayColumns = showLocationOnCards
-    ? activeLocations.map((location) => ({ id: location.id, name: location.name, dot: locationDotMap[location.id] }))
-    : null
+    ? activeLocations.map((location) => ({ id: location.id, name: location.name, dot: locationDotMap[location.id] || null }))
+    : [{ id: filterLocation, name: locations.find((location) => location.id === filterLocation)?.name || "All locations", dot: null }]
   const dayTimeGroups = groupByStartTime(dayClasses)
+  const todayIndex = getMondayFirstDayIndex(new Date().getDay())
+  const isDayToday = weekOffset === 0 && dayIndex === todayIndex
+  const dayTimeZone = dayClasses[0]
+    ? getSessionTimeZone(dayClasses[0])
+    : resolveClassSessionTimeZone({ locationTimeZone: activeLocations[0]?.timezone })
+  // Same box and the same style in every view; only the words change.
+  const periodLabel = viewMode === "day" ? formatDayLabel(dayDate) : formatWeekLabel(weekDates[0], weekDates[6])
+  const periodHint =
+    viewMode === "day"
+      ? isDayToday
+        ? "Today"
+        : weekOffset === 0 && dayIndex === todayIndex + 1
+          ? "Tomorrow"
+          : weekOffset === 0 && dayIndex === todayIndex - 1
+            ? "Yesterday"
+            : ""
+      : weekOffset === 0
+        ? "This week"
+        : weekOffset === 1
+          ? "Next week"
+          : weekOffset === -1
+            ? "Last week"
+            : ""
+  const headerSummary = viewMode === "day" ? { count: dayClasses.length, ...getFillSummary(dayClasses) } : { count: filteredClasses.length, ...weeklyFillSummary }
+
+  const renderTimelineCard = (cls: ClassSession, size: TimelineCardSize, wide: boolean) => {
+    const isSelected = selectedClasses.has(cls.id)
+    const card = (
+      <TimelineClassCard
+        cls={cls}
+        size={size}
+        wide={wide}
+        showBookedNames={showBookedNames}
+        showLocation={false}
+        locationDotClass={locationDotMap[cls.locationId]}
+        selectMode={selectMode}
+        selected={isSelected}
+        copied={copiedClass?.sourceClassId === cls.id}
+        onCopy={(e) => handleCopyClass(cls, e)}
+      />
+    )
+    if (selectMode) {
+      return (
+        <div role="button" tabIndex={0} className="h-full cursor-pointer" onClick={(e) => toggleSelectClass(cls.id, e)}>
+          {card}
+        </div>
+      )
+    }
+    return (
+      <Link href={`/studio/schedule/${cls.id}`} className="block h-full rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400">
+        {card}
+      </Link>
+    )
+  }
 
   return (
     <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen">
@@ -936,7 +1027,7 @@ export default function SchedulePage() {
           <DialogHeader>
             <DialogTitle>Copy this week</DialogTitle>
             <DialogDescription>
-              Copies the {filteredClasses.length} class{filteredClasses.length === 1 ? "" : "es"} showing for {formatDateRange()} into later
+              Copies the {filteredClasses.length} class{filteredClasses.length === 1 ? "" : "es"} showing for {formatWeekLabel(weekDates[0], weekDates[6])} into later
               weeks, with the same times, teachers and locations.{hasActiveFilters ? " Only the classes matching your filters are copied." : ""}
             </DialogDescription>
           </DialogHeader>
@@ -1257,35 +1348,123 @@ export default function SchedulePage() {
         </Card>
       )}
 
-      {/* Toolbar: view, location, filters and tools */}
-      <Card className="border-0 shadow-sm mb-4">
-        <CardContent className="space-y-3 p-3 sm:p-4">
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div className="inline-flex w-full rounded-lg border border-gray-200 bg-white p-1 sm:w-auto" role="tablist" aria-label="Schedule view">
-              {([
-                { value: "week", label: "Week", icon: Calendar },
-                { value: "day", label: "Day", icon: CalendarDays },
-                { value: "list", label: "List", icon: List },
-              ] as const).map((option) => {
-                const Icon = option.icon
-                const active = viewMode === option.value
-                return (
-                  <Button
-                    key={option.value}
-                    variant="ghost"
-                    size="sm"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => changeView(option.value)}
-                    className={`flex-1 sm:flex-none ${active ? "bg-violet-100 text-violet-700 hover:bg-violet-100" : "text-gray-600"}`}
-                  >
-                    <Icon className="h-4 w-4 mr-1" />
-                    {option.label}
-                  </Button>
-                )
-              })}
+      {/* Toolbar: the date, arrows, location and view keep the same place and size in every view */}
+      <PageToolbar className="mb-4 lg:flex-wrap">
+        <div className="flex items-center gap-2">
+          <ToolbarDateNav
+            label={periodLabel}
+            hint={periodHint}
+            onPrevious={() => (viewMode === "day" ? moveDay(-1) : setWeekOffset((prev) => prev - 1))}
+            onNext={() => (viewMode === "day" ? moveDay(1) : setWeekOffset((prev) => prev + 1))}
+            onToday={goToToday}
+            previousLabel={viewMode === "day" ? "Previous day" : "Previous week"}
+            nextLabel={viewMode === "day" ? "Next day" : "Next week"}
+            className="min-w-0 flex-1 lg:flex-none"
+          />
+          <ScheduleDatePickerButton value={viewMode === "day" ? toDateKey(dayDate) : weekStartKey} onPick={jumpToDate} />
+        </div>
+        <ToolbarGroup align="end" className="flex-nowrap">
+          {hasMultipleLocations ? (
+            <ScheduleLocationPicker
+              value={filterLocation}
+              onChange={changeLocation}
+              className="min-w-0 flex-1 sm:w-56 sm:flex-none"
+              choices={[
+                { id: "all", name: "All locations", dot: null, count: classes.length },
+                ...activeLocations.map((location) => ({
+                  id: location.id,
+                  name: location.name,
+                  dot: locationDotMap[location.id] || null,
+                  count: classes.filter((cls) => cls.locationId === location.id).length,
+                })),
+              ]}
+            />
+          ) : null}
+          {/* Phone: filters and tools fold away under one button */}
+          <button
+            type="button"
+            onClick={() => setShowTools((current) => !current)}
+            aria-expanded={showTools}
+            className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-md border px-3 text-sm font-medium transition-colors sm:hidden ${
+              hasMultipleLocations ? "" : "flex-1"
+            } ${showTools ? "border-gray-300 bg-gray-100 text-gray-900" : "border-gray-300 bg-white text-gray-700"}`}
+          >
+            <SlidersHorizontal className="h-4 w-4" />
+            Filters
+            {filterTeacher !== "all" || filterClassType !== "all" ? <span className="h-1.5 w-1.5 rounded-full bg-studio-deep" aria-label="(on)" /> : null}
+          </button>
+        </ToolbarGroup>
+        <ToolbarGroup>
+          <SegmentedControl
+            label="Schedule view"
+            value={viewMode}
+            onChange={changeView}
+            fullWidth
+            className="sm:w-auto"
+            options={[
+              { value: "week", label: "Week", icon: <Calendar /> },
+              { value: "day", label: "Day", icon: <CalendarDays /> },
+              { value: "list", label: "List", icon: <List /> },
+            ]}
+          />
+        </ToolbarGroup>
+
+          {/* Filters and tools */}
+          <div className={`basis-full flex-col gap-2 border-t border-gray-100 pt-3 sm:flex lg:flex-row lg:items-center lg:justify-between ${showTools ? "flex" : "hidden"}`}>
+            <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+              <Select value={filterTeacher} onValueChange={setFilterTeacher}>
+                <SelectTrigger className="h-9 w-full sm:w-44" aria-label="Instructor">
+                  <Users className="mr-2 h-4 w-4 text-gray-400" />
+                  <SelectValue placeholder="All instructors" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All instructors</SelectItem>
+                  {teachers.map((teacher) => (
+                    <SelectItem key={teacher.id} value={teacher.id}>
+                      {teacher.user.firstName} {teacher.user.lastName}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Select value={filterClassType} onValueChange={setFilterClassType}>
+                <SelectTrigger className="h-9 w-full sm:w-44" aria-label="Class">
+                  <Calendar className="mr-2 h-4 w-4 text-gray-400" />
+                  <SelectValue placeholder="All classes" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All classes</SelectItem>
+                  {classTypes.map((ct) => (
+                    <SelectItem key={ct.id} value={ct.id}>{ct.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <button
+                type="button"
+                onClick={() => setShowBlockedTimes(!showBlockedTimes)}
+                aria-pressed={showBlockedTimes}
+                title="Show when instructors are off"
+                className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border px-3 text-sm font-medium transition-colors ${
+                  showBlockedTimes ? "border-gray-300 bg-gray-100 text-gray-900 hover:bg-gray-200" : "border-gray-200 bg-white text-gray-500 hover:bg-gray-50"
+                }`}
+              >
+                {showBlockedTimes ? <Check className="h-4 w-4" /> : <Ban className="h-4 w-4" />}
+                Time off
+                {blockedTimes.length > 0 ? (
+                  <span className="rounded-full bg-white px-1.5 text-xs tabular-nums text-gray-600 ring-1 ring-gray-200">{blockedTimes.length}</span>
+                ) : null}
+              </button>
+              {hasActiveFilters ? (
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="inline-flex h-9 items-center justify-center gap-1 rounded-lg px-2.5 text-sm font-medium text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900"
+                >
+                  <X className="h-4 w-4" />
+                  Clear filters
+                </button>
+              ) : null}
             </div>
-            <div className="grid grid-cols-3 gap-2 sm:flex sm:flex-wrap sm:justify-end">
+            <div className="grid grid-cols-3 gap-2 sm:flex sm:justify-end">
               <Button
                 variant={selectMode ? "default" : "outline"}
                 size="sm"
@@ -1296,17 +1475,17 @@ export default function SchedulePage() {
                     setSelectMode(true)
                   }
                 }}
-                className={selectMode ? "bg-violet-600 hover:bg-violet-700" : "text-gray-600"}
+                className={`h-9 ${selectMode ? "bg-violet-600 hover:bg-violet-700" : "text-gray-600"}`}
               >
                 <CheckSquare className="h-4 w-4 sm:mr-2" />
-                <span className="ml-1 sm:ml-0">{selectMode ? "Cancel Select" : "Select Multiple"}</span>
+                <span className="ml-1 sm:ml-0">{selectMode ? "Done selecting" : "Select several"}</span>
               </Button>
               <Button
                 variant="outline"
                 size="sm"
                 onClick={openCopyWeekDialog}
                 disabled={loading || filteredClasses.length === 0}
-                className="text-gray-600"
+                className="h-9 text-gray-600"
                 title="Copy every class in this week into later weeks"
               >
                 <CopyPlus className="h-4 w-4 sm:mr-2" />
@@ -1316,227 +1495,69 @@ export default function SchedulePage() {
                 variant="outline"
                 size="sm"
                 onClick={() => fetchSchedule()}
-                className="text-gray-600"
+                className="h-9 text-gray-600"
                 title="Refresh (the schedule also refreshes by itself every 30 seconds)"
+                aria-label="Refresh"
               >
-                <RefreshCw className="h-4 w-4 sm:mr-2" />
-                <span className="ml-1 sm:ml-0">Refresh</span>
+                <RefreshCw className="h-4 w-4" />
+                <span className="ml-1 sm:hidden">Refresh</span>
               </Button>
             </div>
           </div>
-
-          {/* Locations: each studio location has its own schedule */}
-          {hasMultipleLocations && (
-            <div className="app-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1" role="tablist" aria-label="Locations">
-              {[{ id: "all", name: "All locations", dot: null as string | null }, ...activeLocations.map((location) => ({ id: location.id, name: location.name, dot: locationDotMap[location.id] }))].map((option) => {
-                const active = filterLocation === option.id
-                const count = option.id === "all" ? classes.length : classes.filter((cls) => cls.locationId === option.id).length
-                return (
-                  <button
-                    key={option.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => changeLocation(option.id)}
-                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-medium transition ${
-                      active ? "border-violet-300 bg-violet-600 text-white" : "border-gray-200 bg-white text-gray-700 hover:border-violet-200 hover:bg-violet-50"
-                    }`}
-                  >
-                    {option.dot ? <span className={`h-2 w-2 rounded-full ${option.dot} ${active ? "ring-2 ring-white/70" : ""}`} aria-hidden="true" /> : null}
-                    {option.name}
-                    <span className={`text-xs tabular-nums ${active ? "text-violet-100" : "text-gray-400"}`}>{count}</span>
-                  </button>
-                )
-              })}
-            </div>
-          )}
-
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="hidden items-center gap-1.5 text-sm text-gray-500 sm:flex">
-              <Filter className="h-4 w-4" />
-              <span className="font-medium">Filters</span>
-            </div>
-
-            {/* Teacher Filter */}
-            <Select value={filterTeacher} onValueChange={setFilterTeacher}>
-              <SelectTrigger className="h-9 w-full sm:w-44">
-                <Users className="h-4 w-4 mr-2 text-gray-400" />
-                <SelectValue placeholder="All Teachers" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Teachers</SelectItem>
-                {teachers.map(teacher => (
-                  <SelectItem key={teacher.id} value={teacher.id}>
-                    {teacher.user.firstName} {teacher.user.lastName}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-
-            {/* Class Type Filter */}
-            <Select value={filterClassType} onValueChange={setFilterClassType}>
-              <SelectTrigger className="h-9 w-full sm:w-44">
-                <Calendar className="h-4 w-4 mr-2 text-gray-400" />
-                <SelectValue placeholder="All Classes" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Classes</SelectItem>
-                {classTypes.map(ct => (
-                  <SelectItem key={ct.id} value={ct.id}>{ct.name}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-
-            {/* Blocked Times Toggle */}
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setShowBlockedTimes(!showBlockedTimes)}
-              className={`h-9 ${showBlockedTimes ? "border-red-200 bg-red-50 text-red-700 hover:bg-red-100" : "text-gray-600"}`}
-              aria-pressed={showBlockedTimes}
-            >
-              <Ban className="h-4 w-4 mr-2" />
-              Blocked Times
-              {blockedTimes.length > 0 && (
-                <Badge className="ml-2 bg-white text-red-600 h-5 min-w-5 px-1">
-                  {blockedTimes.length}
-                </Badge>
-              )}
-            </Button>
-
-            {hasActiveFilters && (
-              <Button variant="ghost" size="sm" onClick={clearFilters} className="text-gray-500">
-                <X className="h-4 w-4 mr-1" />
-                Clear Filters
-              </Button>
-            )}
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Week / day navigation */}
-      <Card className="border-0 shadow-sm mb-4">
-        <CardContent className="p-3 sm:p-4">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center justify-between gap-2 sm:justify-start">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => (viewMode === "day" ? moveDay(-1) : setWeekOffset(prev => prev - 1))}
-                aria-label={viewMode === "day" ? "Previous day" : "Previous week"}
-              >
-                <ChevronLeft className="h-5 w-5" />
-                <span className="hidden sm:inline">Previous</span>
-              </Button>
-              <div className="text-center sm:text-left">
-                <p className="font-semibold text-gray-900">
-                  {viewMode === "day"
-                    ? dayDate.toLocaleDateString("en-IE", { weekday: "long", day: "numeric", month: "long", year: "numeric" })
-                    : formatDateRange()}
-                </p>
-                <p className="text-sm text-gray-500">
-                  {weekOffset === 0 ? "This Week" : weekOffset > 0 ? `${weekOffset} week${weekOffset > 1 ? 's' : ''} ahead` : `${Math.abs(weekOffset)} week${Math.abs(weekOffset) > 1 ? 's' : ''} ago`}
-                </p>
-              </div>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => (viewMode === "day" ? moveDay(1) : setWeekOffset(prev => prev + 1))}
-                aria-label={viewMode === "day" ? "Next day" : "Next week"}
-              >
-                <span className="hidden sm:inline">Next</span>
-                <ChevronRight className="h-5 w-5" />
-              </Button>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-              <div className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm font-medium ${weeklyFillTone}`} title="How full this week's classes are">
-                <Users className="h-4 w-4" />
-                <span>{weeklyFillSummary.fillRate}% full</span>
-                <span className="text-current/60">({weeklyFillSummary.booked}/{weeklyFillSummary.capacity})</span>
-              </div>
-              <Input
-                type="date"
-                aria-label="Jump to date"
-                title="Jump to a date"
-                value={weekOffset === 0 ? "" : weekStartKey}
-                onChange={(e) => jumpToDate(e.target.value)}
-                className="h-9 w-[150px]"
-              />
-              {(weekOffset !== 0 || (viewMode === "day" && dayIndex !== getMondayFirstDayIndex(new Date().getDay()))) && (
-                <Button variant="outline" size="sm" onClick={goToToday}>
-                  Today
-                </Button>
-              )}
-            </div>
-          </div>
-
-          {viewMode === "day" && (
-            <div className="mt-3 grid grid-cols-7 gap-1" role="tablist" aria-label="Day of the week">
-              {weekDates.map((date, index) => {
-                const active = index === dayIndex
-                const isToday = new Date().toDateString() === date.toDateString()
-                const count = (classesByDay[index] || []).length
-                return (
-                  <button
-                    key={index}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => setDayIndex(index)}
-                    className={`rounded-lg px-1 py-1.5 text-center transition ${
-                      active ? "bg-violet-600 text-white" : isToday ? "bg-violet-50 text-violet-700 hover:bg-violet-100" : "text-gray-600 hover:bg-gray-50"
-                    }`}
-                  >
-                    <span className="block text-[10px] font-semibold uppercase tracking-wide">{dayNames[index]}</span>
-                    <span className="block text-base font-bold leading-tight">{date.getDate()}</span>
-                    <span className={`block text-[10px] ${active ? "text-violet-100" : "text-gray-400"}`}>{count}</span>
-                  </button>
-                )
-              })}
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      {viewMode === "list" && (
-        <Card className="border-0 shadow-sm mb-4">
-          <CardContent className="p-4">
-            <div className="flex flex-col md:flex-row gap-3 md:items-center md:justify-between">
-              <div className="relative w-full md:max-w-md">
-                <Search className="h-4 w-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <Input
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder={showBookedNames ? "Search class, instructor, location or client" : "Search class, instructor, or location"}
-                  className="pl-9"
-                />
-              </div>
-              <div className="inline-flex rounded-lg border border-gray-200 bg-white p-1 self-start">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setTimeScope("upcoming")}
-                  className={`flex-1 ${timeScope === "upcoming" ? "bg-violet-100 text-violet-700" : "text-gray-600"}`}
-                >
-                  Upcoming
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setTimeScope("past")}
-                  className={`flex-1 ${timeScope === "past" ? "bg-violet-100 text-violet-700" : "text-gray-600"}`}
-                >
-                  Past
-                </Button>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      )}
+      </PageToolbar>
 
       {/* Schedule */}
       <Card className="border-0 shadow-sm">
         <CardContent className="p-3 sm:p-4 lg:p-5">
+          {/* What this view shows, in one line (the list view has its search here) */}
+          {viewMode === "list" ? (
+            <div className="mb-4 flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+              <div className="relative w-full md:max-w-md">
+                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+                <Input
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={showBookedNames ? "Search class, instructor, location or client" : "Search class, instructor or location"}
+                  className="h-9 pl-9"
+                />
+              </div>
+              <SegmentedControl
+                label="Upcoming or past classes"
+                value={timeScope}
+                onChange={setTimeScope}
+                size="sm"
+                className="self-start md:self-auto"
+                options={[
+                  { value: "upcoming", label: "Upcoming" },
+                  { value: "past", label: "Past" },
+                ]}
+              />
+            </div>
+          ) : (
+            <div className="mb-3 flex min-h-9 flex-wrap items-center justify-between gap-2">
+              <p className="text-sm text-gray-500">
+                {viewMode === "day" ? (
+                  <span className="font-medium text-gray-900">{formatLocalDate(dayDate, { weekday: "long", day: "numeric", month: "long" })} · </span>
+                ) : null}
+                <strong className="font-semibold text-gray-900">{headerSummary.count}</strong> {headerSummary.count === 1 ? "class" : "classes"}
+                {headerSummary.count > 0 ? (
+                  <>
+                    {" "}· <strong className="font-semibold text-gray-900">{headerSummary.fillRate}%</strong> full
+                    <span className="hidden sm:inline"> ({headerSummary.booked} of {headerSummary.capacity} places)</span>
+                  </>
+                ) : null}
+                {hasActiveFilters ? <span className="text-gray-400"> · filtered</span> : null}
+              </p>
+              <div className="flex items-center gap-3">
+                <span className="hidden items-center gap-3 text-xs text-gray-400 sm:flex">
+                  <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-emerald-500" />Busy</span>
+                  <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-amber-400" />Filling</span>
+                  <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-rose-400" />Quiet</span>
+                </span>
+                {viewMode === "day" ? renderDayAction(dayDate) : null}
+              </div>
+            </div>
+          )}
           {loading ? (
             <div className="flex items-center justify-center py-20">
               <RefreshCw className="h-8 w-8 animate-spin text-violet-500" />
@@ -1631,76 +1652,46 @@ export default function SchedulePage() {
 
               {viewMode === "day" && (
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <p className="text-sm text-gray-500">
-                      {dayClasses.length} class{dayClasses.length === 1 ? "" : "es"}
-                      {dayClasses.length > 0 ? ` · ${getFillSummary(dayClasses).booked} booked of ${getFillSummary(dayClasses).capacity} places` : ""}
-                    </p>
-                    {renderDayAction(dayDate)}
-                  </div>
-
                   {(blockedByDay[dayIndex] || []).length > 0 && (
-                    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                      {(blockedByDay[dayIndex] || []).map((bt) => renderBlockedTime(bt, true))}
+                    <div className="flex flex-wrap gap-2">
+                      {(blockedByDay[dayIndex] || []).map((bt) => (
+                        <span key={bt.id} className="inline-flex items-center gap-1.5 rounded-full border border-red-100 bg-red-50 px-2.5 py-1 text-xs font-medium text-red-700">
+                          <Ban className="h-3 w-3" />
+                          {bt.teacher.user.firstName} {bt.teacher.user.lastName[0]}. off · {formatBlockedRange(bt)}
+                          {bt.reason ? <span className="font-normal text-red-600">· {bt.reason}</span> : null}
+                        </span>
+                      ))}
                     </div>
                   )}
 
                   {dayClasses.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-gray-200 py-12 text-center">
+                    <div className="rounded-xl border border-dashed border-gray-200 py-16 text-center">
                       <p className="font-medium text-gray-700">No classes on this day</p>
                       <p className="mt-1 text-sm text-gray-500">Use Add to put a class or an event on it.</p>
                     </div>
                   ) : (
                     <>
-                      {/* Phone, or one location: a list by start time */}
-                      <div className={`space-y-4 ${dayColumns ? "md:hidden" : ""}`}>
+                      {/* Phone: the day's classes in time order */}
+                      <div className="space-y-4 md:hidden">
                         {dayTimeGroups.map((group) => (
-                          <div key={group.key} className="grid grid-cols-[56px_1fr] gap-3 sm:grid-cols-[72px_1fr]">
-                            <p className="pt-2 text-right text-xs font-semibold tabular-nums text-gray-500">{group.label}</p>
-                            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-                              {group.classes.map((cls) => renderClassCard(cls, "roomy"))}
-                            </div>
+                          <div key={group.key} className="grid grid-cols-[56px_1fr] gap-3">
+                            <p className="pt-3 text-right text-xs font-semibold tabular-nums text-gray-500">{group.label}</p>
+                            <div className="space-y-2">{group.classes.map((cls) => renderClassCard(cls, "roomy"))}</div>
                           </div>
                         ))}
                       </div>
 
-                      {/* Computer, whole studio: one column per location, rows by start time */}
-                      {dayColumns && (
-                        <div className="app-scrollbar hidden overflow-x-auto pb-1 md:block">
-                          <div
-                            className="grid gap-x-3 gap-y-2"
-                            style={{ gridTemplateColumns: `64px repeat(${dayColumns.length}, minmax(200px, 1fr))`, minWidth: `${64 + dayColumns.length * 212}px` }}
-                          >
-                            <div />
-                            {dayColumns.map((column) => {
-                              const count = dayClasses.filter((cls) => cls.locationId === column.id).length
-                              return (
-                                <button
-                                  key={column.id}
-                                  type="button"
-                                  onClick={() => changeLocation(column.id)}
-                                  title={`Show only ${column.name}`}
-                                  className="sticky top-0 flex items-center gap-1.5 rounded-lg bg-gray-50 px-3 py-2 text-left text-sm font-semibold text-gray-800 hover:bg-violet-50"
-                                >
-                                  <span className={`h-2 w-2 shrink-0 rounded-full ${column.dot}`} aria-hidden="true" />
-                                  <span className="truncate">{column.name}</span>
-                                  <span className="ml-auto text-xs font-normal text-gray-400">{count}</span>
-                                </button>
-                              )
-                            })}
-                            {dayTimeGroups.map((group) => (
-                              <div key={group.key} className="contents">
-                                <p className="pt-2 text-right text-xs font-semibold tabular-nums text-gray-500">{group.label}</p>
-                                {dayColumns.map((column) => (
-                                  <div key={`${group.key}-${column.id}`} className="space-y-2">
-                                    {group.classes.filter((cls) => cls.locationId === column.id).map((cls) => renderClassCard(cls, "roomy", true))}
-                                  </div>
-                                ))}
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
+                      {/* Computer: a timeline of the day, one column per location */}
+                      <div className="hidden md:block">
+                        <DayTimeline
+                          classes={dayClasses}
+                          columns={dayColumns}
+                          isToday={isDayToday}
+                          timeZone={dayTimeZone}
+                          onColumnClick={changeLocation}
+                          renderCard={renderTimelineCard}
+                        />
+                      </div>
                     </>
                   )}
                 </div>
@@ -1710,10 +1701,7 @@ export default function SchedulePage() {
                 <div className="space-y-3">
                   <div className="space-y-2 md:hidden">
                     {listFilteredClasses.length === 0 ? (
-                      <div className="rounded-lg border border-gray-100 bg-white px-4 py-8 text-center">
-                        <p className="text-base font-medium text-gray-700">No classes match your filters.</p>
-                        <p className="text-sm text-gray-500 mt-1">Try adjusting search, time scope, or filter selections.</p>
-                      </div>
+                      <div className="rounded-lg border border-gray-100 bg-white px-4 py-8 text-center">{renderListEmpty()}</div>
                     ) : (
                       listFilteredClasses.map((cls) => (
                         <div key={cls.id}>
@@ -1735,10 +1723,7 @@ export default function SchedulePage() {
                       </div>
 
                       {listFilteredClasses.length === 0 ? (
-                        <div className="px-4 py-12 text-center bg-white">
-                          <p className="text-base font-medium text-gray-700">No classes match your filters.</p>
-                          <p className="text-sm text-gray-500 mt-1">Try adjusting search, time scope, or filter selections.</p>
-                        </div>
+                        <div className="bg-white px-4 py-12 text-center">{renderListEmpty()}</div>
                       ) : (
                         listFilteredClasses.map((cls) => {
                           const isSelected = selectedClasses.has(cls.id)
@@ -1837,23 +1822,6 @@ export default function SchedulePage() {
                 </div>
               )}
 
-              {/* Summary */}
-              <div className="mt-5 flex flex-col gap-2 border-t border-gray-100 pt-4 text-sm text-gray-500 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-6">
-                  <span>
-                    Showing <strong className="text-gray-900">{visibleClasses.length}</strong> classes
-                    {hasActiveFilters && ` (filtered from ${classes.length})`}
-                  </span>
-                  <span>
-                    Total bookings: <strong className="text-gray-900">{visibleClasses.reduce((sum, c) => sum + c._count.bookings, 0)}</strong>
-                  </span>
-                </div>
-                <span className="flex items-center gap-3 text-xs text-gray-400">
-                  <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-emerald-500" />Busy</span>
-                  <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-amber-400" />Filling</span>
-                  <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-rose-400" />Quiet</span>
-                </span>
-              </div>
             </>
           )}
         </CardContent>
