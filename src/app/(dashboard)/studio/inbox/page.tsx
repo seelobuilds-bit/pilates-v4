@@ -8,7 +8,6 @@ import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { 
   Search,
   Mail,
@@ -27,7 +26,6 @@ import {
 } from "lucide-react"
 import {
   InboxFollowUpBar,
-  InboxFollowUpFilterChips,
   InboxFollowUpTags,
   InboxOutsideReplyNoteCard,
   describeInboxWaiting,
@@ -46,6 +44,7 @@ import {
 import { getBrowserLocalStorage, readStorageValue, writeStorageValue } from "@/lib/browser-storage"
 import { LinkifiedText, shortLinksText } from "@/components/ui/linkified-text"
 import { InboxWaitingBoardPanel } from "@/components/inbox/inbox-waiting-board"
+import { SegmentedControl, type SegmentedOption } from "@/components/ui/segmented-control"
 import type { InboxWaitingBoardItem } from "@/lib/inbox-waiting-board"
 import { formatLocalDate, formatLocalDateTime } from "@/lib/date-locale"
 
@@ -115,7 +114,13 @@ export default function InboxPage() {
   // "Short links in the inbox" switch: web addresses show as short clickable labels.
   const [shortLinks, setShortLinks] = useState(false)
   // "Waiting for a reply board" switch; the board loads itself and reports whether it is on.
+  const [waitingBoardEnabled, setWaitingBoardEnabled] = useState(false)
   const [waitingBoardRefreshKey, setWaitingBoardRefreshKey] = useState(0)
+  // Set when this device has a saved filter or the user picks one; otherwise the inbox opens on
+  // "Waiting for a reply" when the board is on.
+  const followUpFilterChosenRef = useRef(false)
+  // Bumped to put the cursor in the reply box after opening someone from the waiting list.
+  const [composerFocusKey, setComposerFocusKey] = useState(0)
   const refreshWaitingBoard = useCallback(() => setWaitingBoardRefreshKey((key) => key + 1), [])
   
   // Client search state for compose
@@ -178,6 +183,12 @@ export default function InboxPage() {
         setConversations(next)
         setFollowUpSettings(data.followUp?.enabled ? data.followUp : null)
         setShortLinks(data.display?.shortLinks === true)
+        const boardOn = data.followUp?.enabled === true && data.display?.waitingBoard === true
+        setWaitingBoardEnabled(boardOn)
+        if (boardOn && !followUpFilterChosenRef.current) {
+          followUpFilterChosenRef.current = true
+          setFollowUpFilter("needs_reply")
+        }
         return next
       }
     } catch (err) {
@@ -432,11 +443,13 @@ export default function InboxPage() {
   useEffect(() => {
     const saved = readStorageValue(getBrowserLocalStorage(), FOLLOW_UP_FILTER_STORAGE_KEY)
     if (saved && (INBOX_FOLLOW_UP_FILTERS as readonly string[]).includes(saved)) {
+      followUpFilterChosenRef.current = true
       setFollowUpFilter(saved as InboxFollowUpFilter)
     }
   }, [])
 
   const handleFollowUpFilterChange = (filter: InboxFollowUpFilter) => {
+    followUpFilterChosenRef.current = true
     setFollowUpFilter(filter)
     writeStorageValue(getBrowserLocalStorage(), FOLLOW_UP_FILTER_STORAGE_KEY, filter)
   }
@@ -539,6 +552,9 @@ export default function InboxPage() {
   // One click on the waiting board opens that conversation.
   const handleOpenWaitingItem = (item: InboxWaitingBoardItem) => {
     const existing = conversations.find((conv) => conv.clientId === item.clientId)
+    const channel = item.preview?.channel
+    setComposeType(channel === "EMAIL" ? "email" : channel === "SMS" && existing?.client?.phone ? "sms" : "chat")
+    setComposerFocusKey((key) => key + 1)
     if (existing) {
       handleSelectConversation(existing)
       return
@@ -611,6 +627,24 @@ export default function InboxPage() {
 
   const totalUnread = conversations.reduce((sum, c) => sum + c.unreadCount, 0)
 
+  // The waiting list replaces the plain list for "Waiting for a reply" when the board is on;
+  // searching or picking a channel goes back to the plain list.
+  const queueMode =
+    Boolean(followUpSettings) &&
+    waitingBoardEnabled &&
+    followUpFilter === "needs_reply" &&
+    !searchQuery.trim() &&
+    filterType === "all"
+
+  const followUpFilterOptions: SegmentedOption<InboxFollowUpFilter>[] = [
+    { value: "needs_reply", label: "Waiting for a reply", count: followUpCounts.needs_reply },
+    { value: "mine", label: "Mine", count: followUpCounts.mine },
+    { value: "open", label: "Open", count: followUpCounts.open },
+    { value: "waiting", label: "Waiting on customer", count: followUpCounts.waiting },
+    { value: "done", label: "Done", count: followUpCounts.done },
+    { value: "all", label: "All" },
+  ]
+
   if (loading) {
     return (
       <div className="flex min-h-[calc(100dvh-3.5rem)] items-center justify-center bg-gray-50 lg:min-h-dvh">
@@ -623,196 +657,186 @@ export default function InboxPage() {
 
   return (
     <div className="flex min-h-[calc(100dvh-3.5rem)] min-w-0 flex-col overflow-hidden bg-gray-50 lg:h-dvh lg:min-h-dvh">
-      {/* Inbox Type Tabs */}
-      <div className="shrink-0 border-b bg-white px-4 py-3">
-        <Tabs value={inboxTab} onValueChange={(v) => setInboxTab(v as typeof inboxTab)}>
-          <TabsList className="app-scrollbar w-fit max-w-full justify-start overflow-x-auto bg-gray-100/50">
-            <TabsTrigger value="messages" className="data-[state=active]:bg-white">
-              <Mail className="h-4 w-4 mr-2" />
-              Inbox
-              {totalUnread > 0 && (
-                <Badge className="ml-2 bg-violet-100 text-violet-700 hover:bg-violet-100">{totalUnread}</Badge>
-              )}
-            </TabsTrigger>
-            <TabsTrigger value="social" className="data-[state=active]:bg-white">
-              <Instagram className="h-4 w-4 mr-2" />
-              Social
-              {socialUnread > 0 && (
-                <Badge className="ml-2 bg-pink-100 text-pink-700 hover:bg-pink-100">{socialUnread}</Badge>
-              )}
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
-      </div>
-
-      {/* Waiting for a reply board (its own switch, needs the follow-up tools). */}
-      {inboxTab === "messages" && followUpSettings ? (
-        <div className={selectedConversation ? "hidden md:block" : undefined}>
-          <InboxWaitingBoardPanel
-            refreshKey={waitingBoardRefreshKey}
-            now={followUpNow}
-            selectedClientId={selectedConversation && !selectedConversation.isDraft ? selectedConversation.clientId : null}
-            onOpen={handleOpenWaitingItem}
+      {/* One toolbar for the whole inbox: what it is, Messages or Social, filters, search. */}
+      <div className="shrink-0 border-b border-gray-200 bg-white px-4 py-3 sm:px-6">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+          <div className="mr-auto min-w-0 sm:mr-0">
+            <h1 className="text-xl font-semibold text-gray-900">Inbox</h1>
+            <p className="hidden truncate text-sm text-gray-500 sm:block">
+              {inboxTab === "social"
+                ? socialUnread > 0
+                  ? `${socialUnread} unread on Instagram and TikTok`
+                  : "Instagram and TikTok messages"
+                : [
+                    followUpSettings
+                      ? followUpCounts.needs_reply > 0
+                        ? `${followUpCounts.needs_reply} waiting for a reply`
+                        : "Nobody is waiting for a reply"
+                      : null,
+                    totalUnread > 0 ? `${totalUnread} unread` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ") || "Chats, emails and texts with your customers"}
+            </p>
+          </div>
+          <SegmentedControl
+            label="Inbox"
+            className={`order-last sm:order-none ${inboxTab === "messages" && selectedConversation ? "hidden sm:inline-flex" : ""}`}
+            value={inboxTab}
+            onChange={(value) => setInboxTab(value)}
+            options={[
+              { value: "messages", label: "Messages", icon: <Mail className="h-4 w-4" aria-hidden="true" />, count: totalUnread > 0 ? totalUnread : undefined },
+              { value: "social", label: "Social", icon: <Instagram className="h-4 w-4" aria-hidden="true" />, count: socialUnread > 0 ? socialUnread : undefined },
+            ]}
           />
+          {inboxTab === "messages" ? (
+            <div className="flex items-center gap-2 sm:ml-auto">
+              <Button variant="ghost" size="icon" onClick={handleRefresh} disabled={refreshing} aria-label="Refresh" title="Refresh">
+                <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
+              </Button>
+              <Button size="sm" className="bg-violet-600 hover:bg-violet-700" onClick={handleCompose} aria-label="New message">
+                <Plus className="h-4 w-4 sm:mr-1" />
+                <span className="hidden sm:inline">New message</span>
+              </Button>
+            </div>
+          ) : null}
         </div>
-      ) : null}
+
+        {inboxTab === "messages" ? (
+          <div className={`mt-3 flex-col gap-2 lg:flex-row lg:items-center ${selectedConversation ? "hidden md:flex" : "flex"}`}>
+            {followUpSettings ? (
+              <div className="app-scrollbar -mx-1 max-w-full overflow-x-auto px-1 lg:mr-auto">
+                <SegmentedControl
+                  label="Show conversations"
+                  value={followUpFilter}
+                  onChange={handleFollowUpFilterChange}
+                  options={followUpFilterOptions}
+                />
+              </div>
+            ) : (
+              <div className="lg:mr-auto" />
+            )}
+            <div className="flex items-center gap-2">
+              <div className="relative min-w-0 flex-1 lg:w-64 lg:flex-none">
+                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+                <Input
+                  placeholder="Search by name or email"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="h-9 pl-9"
+                  aria-label="Search conversations"
+                />
+              </div>
+              <Select value={filterType} onValueChange={(v) => setFilterType(v as typeof filterType)}>
+                <SelectTrigger className="h-9 w-32 shrink-0" aria-label="Channel">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All channels</SelectItem>
+                  <SelectItem value="chat">Chat</SelectItem>
+                  <SelectItem value="email">Email</SelectItem>
+                  <SelectItem value="sms">Text</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+        ) : null}
+      </div>
 
       {/* Main Content */}
       {inboxTab === "messages" ? (
       <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
-      {/* Conversations List */}
-      <div className={`${selectedConversation ? "hidden md:flex" : "flex"} min-h-0 w-full shrink-0 flex-col border-r border-gray-200 bg-white md:w-[22rem] lg:w-96`}>
-        {/* Header */}
-        <div className="p-4 border-b border-gray-200">
-          <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h1 className="text-xl font-bold text-gray-900">Messages</h1>
-              {followUpSettings ? (
-                <p className="text-sm text-gray-500">
-                  {followUpCounts.needs_reply > 0
-                    ? `${followUpCounts.needs_reply} waiting for a reply`
-                    : "Nobody is waiting for a reply"}
-                  {totalUnread > 0 ? ` · ${totalUnread} unread` : ""}
-                </p>
-              ) : totalUnread > 0 && (
-                <p className="text-sm text-gray-500">{totalUnread} unread</p>
-              )}
-            </div>
-            <div className="flex items-center gap-2">
-              <Button 
-                variant="ghost" 
-                size="sm" 
-                onClick={handleRefresh}
-                disabled={refreshing}
-              >
-                <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
-              </Button>
-              <Button 
-                size="sm" 
-                className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto"
-                onClick={handleCompose}
-              >
-                <Plus className="h-4 w-4 mr-1" />
-                Compose
-              </Button>
-            </div>
-          </div>
-          
-          {/* Search & Filter */}
-          <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center">
-            <div className="relative w-full flex-1">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
-              <Input
-                placeholder="Search conversations..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-9"
-              />
-            </div>
-            <Select value={filterType} onValueChange={(v) => setFilterType(v as typeof filterType)}>
-              <SelectTrigger className="w-full sm:w-28">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All</SelectItem>
-                <SelectItem value="chat">Chat</SelectItem>
-                <SelectItem value="email">Email</SelectItem>
-                <SelectItem value="sms">SMS</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          {followUpSettings ? (
-            <InboxFollowUpFilterChips
-              counts={followUpCounts}
-              value={followUpFilter}
-              onChange={handleFollowUpFilterChange}
-            />
-          ) : null}
+      {queueMode ? (
+        /* "Waiting for a reply" fills the inbox; beside an open conversation it becomes the left column. */
+        <div
+          className={`${
+            selectedConversation ? "hidden border-r border-gray-200 md:flex md:w-[22rem] lg:w-96" : "flex w-full"
+          } min-h-0 shrink-0 flex-col`}
+        >
+          <InboxWaitingBoardPanel
+            layout={selectedConversation ? "compact" : "wide"}
+            refreshKey={waitingBoardRefreshKey}
+            now={followUpNow}
+            selectedClientId={selectedConversation && !selectedConversation.isDraft ? selectedConversation.clientId : null}
+            onOpen={handleOpenWaitingItem}
+            onShowAll={() => handleFollowUpFilterChange("all")}
+          />
         </div>
-
+      ) : (
+      <div className={`${selectedConversation ? "hidden md:flex" : "flex"} min-h-0 w-full shrink-0 flex-col border-r border-gray-200 bg-white md:w-[22rem] lg:w-96`}>
         {/* Conversation List */}
         <div className="flex-1 overflow-y-auto">
           {filteredConversations.length === 0 ? (
-            <div className="text-center py-12 text-gray-500">
-              <Mail className="h-12 w-12 mx-auto mb-3 opacity-50" />
+            <div className="px-6 py-12 text-center text-gray-500">
+              <Mail className="mx-auto mb-3 h-10 w-10 opacity-40" />
               {followUpSettings && followUpFilter !== "all" && conversations.length > 0 ? (
                 <>
-                  <p>{followUpFilter === "needs_reply" ? "Nobody is waiting for a reply" : "No conversations here"}</p>
-                  <button type="button" className="text-sm mt-1 text-violet-700 underline" onClick={() => handleFollowUpFilterChange("all")}>
+                  <p className="font-medium text-gray-700">{followUpFilter === "needs_reply" ? "Nobody is waiting for a reply" : "Nothing here"}</p>
+                  <button type="button" className="mt-2 text-sm font-medium text-violet-700 hover:underline" onClick={() => handleFollowUpFilterChange("all")}>
                     Show all conversations
                   </button>
                 </>
+              ) : searchQuery.trim() ? (
+                <p className="font-medium text-gray-700">No one matches that search</p>
               ) : (
                 <>
-                  <p>No conversations yet</p>
-                  <p className="text-sm mt-1">Start by composing a new message</p>
+                  <p className="font-medium text-gray-700">No conversations yet</p>
+                  <p className="mt-1 text-sm">Press New message to write to a customer.</p>
                 </>
               )}
             </div>
           ) : (
-            filteredConversations.map(conv => (
-              <div
+            filteredConversations.map(conv => {
+              const selected = selectedConversation?.clientId === conv.clientId
+              const unread = conv.unreadCount > 0
+              const waiting = followUpSettings && conv.followUp?.needsReply && conv.followUp.waitingSince
+              return (
+              <button
+                type="button"
                 key={conv.clientId}
                 onClick={() => handleSelectConversation(conv)}
-                className={`p-4 border-b border-gray-100 cursor-pointer hover:bg-gray-50 transition-colors ${
-                  selectedConversation?.clientId === conv.clientId ? 'bg-violet-50 border-l-4 border-l-violet-500' : ''
-                } ${conv.unreadCount > 0 ? 'bg-blue-50/50' : ''}`}
+                aria-current={selected ? "true" : undefined}
+                className={`flex w-full gap-3 border-b border-l-[3px] border-b-gray-100 px-4 py-3 text-left transition-colors hover:bg-gray-50 ${
+                  selected ? "border-l-violet-600 bg-violet-50/60" : "border-l-transparent"
+                }`}
               >
-                <div className="flex items-start gap-3">
-                  <div className="w-10 h-10 rounded-full bg-violet-100 text-violet-700 flex items-center justify-center font-medium flex-shrink-0">
-                    {conv.client ? `${conv.client.firstName[0]}${conv.client.lastName[0]}` : '?'}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className={`font-medium truncate ${conv.unreadCount > 0 ? 'text-gray-900' : 'text-gray-700'}`}>
-                        {conv.client ? `${conv.client.firstName} ${conv.client.lastName}` : 'Unknown'}
-                      </p>
-                      <span className="hidden text-xs text-gray-500 flex-shrink-0 sm:inline">
-                        {conv.lastMessage.sentAt 
-                          ? formatLocalDate(new Date(conv.lastMessage.sentAt)) 
-                          : formatLocalDate(new Date(conv.lastMessage.createdAt))}
-                      </span>
-                    </div>
-                    <p className={`text-sm truncate mt-0.5 ${conv.unreadCount > 0 ? 'text-gray-900 font-medium' : 'text-gray-500'}`}>
-                      {shortLinksText(conv.lastMessage.subject || conv.lastMessage.body, shortLinks)}
-                    </p>
-                    <div className="flex items-center gap-2 mt-1">
-                      {conv.lastMessage.channel === "CHAT" ? (
-                        <Badge variant="secondary" className="text-xs bg-violet-50 text-violet-700">
-                          <MessageSquare className="h-3 w-3 mr-1" />
-                          Chat
-                        </Badge>
-                      ) : conv.lastMessage.channel === "EMAIL" ? (
-                        <Badge variant="secondary" className="text-xs bg-blue-50 text-blue-700">
-                          <Mail className="h-3 w-3 mr-1" />
-                          Email
-                        </Badge>
-                      ) : (
-                        <Badge variant="secondary" className="text-xs bg-green-50 text-green-700">
-                          <MessageSquare className="h-3 w-3 mr-1" />
-                          SMS
-                        </Badge>
-                      )}
-                      {conv.unreadCount > 0 && (
-                        <Badge className="bg-violet-600 text-white text-xs">
-                          {conv.unreadCount} new
-                        </Badge>
-                      )}
-                    </div>
-                    {followUpSettings && conv.followUp ? (
-                      <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-1">
-                        <InboxFollowUpTags followUp={conv.followUp} now={followUpNow} />
-                      </div>
-                    ) : null}
-                  </div>
-                </div>
-              </div>
-            ))
+                <span className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gray-100 text-xs font-semibold text-gray-600">
+                  {conv.client ? `${conv.client.firstName[0] ?? ""}${conv.client.lastName[0] ?? ""}` : "?"}
+                  {unread ? <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-violet-600 ring-2 ring-white" aria-label="Unread" /> : null}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-baseline justify-between gap-2">
+                    <span className={`truncate text-sm ${unread ? "font-semibold text-gray-900" : "font-medium text-gray-800"}`}>
+                      {conv.client ? `${conv.client.firstName} ${conv.client.lastName}` : "Unknown"}
+                    </span>
+                    <span className="shrink-0 text-xs text-gray-500">
+                      {formatListTime(conv.lastMessage.sentAt || conv.lastMessage.createdAt)}
+                    </span>
+                  </span>
+                  <span className={`mt-0.5 flex min-w-0 items-center gap-1 text-sm ${unread ? "text-gray-900" : "text-gray-500"}`}>
+                    {conv.lastMessage.channel === "EMAIL" ? (
+                      <Mail className="h-3.5 w-3.5 shrink-0 text-gray-400" aria-label="Email" />
+                    ) : (
+                      <MessageSquare className="h-3.5 w-3.5 shrink-0 text-gray-400" aria-label={conv.lastMessage.channel === "SMS" ? "Text" : "Chat"} />
+                    )}
+                    <span className="truncate">{shortLinksText(conv.lastMessage.subject || conv.lastMessage.body, shortLinks)}</span>
+                  </span>
+                  {followUpSettings && conv.followUp && (waiting || conv.followUp.status === "waiting" || conv.followUp.status === "done" || conv.followUp.assignedTo) ? (
+                    <span className="mt-1.5 flex min-w-0 flex-wrap items-center gap-1">
+                      <InboxFollowUpTags followUp={conv.followUp} now={followUpNow} hideOpen />
+                    </span>
+                  ) : null}
+                </span>
+              </button>
+              )
+            })
           )}
         </div>
       </div>
+      )}
 
       {/* Message View */}
+      {queueMode && !selectedConversation ? null : (
       <div className={`${selectedConversation ? "flex" : "hidden md:flex"} min-h-0 min-w-0 flex-1 flex-col bg-gray-50`}>
         {selectedConversation ? (
           <>
@@ -869,12 +893,24 @@ export default function InboxPage() {
                       Cancel
                     </Button>
                   ) : selectedClient && (
-                    <Link href={`/studio/clients/${selectedClient.id}`} className="w-full sm:w-auto">
-                      <Button variant="outline" size="sm" className="w-full sm:w-auto">
-                        <User className="h-4 w-4 mr-2" />
-                        View Profile
+                    <>
+                      <Link href={`/studio/clients/${selectedClient.id}`} className="w-full sm:w-auto">
+                        <Button variant="outline" size="sm" className="w-full sm:w-auto">
+                          <User className="h-4 w-4 mr-2" />
+                          View profile
+                        </Button>
+                      </Link>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="hidden md:inline-flex"
+                        onClick={() => setSelectedConversation(null)}
+                        aria-label={queueMode ? "Close and go back to the waiting list" : "Close conversation"}
+                        title={queueMode ? "Back to the waiting list" : "Close"}
+                      >
+                        <X className="h-4 w-4" />
                       </Button>
-                    </Link>
+                    </>
                   )}
                 </div>
               </div>
@@ -1083,18 +1119,19 @@ export default function InboxPage() {
                   } ${selectedClient && !selectedClient.phone ? 'opacity-50 cursor-not-allowed' : ''}`}
                 >
                   <MessageSquare className="h-4 w-4" />
-                  <span>SMS</span>
+                  <span>Text</span>
                 </button>
               </div>
               <p className="mb-3 text-xs text-gray-500">
                 {composeType === "chat"
                   ? "Chat stays inside the shared inbox thread."
                   : composeType === "email"
-                    ? "Email sends to the client and is mirrored into this thread."
-                    : "SMS sends to the client and is mirrored into this thread."}
+                    ? "The email goes to the customer and is kept in this thread."
+                    : "The text goes to the customer's phone and is kept in this thread."}
               </p>
               
               <InboxMessageComposer
+                focusKey={composerFocusKey}
                 draftKey={selectedClient?.id || "none"}
                 composeType={composeType}
                 disabled={!selectedClient}
@@ -1107,19 +1144,20 @@ export default function InboxPage() {
           <div className="flex-1 flex items-center justify-center text-gray-500">
             <div className="text-center">
               <Mail className="h-16 w-16 mx-auto mb-4 opacity-30" />
-              <p className="text-lg font-medium">Select a conversation</p>
-              <p className="text-sm">Choose a conversation from the list to view messages</p>
+              <p className="text-lg font-medium text-gray-700">Pick a conversation</p>
+              <p className="text-sm">Choose someone on the left to read and reply.</p>
               <Button 
                 className="mt-4 w-full bg-violet-600 hover:bg-violet-700 sm:w-auto"
                 onClick={handleCompose}
               >
                 <Plus className="h-4 w-4 mr-2" />
-                Start New Conversation
+                New message
               </Button>
             </div>
           </div>
         )}
       </div>
+      )}
     </div>
       ) : (
         /* ==================== SOCIAL INBOX ==================== */
@@ -1524,12 +1562,15 @@ export default function InboxPage() {
 }
 
 const InboxMessageComposer = memo(function InboxMessageComposer({
+  focusKey,
   draftKey,
   composeType,
   disabled,
   sending,
   onSend,
 }: {
+  /** Changes when the reply box should take the cursor (opened from the waiting list). */
+  focusKey: number
   draftKey: string
   composeType: "chat" | "email" | "sms"
   disabled: boolean
@@ -1538,11 +1579,16 @@ const InboxMessageComposer = memo(function InboxMessageComposer({
 }) {
   const [message, setMessage] = useState("")
   const [subject, setSubject] = useState("")
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => {
     setMessage("")
     setSubject("")
   }, [composeType, disabled, draftKey])
+
+  useEffect(() => {
+    if (focusKey > 0 && !disabled) textareaRef.current?.focus({ preventScroll: true })
+  }, [focusKey, disabled, draftKey])
 
   const handleSend = async () => {
     if (!message.trim() || disabled || sending) return
@@ -1569,7 +1615,8 @@ const InboxMessageComposer = memo(function InboxMessageComposer({
 
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
         <Textarea
-          placeholder={`Type your ${composeType === "chat" ? "chat" : composeType === "email" ? "email" : "SMS"} message...`}
+          ref={textareaRef}
+          placeholder={`Type your ${composeType === "chat" ? "chat" : composeType === "email" ? "email" : "text"} message...`}
           value={message}
           onChange={(event) => setMessage(event.target.value)}
           rows={3}
@@ -1619,4 +1666,19 @@ function threadSignature(conversation: Conversation | undefined) {
     conversation.followUp?.lastCustomerMessageAt,
     conversation.followUp?.lastStudioReplyAt,
   ].join("|")
+}
+
+// "2:05 pm" today, "Yesterday", "Mon" this week, "12 Nov" this year, "12 Nov 2025" before.
+function formatListTime(value: string | null | undefined) {
+  if (!value) return ""
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ""
+  const now = new Date()
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  const day = 24 * 60 * 60 * 1000
+  if (date.getTime() >= startOfToday) return formatLocalDateTime(date, { hour: "numeric", minute: "2-digit" })
+  if (date.getTime() >= startOfToday - day) return "Yesterday"
+  if (date.getTime() >= startOfToday - 6 * day) return formatLocalDate(date, { weekday: "short" })
+  if (date.getFullYear() === now.getFullYear()) return formatLocalDate(date, { day: "numeric", month: "short" })
+  return formatLocalDate(date, { day: "numeric", month: "short", year: "numeric" })
 }

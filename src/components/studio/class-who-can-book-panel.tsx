@@ -99,7 +99,7 @@ export function ClassWhoCanBookPanel({
       {event.isEvent ? (
         <p className="rounded-lg bg-gray-50 px-4 py-3 text-sm text-gray-700">
           This class is ticked as an event, so it&apos;s sold on its own at its own price. To let credits pay for it, or to make it a
-          normal class again, use the event ticks above.
+          normal class again, use the event switches in Details.
         </p>
       ) : null}
 
@@ -164,11 +164,11 @@ export function ClassWhoCanBookPanel({
           <>
             {event.isEvent ? null : (
               <Fact label="Special offers that include it">
-                <OfferNames items={covering.specialOffers} href="/studio/marketing?tab=offers&section=links" empty="None live at the moment." />
+                <OfferNames items={covering.specialOffers} href="/studio/offers?section=links" empty="None live at the moment." />
               </Fact>
             )}
             <Fact label="Discount codes that work on it">
-              <OfferNames items={covering.codes} href="/studio/marketing?tab=offers&section=codes" empty="None active at the moment." />
+              <OfferNames items={covering.codes} href="/studio/offers?section=codes" empty="None active at the moment." />
             </Fact>
           </>
         ) : null}

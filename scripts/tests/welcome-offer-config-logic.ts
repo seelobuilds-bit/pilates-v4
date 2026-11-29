@@ -175,14 +175,33 @@ assert.equal(replayed.normal.introOffers[0].label, "Welcome offer")
 assert.equal(welcome.summarizeWelcomeOffers(replayed, reformedLocations)[0].offers[0].fixedPrice, 55)
 assert.deepEqual(welcome.applyWelcomeOfferEdits(reformed, []), reparsed)
 
-// Marketing: one Offers tab; old tabs and pages land on the matching section.
+// Offers & codes has its own page (/studio/offers, 29 Nov 2026). Marketing keeps an Offers tab that
+// shows the summary cards and opens that page; every old address is sent on to the matching section.
 const marketing = read("src/app/(dashboard)/studio/marketing/page.tsx")
 assert.match(marketing, /const MARKETING_TABS = \["automations", "campaigns", "segments", "templates", "social", "offers", "app-notifications"\]/)
 assert.doesNotMatch(marketing, /TabsTrigger value="promotions"/)
-assert.match(marketing, /if \(requestedTab === "promotions"\) \{\s*setActiveTab\("offers"\)\s*setOfferSection\("codes"\)/)
-assert.match(marketing, /<OffersHub key=\{offerSection \|\| "overview"\} initialSection=\{offerSection\} \/>/)
-assert.match(read("src/app/(dashboard)/studio/marketing/offers/page.tsx"), /redirect\("\/studio\/marketing\?tab=offers&section=links"\)/)
-assert.match(read("src/app/(dashboard)/studio/marketing/promotions/page.tsx"), /redirect\("\/studio\/marketing\?tab=offers&section=codes"\)/)
+assert.match(marketing, /const offersAddress = offersPathForOldMarketingLink\(window\.location\.search\)\s*if \(offersAddress\) \{\s*router\.replace\(offersAddress\)/)
+assert.match(marketing, /<TabsContent value="offers">\s*<OffersInMarketing onOpen=\{\(href\) => router\.push\(href\)\} \/>/)
+assert.doesNotMatch(marketing, /<OffersHub/, "offers are set up in one place only: the Offers page")
+assert.equal(overview.OFFERS_PATH, "/studio/offers")
+assert.equal(overview.offersPath(), "/studio/offers")
+assert.equal(overview.offersPath("codes"), "/studio/offers?section=codes")
+assert.equal(overview.offersPath("nonsense"), "/studio/offers")
+for (const key of overview.OFFER_SECTION_KEYS) {
+  assert.equal(overview.offersPathForOldMarketingLink(`?tab=offers&section=${key}`), `/studio/offers?section=${key}`)
+}
+assert.equal(overview.offersPathForOldMarketingLink("?tab=offers"), "/studio/offers")
+assert.equal(overview.offersPathForOldMarketingLink("tab=offers&section=nonsense"), "/studio/offers")
+assert.equal(overview.offersPathForOldMarketingLink("?tab=promotions"), "/studio/offers?section=codes")
+for (const other of ["", "?tab=automations", "?tab=campaigns&section=codes", "?section=codes"]) {
+  assert.equal(overview.offersPathForOldMarketingLink(other), null, `Marketing keeps ${other || "its own address"}`)
+}
+assert.match(read("src/app/(dashboard)/studio/marketing/offers/page.tsx"), /redirect\("\/studio\/offers\?section=links"\)/)
+assert.match(read("src/app/(dashboard)/studio/marketing/promotions/page.tsx"), /redirect\("\/studio\/offers\?section=codes"\)/)
+const offersRoute = read("src/app/(dashboard)/studio/offers/page.tsx")
+assert.match(offersRoute, /<OffersPage initialSection=\{typeof section === "string" \? section : null\} \/>/)
+const offersPage = read("src/components/studio/offers/offers-page.tsx")
+assert.match(offersPage, /<OffersHub key=\{initialSection \|\| "overview"\} initialSection=\{initialSection\} \/>/)
 // balance push (29 Nov 2026): Offers is grouped by what the studio is trying to do and opens on an
 // overview. The section keys in old links are unchanged; gift vouchers are edited here now.
 const hub = read("src/components/studio/offers/offers-hub.tsx")
@@ -198,8 +217,11 @@ for (const key of ["welcome", "links", "codes", "gifts", "qr", "referrals"]) ass
 assert.equal(overview.resolveOfferView(null), "overview")
 assert.equal(overview.resolveOfferView("nonsense"), "overview")
 assert.match(hub, /<GiftCreditSettings \/>/)
-assert.match(read("src/app/(dashboard)/studio/gifts/page.tsx"), /redirect\("\/studio\/marketing\?tab=offers&section=gifts"\)/)
-assert.match(read("src/app/(dashboard)/studio/settings/page.tsx"), /id="gift-credits"[\s\S]{0,700}href="\/studio\/marketing\?tab=offers&section=gifts"/)
+assert.match(read("src/app/(dashboard)/studio/gifts/page.tsx"), /redirect\("\/studio\/offers\?section=gifts"\)/)
+assert.match(read("src/app/(dashboard)/studio/settings/page.tsx"), /id="gift-credits"[\s\S]{0,700}href="\/studio\/offers\?section=gifts"/)
+// The address keeps only the section (no leftover ?tab= from the Marketing days).
+assert.doesNotMatch(hub, /searchParams\.set\("tab"/)
+assert.match(hub, /url\.searchParams\.set\("section", next\)/)
 // The status line on each overview card.
 assert.deepEqual(overview.welcomeStatus({ onSale: true, offers: [{ label: "Intro", packSize: 3, priceLabel: "€45.00" }] }), { text: "On · 3 classes for €45.00", on: true })
 assert.deepEqual(overview.welcomeStatus({ onSale: true, offers: [{ label: "Intro", packSize: 1, priceLabel: null }, { label: "Two", packSize: 2, priceLabel: null }] }), { text: "On · 1 class · +1 more", on: true })
@@ -299,7 +321,7 @@ for (const piece of ['kind: "onSale"', 'kind: "add"', 'kind: "remove"', 'kind: "
 }
 assert.doesNotMatch(welcomeScreen, /href="\/studio\/booking-flow"/, "nothing about the welcome offer needs the Booking flow page any more")
 // The Booking flow page points to the new place, and the welcome offer saves the same setting.
-assert.match(read("src/app/(dashboard)/studio/booking-flow/page.tsx"), /href="\/studio\/marketing\?tab=offers&section=welcome"/)
+assert.match(read("src/app/(dashboard)/studio/booking-flow/page.tsx"), /href="\/studio\/offers\?section=welcome"/)
 const section = read("src/components/studio/offers/welcome-offer-section.tsx")
 assert.match(section, /body: JSON\.stringify\(\{ appConfig: \{ bookingFlowConfig: next, bookingFlowConfigVersion:/)
 assert.match(section, /next = applyWelcomeOfferEdits\(latest\.appConfig\?\.bookingFlowConfig, edits\)/)

@@ -134,3 +134,16 @@ export function buildInboxWaitingBoard<T extends InboxWaitingRowInput>(
     nextCursor: next,
   }
 }
+
+/** How long someone has waited, as a big number and a unit: "5" + "days", "35" + "min", "now". */
+export function splitWaitingTime(since: Date, now: Date) {
+  const minutes = Math.max(0, Math.floor((now.getTime() - since.getTime()) / 60_000))
+  if (minutes < 1) return { value: "now", unit: "" }
+  if (minutes < 60) return { value: String(minutes), unit: "min" }
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return { value: String(hours), unit: hours === 1 ? "hour" : "hours" }
+  const days = Math.floor(hours / 24)
+  if (days < 14) return { value: String(days), unit: days === 1 ? "day" : "days" }
+  if (days < 60) return { value: String(Math.floor(days / 7)), unit: "weeks" }
+  return { value: String(Math.floor(days / 30)), unit: "months" }
+}

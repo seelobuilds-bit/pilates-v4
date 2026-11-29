@@ -103,8 +103,13 @@ export async function GET(request: NextRequest) {
       })
     }
 
-    // "Short links in the inbox" switch (off by default).
-    const display = { shortLinks: await isStudioFeatureOn(studioId, "staff.inboxShortLinks") }
+    // "Short links in the inbox" and "Waiting for a reply board" switches (both off by default).
+    // The board also needs the follow-up tools, so it only counts when they are on.
+    const [shortLinks, waitingBoard] = await Promise.all([
+      isStudioFeatureOn(studioId, "staff.inboxShortLinks"),
+      followUpEnabled ? isStudioFeatureOn(studioId, "staff.inboxWaitingBoard") : Promise.resolve(false),
+    ])
+    const display = { shortLinks, waitingBoard }
 
     if (followUpEnabled) {
       const { conversations, team, schemaReady } = await loadInboxFollowUpConversations(studioId)

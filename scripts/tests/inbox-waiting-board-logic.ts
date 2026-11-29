@@ -7,6 +7,7 @@ import {
   detectPaymentQuestion,
   parseInboxWaitingCursor,
   parseInboxWaitingTag,
+  splitWaitingTime,
   tagInboxWaitingRow,
   type InboxWaitingRowInput,
 } from "../../src/lib/inbox-waiting-board-logic"
@@ -144,5 +145,20 @@ assert.ok(followUpLoader.includes(`m."fromAddress" LIKE 'chat@%'`), "the follow-
 const route = readFileSync("src/app/api/studio/inbox/waiting/route.ts", "utf8")
 assert.ok(route.includes(`session.user.role !== "OWNER"`), "board is for the studio owner, like the inbox")
 assert.ok(route.includes("isInboxFollowUpEnabled") && route.includes("isInboxWaitingBoardEnabled"), "board needs both switches")
+
+// --- Wait time on each card: big number, small unit ------------------------------------------
+{
+  const now = new Date("2026-11-29T12:00:00Z")
+  const ago = (ms: number) => new Date(now.getTime() - ms)
+  assert.deepEqual(splitWaitingTime(ago(20_000), now), { value: "now", unit: "" })
+  assert.deepEqual(splitWaitingTime(ago(35 * 60_000), now), { value: "35", unit: "min" })
+  assert.deepEqual(splitWaitingTime(ago(60 * 60_000), now), { value: "1", unit: "hour" })
+  assert.deepEqual(splitWaitingTime(ago(5 * 3_600_000), now), { value: "5", unit: "hours" })
+  assert.deepEqual(splitWaitingTime(ago(26 * 3_600_000), now), { value: "1", unit: "day" })
+  assert.deepEqual(splitWaitingTime(ago(5 * 86_400_000), now), { value: "5", unit: "days" })
+  assert.deepEqual(splitWaitingTime(ago(21 * 86_400_000), now), { value: "3", unit: "weeks" })
+  assert.deepEqual(splitWaitingTime(ago(90 * 86_400_000), now), { value: "3", unit: "months" })
+  assert.deepEqual(splitWaitingTime(new Date(now.getTime() + 60_000), now), { value: "now", unit: "" }, "clock drift never shows a negative wait")
+}
 
 console.log("inbox waiting board logic: all checks passed")

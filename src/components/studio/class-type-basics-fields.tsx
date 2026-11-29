@@ -3,6 +3,7 @@
 import { Clock, Users } from "lucide-react"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { eventShowsDescription, type ClassEventSettings } from "@/lib/class-event-settings"
 
@@ -53,19 +54,18 @@ export function ClassTypeBasicsFields({
           rows={3}
         />
         {isEvent ? (
-          <label htmlFor="class-event-showDescription" className="flex cursor-pointer items-start gap-2 pt-1">
-            <input
+          <div className="flex items-start justify-between gap-4 pt-1">
+            <label htmlFor="class-event-showDescription" className="min-w-0 cursor-pointer">
+              <span className="block text-sm font-medium text-gray-900">Show the description on the booking page</span>
+              <span className="block text-xs text-gray-500">On its booking link and in your events box.</span>
+            </label>
+            <Switch
               id="class-event-showDescription"
-              type="checkbox"
-              className="mt-0.5 h-4 w-4 shrink-0 accent-violet-600"
               checked={eventShowsDescription(eventSettings)}
-              onChange={(event) => onEventSettingsChange({ ...eventSettings, showDescription: event.target.checked })}
+              onCheckedChange={(checked) => onEventSettingsChange({ ...eventSettings, showDescription: checked })}
+              className="mt-0.5"
             />
-            <span className="text-sm text-gray-700">
-              Show the description on the booking page
-              <span className="block text-xs text-gray-500">Customers see it when they open the event&apos;s booking link and in your events box.</span>
-            </span>
-          </label>
+          </div>
         ) : null}
       </div>
 
