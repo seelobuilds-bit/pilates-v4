@@ -231,6 +231,15 @@ function describeProviderRefundFinalised(parsed: ParsedAuditText, context: Cance
   return amount ? `${who}. ${amount} refunded to the card.` : `${who}. The refund to the card went through.`
 }
 
+/** "FREE" -> "Cancelled in time". For {{cancellationType}} in studio email templates. */
+export function describeCancellationType(type: string | null | undefined) {
+  const key = (type || "").toUpperCase()
+  if (key === "FREE") return "Cancelled in time"
+  if (key === "LATE") return "Late cancellation"
+  if (key === "NO_REFUND") return "Cancelled too late for a refund"
+  return humanizeCode(key)
+}
+
 /**
  * Turns a booking's stored cancellationReason into one or two plain sentences.
  * Returns null when there is nothing worth showing.
@@ -518,7 +527,9 @@ export function formatFriendlyDate(value: Date | string | null | undefined, time
   if (!value) return ""
   const date = typeof value === "string" ? new Date(value) : value
   if (Number.isNaN(date.getTime())) return ""
-  return new Intl.DateTimeFormat("en-GB", { timeZone, weekday: "long", day: "numeric", month: "long" }).format(date)
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone, weekday: "long", day: "numeric", month: "long" }).formatToParts(date)
+  const get = (type: string) => parts.find((part) => part.type === type)?.value || ""
+  return `${get("weekday")} ${get("day")} ${get("month")}`
 }
 
 const TRACKING_PARAMS = /^(utm_[a-z]+|fbclid|gclid|mc_eid|mc_cid|_hsenc|_hsmi|ref_src)$/i
@@ -556,4 +567,79 @@ export function shortLinkLabel(url: string, maxLength = 40) {
   } catch {
     return url.length > maxLength ? `${url.slice(0, maxLength - 1)}…` : url
   }
+}
+
+/** "6:30pm" in the studio's time zone. Same style as the text messages. */
+export function formatFriendlyTime(value: Date | string | null | undefined, timeZone: string) {
+  if (!value) return ""
+  const date = typeof value === "string" ? new Date(value) : value
+  if (Number.isNaN(date.getTime())) return ""
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "numeric", minute: "2-digit", hour12: true }).formatToParts(date)
+  const get = (type: string) => parts.find((part) => part.type === type)?.value || ""
+  const dayPeriod = get("dayPeriod").replace(/\./g, "").replace(/\s/g, "").toLowerCase()
+  return `${get("hour")}:${get("minute")}${dayPeriod}`
+}
+
+/** "Monday 30 November 2026": for expiry dates, where the year matters. */
+export function formatFriendlyDateWithYear(value: Date | string | null | undefined, timeZone: string) {
+  if (!value) return ""
+  const date = typeof value === "string" ? new Date(value) : value
+  if (Number.isNaN(date.getTime())) return ""
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone, weekday: "long", day: "numeric", month: "long", year: "numeric" }).formatToParts(date)
+  const get = (type: string) => parts.find((part) => part.type === type)?.value || ""
+  return `${get("weekday")} ${get("day")} ${get("month")} ${get("year")}`
+}
+
+// ---------------------------------------------------------------------------
+// Long addresses inside emails
+// ---------------------------------------------------------------------------
+
+const URL_IN_TEXT = /https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]]/gi
+
+function escapeAttribute(value: string) {
+  return value.replace(/&(?!amp;|lt;|gt;|quot;|#39;)/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+}
+
+function escapeText(value: string) {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+}
+
+function decodeBasicEntities(value: string) {
+  return value.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+}
+
+/**
+ * In an email's HTML, turns a web address written out as text into a short link:
+ * `https://www.thecurrent.app/reformed/book?promo=X` becomes "Book with your offer"
+ * (when `labels` knows that address) or "thecurrent.app/reformed/book". Addresses
+ * already inside a link, or inside a tag, are left alone. The link still goes to
+ * the same full address, so nothing stops working.
+ */
+export function linkifyEmailHtml(html: string, labels: Record<string, string> = {}, linkColor?: string | null) {
+  if (!html || !/https?:\/\//i.test(html)) return html
+  const knownLabels = new Map<string, string>()
+  for (const [url, label] of Object.entries(labels)) {
+    if (url && label) knownLabels.set(url, label)
+  }
+  const pieces = html.split(/(<[^>]*>)/g)
+  let insideLink = 0
+  let insideSkip = 0
+  const style = linkColor ? ` style="color:${escapeAttribute(linkColor)};"` : ""
+  return pieces
+    .map((piece) => {
+      if (piece.startsWith("<")) {
+        if (/^<a[\s>]/i.test(piece)) insideLink += 1
+        else if (/^<\/a\s*>/i.test(piece)) insideLink = Math.max(0, insideLink - 1)
+        else if (/^<(style|script|title|head)[\s>]/i.test(piece)) insideSkip += 1
+        else if (/^<\/(style|script|title|head)\s*>/i.test(piece)) insideSkip = Math.max(0, insideSkip - 1)
+        return piece
+      }
+      if (insideLink > 0 || insideSkip > 0 || !/https?:\/\//i.test(piece)) return piece
+      return piece.replace(URL_IN_TEXT, (match) => {
+        const url = decodeBasicEntities(match)
+        const label = knownLabels.get(url) || shortLinkLabel(url)
+        return `<a href="${escapeAttribute(url)}"${style}>${escapeText(label)}</a>`
+      })
+    })
+    .join("")
 }

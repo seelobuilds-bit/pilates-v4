@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import {
   describeCancellationReason,
+  describeCancellationType,
   describeCreditNotRestored,
   describeHours,
   describeLedgerReason,
@@ -240,5 +241,41 @@ assert.equal(stripTrackingParams("not a url"), "not a url")
 assert.equal(shortLinkLabel("https://www.thecurrent.app/reformed/account?x=1"), "thecurrent.app/reformed/account")
 assert.equal(shortLinkLabel("https://thecurrent.app/"), "thecurrent.app")
 assert.ok(shortLinkLabel("https://thecurrent.app/" + "a".repeat(80)).endsWith("…"))
+
+assert.equal(describeCancellationType("FREE"), "Cancelled in time")
+assert.equal(describeCancellationType("LATE"), "Late cancellation")
+assert.equal(describeCancellationType("NO_REFUND"), "Cancelled too late for a refund")
+
+
+// --- more dates and email links ------------------------------------------
+{
+  const { formatFriendlyTime, formatFriendlyDateWithYear, linkifyEmailHtml } = require("../../src/lib/plain-words") as typeof import("../../src/lib/plain-words")
+  assert.equal(formatFriendlyTime(new Date("2026-12-02T18:30:00Z"), "Europe/Dublin"), "6:30pm")
+  assert.equal(formatFriendlyTime(new Date("2026-07-02T08:05:00Z"), "Europe/London"), "9:05am")
+  assert.equal(formatFriendlyDateWithYear(new Date("2026-11-30T12:00:00Z"), "Europe/Dublin"), "Monday 30 November 2026")
+
+  const book = "https://www.thecurrent.app/reformed/book?promo=SAVE10&utm_source=x"
+  const html = `<p>Hi Sarah, book here: ${book.replace(/&/g, "&amp;")}. See you!</p><p><a href="${book}">${book}</a></p><style>a{}</style>`
+  const out = linkifyEmailHtml(html, { [book]: "Book with your offer" }, "#123456")
+  assert.match(out, /book here: <a href="https:\/\/www\.thecurrent\.app\/reformed\/book\?promo=SAVE10&amp;utm_source=x" style="color:#123456;">Book with your offer<\/a>\. See you!/)
+  assert.equal((out.match(/<a /g) || []).length, 2, "an address already in a link is not linked twice")
+  assert.equal(linkifyEmailHtml("<p>No links here</p>"), "<p>No links here</p>")
+  assert.match(linkifyEmailHtml("<p>Go to https://thecurrent.app/forms/abc-123</p>"), />thecurrent\.app\/forms\/abc-123<\/a><\/p>$/)
+  assert.equal(linkifyEmailHtml('<img src="https://x.test/a.png">'), '<img src="https://x.test/a.png">')
+}
+
+// --- automation messages: short link text in emails, shorter links in texts
+{
+  const { renderAutomationMessage } = require("../../src/lib/marketing/automation-message") as typeof import("../../src/lib/marketing/automation-message")
+  const vars = { firstName: "Sarah", bookingLink: "https://www.thecurrent.app/reformed/book", formLink: "https://www.thecurrent.app/forms/abc", formTitle: "Health form" }
+  const email = renderAutomationMessage({ channel: "EMAIL", subject: "Hi", body: "Book: {bookingLink}", htmlBody: "<p>Hi {firstName}, book here: {bookingLink}</p>", vars, optOutUrl: null })
+  assert.match(email.htmlBody!, /book here: <a href="https:\/\/www\.thecurrent\.app\/reformed\/book">Book a class<\/a>/)
+  assert.match(email.htmlBody!, /<a href="https:\/\/www\.thecurrent\.app\/forms\/abc">Complete Health form<\/a>/)
+  assert.doesNotMatch(email.htmlBody!, />https:\/\//, "no address shown as text")
+  const plainOnly = renderAutomationMessage({ channel: "EMAIL", subject: "Hi", body: "Hi {firstName}", htmlBody: null, vars, optOutUrl: null })
+  assert.equal((plainOnly.htmlBody!.match(/forms\/abc/g) || []).length, 1, "the form address is not printed as text and again as a link")
+  const text = renderAutomationMessage({ channel: "SMS", subject: null, body: "Book: {bookingLink}", htmlBody: null, vars, optOutUrl: null, smsFooter: "Reply STOP to opt out" })
+  assert.match(text.body, /^Book: www\.thecurrent\.app\/reformed\/book\n\nComplete Health form: www\.thecurrent\.app\/forms\/abc/)
+}
 
 console.log("plain-words logic ok")
