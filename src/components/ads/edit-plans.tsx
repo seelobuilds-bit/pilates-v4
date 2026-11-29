@@ -35,7 +35,7 @@ function PlanCard({ plan, clips, busy, onDecide }: { plan: AdPlanView; clips: Re
           const clip = clips.get(segment.clipId)
           return (
             <li key={index} className="flex gap-3 p-3">
-              <div className="h-14 w-24 shrink-0 overflow-hidden rounded-lg bg-gray-100">
+              <div className="h-16 w-12 shrink-0 overflow-hidden rounded-lg bg-gray-100">
                 {clip?.poster ? (
                   <img src={clip.poster} alt="" className="h-full w-full object-cover" />
                 ) : (

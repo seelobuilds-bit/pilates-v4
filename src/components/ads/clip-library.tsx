@@ -37,11 +37,11 @@ function ClipCard({ clip, onPlay, onRemove, onRetry }: { clip: AdClipView; onPla
   const tags = clip.tags
   return (
     <li className="flex flex-col overflow-hidden rounded-xl border border-gray-200 bg-white">
-      <button type="button" onClick={onPlay} className="group relative block aspect-video w-full bg-gray-100" aria-label={`Play ${clip.title}`}>
+      <button type="button" onClick={onPlay} className="group relative block aspect-[4/5] w-full overflow-hidden bg-gray-900" aria-label={`Play ${clip.title}`}>
         {clip.poster ? (
-          <img src={clip.poster} alt="" className="h-full w-full object-cover" />
+          <img src={clip.poster} alt="" className="absolute inset-0 h-full w-full object-cover" />
         ) : (
-          <span className="flex h-full w-full items-center justify-center text-gray-400">
+          <span className="absolute inset-0 flex items-center justify-center text-gray-500">
             <Film className="h-8 w-8" />
           </span>
         )}
@@ -297,7 +297,7 @@ export function ClipLibrary({ clips, setup, onClipsChange }: { clips: AdClipView
       ) : null}
 
       {clips.length ? (
-        <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
           {clips.map((clip) => (
             <ClipCard key={clip.id} clip={clip} onPlay={() => void play(clip)} onRemove={() => void remove(clip)} onRetry={() => void follow(clip.id)} />
           ))}
