@@ -65,10 +65,10 @@ export function OffersHub({ initialSection }: { initialSection?: string | null }
     if (sectionMissing) setView("overview")
   }, [sectionMissing])
 
-  // On a phone the sections are one row that scrolls sideways: keep the open one in sight.
+  // The shared tabs are one row that scrolls sideways when it runs out of room: keep the open one in sight.
   const tabsRef = useRef<HTMLDivElement | null>(null)
   useEffect(() => {
-    const row = tabsRef.current
+    const row = tabsRef.current?.querySelector<HTMLElement>('[role="radiogroup"]')
     const picked = row?.querySelector<HTMLElement>('[aria-checked="true"]')
     if (!row || !picked) return
     row.scrollTo({ left: Math.max(0, picked.offsetLeft - row.offsetLeft - 12) })
@@ -85,12 +85,11 @@ export function OffersHub({ initialSection }: { initialSection?: string | null }
 
   return (
     <div className="space-y-6">
-      {/* One row that scrolls sideways on a phone, so seven sections don't push the page down. */}
-      <div ref={tabsRef} className="max-sm:-mx-3 max-sm:overflow-x-auto max-sm:px-3 max-sm:pb-1" data-testid="offers-tabs">
+      {/* The shared page tabs: one underlined row, which scrolls sideways on a phone. */}
+      <div ref={tabsRef} data-testid="offers-tabs">
         <SegmentedControl
           label="Offers and codes"
-          look="chips"
-          className="max-sm:w-max max-sm:flex-nowrap"
+          look="tabs"
           value={view}
           onChange={choose}
           options={[
