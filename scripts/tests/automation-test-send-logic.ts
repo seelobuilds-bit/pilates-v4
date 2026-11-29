@@ -37,7 +37,7 @@ const BASE = "https://www.thecurrent.app"
   assert.equal(vars.bookingLink, `${BASE}/riverside/book`, "the studio's real booking link is used")
   assert.equal(vars.firstName, "Charlie", "the owner's own name stands in for the customer")
   assert.equal(vars.inactiveDays, "30", "inactive days follow the automation's setting")
-  assert.equal(vars.date, "Thursday, 1 October 2026", "the sample class is next Thursday, written like a real send")
+  assert.equal(vars.date, "Thursday 1 October 2026", "the sample class is next Thursday, written like a real send")
   assert.equal(vars.time, "9:30 AM")
   assert.equal(vars.formLink, buildAutomationTestLinkUrl(BASE, "form"), "a test never creates a real form request")
   assert.equal(vars.reviewLink, buildAutomationTestLinkUrl(BASE, "review"), "a test never creates a real review request")

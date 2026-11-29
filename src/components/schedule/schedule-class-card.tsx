@@ -219,7 +219,7 @@ export function BookedFaces({
           <ul className="mt-2 max-h-60 space-y-1 overflow-y-auto">
             {people.map((person) => (
               <li key={person.key} className="flex items-center gap-2">
-                <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-violet-100 text-[9px] font-semibold text-violet-700">
+                <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-gray-100 text-[9px] font-semibold text-gray-700">
                   {person.initials}
                 </span>
                 <span className="min-w-0 flex-1 truncate text-gray-800">{person.name}</span>
@@ -396,6 +396,173 @@ export function ScheduleClassCard({
       {waiting > 0 ? (
         <p className={`mt-1.5 font-medium text-amber-700 ${small}`}>{waiting} waiting</p>
       ) : null}
+    </div>
+  )
+}
+
+export type TimelineCardSize = "full" | "short" | "slim"
+
+/**
+ * A class on the day view's timeline. Its height follows the class length, so it shows as
+ * much as fits: the class, time and instructor always; who's booked and how full when there is room.
+ */
+export function TimelineClassCard({
+  cls,
+  size,
+  wide = false,
+  showBookedNames,
+  showLocation = false,
+  locationDotClass = "bg-gray-300",
+  selectMode = false,
+  selected = false,
+  copied = false,
+  onCopy,
+}: {
+  cls: ScheduleCardClass
+  size: TimelineCardSize
+  /** One location on screen, so the card has the whole width. */
+  wide?: boolean
+  showBookedNames: boolean
+  showLocation?: boolean
+  locationDotClass?: string
+  selectMode?: boolean
+  selected?: boolean
+  copied?: boolean
+  onCopy?: (event: React.MouseEvent) => void
+}) {
+  const fillRate = getFillRate(cls)
+  const tone = fillTone(fillRate)
+  const full = cls.capacity > 0 && cls._count.bookings >= cls.capacity
+  const waiting = cls.waitlistCount || 0
+  const showFaces = showBookedNames && cls._count.bookings > 0 && size === "full"
+  const [shownAt] = useState(() => Date.now())
+  const isPast = new Date(cls.endTime).getTime() < shownAt
+  const teacherName = wide
+    ? `${cls.teacher.user.firstName} ${cls.teacher.user.lastName}`.trim()
+    : `${cls.teacher.user.firstName} ${cls.teacher.user.lastName ? `${cls.teacher.user.lastName[0]}.` : ""}`.trim()
+
+  const stateClass = selectMode
+    ? selected
+      ? "bg-violet-50 ring-2 ring-violet-500"
+      : "bg-white hover:bg-gray-50"
+    : copied
+      ? "bg-violet-50 ring-2 ring-violet-400"
+      : "bg-white hover:z-10 hover:border-gray-300 hover:shadow-md"
+
+  const count = (
+    <span className={`shrink-0 text-[11px] font-semibold tabular-nums ${full ? "text-emerald-700" : "text-gray-800"}`}>
+      {cls._count.bookings}/{cls.capacity}
+    </span>
+  )
+
+  const fillStrip = (
+    <div className="absolute inset-x-0 bottom-0 h-[3px] bg-gray-100" aria-hidden="true">
+      <div className={`h-full ${tone.bar}`} style={{ width: `${Math.max(fillRate, cls._count.bookings > 0 ? 6 : 0)}%` }} />
+    </div>
+  )
+  const copyButton =
+    !selectMode && onCopy ? (
+      <button
+        type="button"
+        onClick={onCopy}
+        title="Copy this class so you can paste it onto another day"
+        aria-label={`Copy ${cls.classType.name}`}
+        className={`absolute right-1 top-1 rounded-md bg-white/95 p-1 text-gray-400 shadow-sm ring-1 ring-gray-200 transition hover:bg-violet-100 hover:text-violet-700 focus:opacity-100 ${
+          copied ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+        }`}
+      >
+        <Copy className="h-3.5 w-3.5" />
+      </button>
+    ) : null
+  const frame = `group relative h-full overflow-hidden rounded-lg border border-gray-200 border-l-[3px] ${cls.isEvent ? "border-l-violet-500" : tone.accent} shadow-sm transition motion-reduce:transition-none ${stateClass} ${
+    isPast && !selectMode ? "opacity-75" : ""
+  }`
+
+  // One location on a wide screen: the class, who's booked and how full sit in one row.
+  if (wide && size !== "slim") {
+    return (
+      <div className={`${frame} flex items-start gap-4 px-3 pb-2 pt-2`}>
+        <div className="w-56 min-w-0 shrink-0">
+          <p className="flex min-w-0 items-center gap-1.5 text-[13px] font-semibold leading-tight text-gray-900" title={cls.classType.name}>
+            <span className="truncate">{cls.classType.name}</span>
+            {cls.isEvent ? (
+              <span className="shrink-0 rounded-full bg-violet-100 px-1.5 py-px text-[10px] font-semibold leading-tight text-violet-700">Event</span>
+            ) : null}
+          </p>
+          <p className="mt-0.5 truncate text-xs text-gray-500">
+            <span className="tabular-nums">{formatCompactTimeRange(cls, true)}</span> · {teacherName}
+          </p>
+        </div>
+        <div className="min-w-0 flex-1 pt-0.5">
+          {showBookedNames && cls._count.bookings > 0 ? (
+            <BookedFaces cls={cls} max={12} size="md" />
+          ) : (
+            <span className="text-xs text-gray-500">{cls._count.bookings === 0 ? "No one booked yet" : full ? "Full" : "Booked"}</span>
+          )}
+        </div>
+        <div className="flex shrink-0 items-center gap-2 pr-7 pt-1">
+          {waiting > 0 ? (
+            <span className="rounded-full bg-amber-50 px-1.5 py-px text-[11px] font-medium text-amber-700">{waiting} waiting</span>
+          ) : null}
+          <AlertFlags cls={cls} />
+          <span className={`text-xs font-semibold tabular-nums ${full ? "text-emerald-700" : "text-gray-800"}`}>
+            {cls._count.bookings}/{cls.capacity}
+          </span>
+          {selectMode ? (
+            selected ? <CheckSquare className="h-4 w-4 text-violet-600" /> : <Square className="h-4 w-4 text-gray-300" />
+          ) : null}
+        </div>
+        {fillStrip}
+        {copyButton}
+      </div>
+    )
+  }
+
+  return (
+    <div className={`${frame} flex flex-col px-2 pb-2 pt-1.5`}>
+      <div className="flex items-start justify-between gap-1">
+        <p className="min-w-0 truncate text-[13px] font-semibold leading-tight text-gray-900" title={cls.classType.name}>
+          {cls.classType.name}
+        </p>
+        <div className="flex shrink-0 items-center gap-1">
+          {cls.isEvent ? (
+            <span className="rounded-full bg-violet-100 px-1.5 py-px text-[10px] font-semibold leading-tight text-violet-700">Event</span>
+          ) : null}
+          {size === "slim" ? <AlertFlags cls={cls} /> : null}
+          {selectMode ? (
+            selected ? <CheckSquare className="h-4 w-4 text-violet-600" /> : <Square className="h-4 w-4 text-gray-300" />
+          ) : null}
+          {size === "slim" ? count : null}
+        </div>
+      </div>
+
+      <p className="mt-0.5 flex min-w-0 items-center gap-1 text-[11px] text-gray-500" title={`${teacherName} · ${cls.location.name}`}>
+        <span className="shrink-0 tabular-nums">{formatCompactTimeRange(cls, true)}</span>
+        <span className="shrink-0 text-gray-300">·</span>
+        {showLocation ? <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${locationDotClass}`} aria-hidden="true" /> : null}
+        <span className="truncate">{teacherName}</span>
+      </p>
+
+      {size !== "slim" ? (
+        <div className="mt-auto flex items-center justify-between gap-2 pt-1">
+          {showFaces ? (
+            <BookedFaces cls={cls} max={wide ? 10 : 3} />
+          ) : (
+            <span className="truncate text-[11px] text-gray-500">{cls._count.bookings === 0 ? "No one booked yet" : full ? "Full" : "Booked"}</span>
+          )}
+          <span className="flex shrink-0 items-center gap-1.5">
+            {waiting > 0 ? (
+              <span className="rounded-full bg-amber-50 px-1.5 py-px text-[10px] font-medium text-amber-700">{waiting} waiting</span>
+            ) : null}
+            <AlertFlags cls={cls} />
+            {count}
+          </span>
+        </div>
+      ) : null}
+
+      {/* How full, as a thin strip along the bottom edge */}
+      {fillStrip}
+      {copyButton}
     </div>
   )
 }

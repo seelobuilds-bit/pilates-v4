@@ -9,6 +9,7 @@ import { Switch } from "@/components/ui/switch"
 import { type StudioBookingFlowConfig, parseStudioBookingFlowConfig } from "@/lib/booking-flow-config"
 import * as editing from "@/lib/booking-flow-editing"
 import { availabilityExamples, bookingWindowPreview, previewNames } from "@/lib/booking-settings-preview"
+import { formatLocalDate } from "@/lib/date-locale"
 import { MoreOptions } from "@/components/studio/offers/more-options"
 
 type VisibilityOption = {
@@ -205,7 +206,8 @@ function TimetablePicture() {
   )
 }
 
-const DAY_FORMAT = new Intl.DateTimeFormat("en-IE", { weekday: "short", day: "numeric", month: "short" })
+// Written the studio's way round (day first for Ireland and the UK), like every other date.
+const formatDay = (date: Date) => formatLocalDate(date, { weekday: "short", day: "numeric", month: "short" })
 
 // A bar from today to the last bookable day: who can book how far, in one look.
 function BookingWindowBar({ normal }: { normal: StudioBookingFlowConfig["normal"] }) {
@@ -230,16 +232,16 @@ function BookingWindowBar({ normal }: { normal: StudioBookingFlowConfig["normal"
       <div className="mt-2 flex flex-wrap justify-between gap-x-4 gap-y-1 text-xs text-gray-600">
         <span>Today</span>
         <span>
-          Everyone: up to <span className="font-medium text-gray-900">{DAY_FORMAT.format(preview.everyoneUntil)}</span>
+          Everyone: up to <span className="font-medium text-gray-900">{formatDay(preview.everyoneUntil)}</span>
         </span>
         {preview.membersGetLonger ? (
           <span>
-            Members: up to <span className="font-medium text-gray-900">{DAY_FORMAT.format(preview.membersUntil)}</span>
+            Members: up to <span className="font-medium text-gray-900">{formatDay(preview.membersUntil)}</span>
           </span>
         ) : null}
       </div>
       {preview.opensOn ? (
-        <p className="mt-2 text-xs text-gray-600">Nothing before {DAY_FORMAT.format(preview.opensOn)} can be booked.</p>
+        <p className="mt-2 text-xs text-gray-600">Nothing before {formatDay(preview.opensOn)} can be booked.</p>
       ) : null}
     </div>
   )

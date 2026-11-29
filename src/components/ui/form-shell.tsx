@@ -39,7 +39,17 @@ export interface FormShellProps extends Omit<React.FormHTMLAttributes<HTMLFormEl
 
 function FormShell({ title, description, back, footer, className, children, ...props }: FormShellProps) {
   return (
-    <form className={cn("flex min-h-full flex-col bg-gray-50/50", className)} {...props}>
+    <form
+      className={cn(
+        // The dashboard's content area ends with empty space (to keep the help bubble off the last
+        // line of a page) and says how much in --dash-pad-b. The form reaches down through that
+        // space, so its footer sits on the real bottom edge instead of floating above it. Where
+        // there is no such space (the public demo) the value is 0 and nothing moves.
+        "mb-[calc(-1*var(--dash-pad-b,0px))] flex min-h-[calc(100%+var(--dash-pad-b,0px))] flex-col bg-gray-50/50",
+        className
+      )}
+      {...props}
+    >
       <div className="flex-1 px-3 py-4 sm:px-4 sm:py-5 lg:px-8 lg:py-8">
         <div className="mx-auto w-full max-w-6xl">
           {back ? (
@@ -56,7 +66,10 @@ function FormShell({ title, description, back, footer, className, children, ...p
           <div className="mt-6 space-y-6">{children}</div>
         </div>
       </div>
-      <div className="sticky bottom-0 z-20 border-t border-gray-200 bg-white/95 px-3 py-3 backdrop-blur sm:px-4 lg:px-8">
+      {/* Sticky edges are measured inside the content area's own bottom space, so the footer is
+          pushed down by the same amount to reach the true bottom. Its right side stays clear of the
+          round help button (bottom right of every dashboard page), which would cover the main button. */}
+      <div className="sticky bottom-[calc(-1*var(--dash-pad-b,0px))] z-20 border-t border-gray-200 bg-white/95 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pl-3 pr-[4.75rem] pt-3 backdrop-blur sm:pl-4 sm:pr-[5.75rem] lg:pl-8">
         <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-end gap-2">{footer}</div>
       </div>
     </form>

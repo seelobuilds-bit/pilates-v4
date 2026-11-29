@@ -7,7 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Loader2, MessageSquare, PencilLine, Save, X } from "lucide-react"
-import { dateLocaleFor } from "@/lib/date-locale"
+import { formatLocalDateTime } from "@/lib/date-locale"
 
 export type ClientNoteRecord = {
   id: string
@@ -30,11 +30,11 @@ export type ClientLegacyNoteRecord = {
 
 function formatNoteTimestamp(value: string) {
   const date = new Date(value)
-  return new Intl.DateTimeFormat(dateLocaleFor(), {
+  return formatLocalDateTime(date, {
     dateStyle: "medium",
     timeStyle: "short",
     hour12: true,
-  }).format(date)
+  })
 }
 
 function formatRoleLabel(role: string) {

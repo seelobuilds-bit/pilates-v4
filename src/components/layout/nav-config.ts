@@ -131,7 +131,8 @@ export const studioMenuGroups: NavGroup[] = [
     hint: "How they pay for it",
     links: [
       { href: "/studio/products", label: "Memberships & packs", icon: Ticket },
-      { href: "/studio/marketing?tab=offers", label: "Offers & codes", icon: Tag },
+      // Its own section (the offers page), no longer a tab of Marketing. Old links redirect there.
+      { href: "/studio/offers", label: "Offers & codes", icon: Tag },
     ],
   },
   {

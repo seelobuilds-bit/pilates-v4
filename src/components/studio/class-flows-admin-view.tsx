@@ -50,7 +50,7 @@ import {
   Trash2,
   Video,
 } from "lucide-react"
-import { dateLocaleFor, formatLocalDate, formatLocalDateTime } from "@/lib/date-locale"
+import { formatLocalDate, formatLocalDateTime } from "@/lib/date-locale"
 
 interface Category {
   id: string
@@ -208,12 +208,12 @@ function createEmptyTrainingForm() {
 
 function formatCalendarDate(value: string | null | undefined) {
   if (!value) return ""
-  return new Intl.DateTimeFormat(dateLocaleFor(), {
+  return formatLocalDate(new Date(value), {
     year: "numeric",
     month: "short",
     day: "numeric",
     timeZone: "UTC",
-  }).format(new Date(value))
+  })
 }
 
 export default function ClassFlowsAdminView({

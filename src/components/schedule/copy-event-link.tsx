@@ -48,7 +48,7 @@ export function CopyEventLinkButtons({
           path={bookingPath}
           variant="default"
           size="default"
-          className="bg-violet-600 hover:bg-violet-700"
+          className="bg-violet-600 text-white hover:bg-violet-700"
           onCopied={(url) => setNotice(`Booking link copied: ${url}`)}
         />
         {!bookingPath ? (
