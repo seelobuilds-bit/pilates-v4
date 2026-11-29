@@ -315,14 +315,8 @@ export function buildFillQuietClassesEmail(): MarketingEmailBuilderDocument {
   return {
     version: 1,
     settings: { showHeader: true, showLogo: true, showFooter: true, headerAlign: "left" },
+    // No heading block: the subject line ("A spot is free in tomorrow's Reformer") is the email's headline.
     blocks: [
-      {
-        id: "heading-1",
-        type: "heading",
-        content: "Your usual class has a free spot",
-        align: "left",
-        spacingY: 18,
-      },
       {
         id: "text-1",
         type: "text",

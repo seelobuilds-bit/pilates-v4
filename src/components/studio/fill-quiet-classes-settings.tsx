@@ -135,23 +135,36 @@ export function FillQuietClassesSettingsPanel(props: {
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-3 rounded-lg border border-violet-200 bg-white p-3">
           <p className="text-sm font-medium text-gray-900">Which classes</p>
-          <div className="flex flex-wrap items-end gap-3">
-            <NumberField
-              id="fill-window-start"
-              label="Starting in"
-              value={value.windowStartHours}
-              limits={L.windowStartHours}
-              suffix="to"
-              onChange={(windowStartHours) => set({ windowStartHours })}
-            />
-            <NumberField
-              id="fill-window-end"
-              label={"\u00a0"}
-              value={value.windowEndHours}
-              limits={L.windowEndHours}
-              suffix="hours from now"
-              onChange={(windowEndHours) => set({ windowEndHours })}
-            />
+          <div className="space-y-1.5">
+            <Label htmlFor="fill-window-start">Starting in</Label>
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                id="fill-window-start"
+                type="number"
+                inputMode="numeric"
+                value={value.windowStartHours}
+                min={L.windowStartHours.min}
+                max={L.windowStartHours.max}
+                onChange={(event) =>
+                  set({ windowStartHours: Math.min(L.windowStartHours.max, Math.max(L.windowStartHours.min, Math.floor(Number(event.target.value || 1)))) })
+                }
+                className="w-20 bg-white"
+              />
+              <span className="text-sm text-gray-600">to</span>
+              <Input
+                aria-label="Starting at most this many hours from now"
+                type="number"
+                inputMode="numeric"
+                value={value.windowEndHours}
+                min={L.windowEndHours.min}
+                max={L.windowEndHours.max}
+                onChange={(event) =>
+                  set({ windowEndHours: Math.min(L.windowEndHours.max, Math.max(L.windowEndHours.min, Math.floor(Number(event.target.value || 2)))) })
+                }
+                className="w-20 bg-white"
+              />
+              <span className="text-sm text-gray-600">hours from now</span>
+            </div>
           </div>
           <div className="space-y-1.5">
             <Label>Running low means</Label>

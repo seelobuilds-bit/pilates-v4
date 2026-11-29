@@ -745,7 +745,9 @@ export default function MarketingPage() {
                               )}
                             </p>
                             <p className={`mt-1 text-xs ${automation.stopOnBooking || automation.stopOnReply ? "text-emerald-600" : "text-gray-500"}`}>
-                              Stop behavior: {getStopBehaviorLabel(automation.stopOnBooking, automation.stopOnReply)}
+                              {automation.trigger === "FILL_QUIET_CLASSES"
+                                ? "Never sent to someone already booked, or once the class is full"
+                                : <>Stop behavior: {getStopBehaviorLabel(automation.stopOnBooking, automation.stopOnReply)}</>}
                             </p>
                           </div>
                         </div>
