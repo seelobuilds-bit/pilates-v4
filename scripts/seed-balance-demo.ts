@@ -624,6 +624,9 @@ async function resetExisting() {
   console.log("Removing the previous demo build ...")
   await prisma.$transaction(
     async (tx) => {
+      // Deleting payments checks every booking (Booking.paymentId has no index), which can outlast the
+      // database's 2-minute limit per statement. Lift it for this transaction only.
+      await tx.$executeRawUnsafe("SET LOCAL statement_timeout = '20min'")
       // Rows that only carry the studio id (no link the studio delete would follow).
       await tx.leaderboardWinner.deleteMany({ where: { studioId } })
       await tx.leaderboardEntry.deleteMany({ where: { studioId } })
@@ -662,7 +665,7 @@ async function resetExisting() {
       await tx.studio.delete({ where: { id: studioId } })
       await tx.user.deleteMany({ where: { id: { in: ourUsers.map((row) => row.id) } } })
     },
-    { timeout: 10 * 60 * 1000, maxWait: 60 * 1000 }
+    { timeout: 25 * 60 * 1000, maxWait: 60 * 1000 }
   )
 }
 
