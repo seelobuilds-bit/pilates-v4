@@ -119,7 +119,24 @@ export function DayTimeline<T extends ScheduleCardClass & { locationId: string }
   onColumnClick,
   hours: studioHours,
   dayKey,
+  columnOf,
+  minColumnWidth = MIN_COLUMN_WIDTH,
+  laneMinWidth,
+  highlightColumnId = null,
+  nowColumnId = null,
+  columnActionLabel = "Show only",
 }: {
+  /** Which column a class goes in (default: its location). The week timetable uses the day. */
+  columnOf?: (cls: T) => string
+  minColumnWidth?: number
+  /** When set, a busy column widens so classes at the same time each keep at least this width. */
+  laneMinWidth?: number
+  /** A column drawn a little darker (today in the week timetable). */
+  highlightColumnId?: string | null
+  /** Draw the "now" line in this column only (the week timetable); otherwise across all columns. */
+  nowColumnId?: string | null
+  /** Tooltip on a column's heading, before its name. */
+  columnActionLabel?: string
   classes: T[]
   /** The studio day to show (see studioDayHours); the day's own classes always fit as well. */
   hours?: { start: number; end: number }
@@ -130,7 +147,8 @@ export function DayTimeline<T extends ScheduleCardClass & { locationId: string }
   isToday: boolean
   /** Studio time, for the "now" line. */
   timeZone: string
-  renderCard: (cls: T, size: TimelineCardSize, wide: boolean) => ReactNode
+  /** `lanes`: how many classes share the column's width at that time. */
+  renderCard: (cls: T, size: TimelineCardSize, wide: boolean, lanes: number) => ReactNode
   onColumnClick?: (columnId: string) => void
 }) {
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -150,11 +168,11 @@ export function DayTimeline<T extends ScheduleCardClass & { locationId: string }
     const end = Math.min(24 * 60, Math.ceil(Math.max(base.end, span?.end ?? base.end) / 60) * 60)
     const byColumn = new Map<string, Placed<T>[]>()
     for (const column of columns) {
-      const inColumn = singleColumn ? classes : classes.filter((cls) => cls.locationId === column.id)
+      const inColumn = singleColumn ? classes : classes.filter((cls) => (columnOf ? columnOf(cls) : cls.locationId) === column.id)
       byColumn.set(column.id, placeClasses(inColumn, start))
     }
     return { dayStart: start, dayEnd: end, firstClassMinute: span?.start ?? null, placedByColumn: byColumn }
-  }, [classes, columns, singleColumn, studioHours])
+  }, [classes, columns, singleColumn, studioHours, columnOf])
 
   const height = (dayEnd - dayStart) * PX_PER_MINUTE
   const hours: number[] = []
@@ -171,8 +189,14 @@ export function DayTimeline<T extends ScheduleCardClass & { locationId: string }
     // Only when another day is shown, not on every refresh.
   }, [dayKey, isToday, dayStart])
 
-  const gridColumns = `${GUTTER}px repeat(${Math.max(1, columns.length)}, minmax(${singleColumn ? 0 : MIN_COLUMN_WIDTH}px, 1fr))`
-  const minWidth = singleColumn ? undefined : GUTTER + columns.length * (MIN_COLUMN_WIDTH + 1)
+  // Each column's width: busy columns (several classes at once) get more room when laneMinWidth is set.
+  const columnWidths = columns.map((column) => {
+    const lanes = Math.max(1, ...(placedByColumn.get(column.id) || []).map((item) => item.lanes))
+    return { min: singleColumn ? 0 : Math.max(minColumnWidth, laneMinWidth ? lanes * laneMinWidth : 0), share: laneMinWidth ? lanes : 1 }
+  })
+  const gridColumns = `${GUTTER}px ${columnWidths.map((width) => `minmax(${width.min}px, ${width.share}fr)`).join(" ") || "1fr"}`
+  const minWidth = singleColumn ? undefined : GUTTER + columnWidths.reduce((sum, width) => sum + width.min + 1, 0)
+  const nowTop = showNow && nowMinute !== null ? (nowMinute - dayStart) * PX_PER_MINUTE + 8 : null
 
   return (
     <div
@@ -190,8 +214,10 @@ export function DayTimeline<T extends ScheduleCardClass & { locationId: string }
                   key={column.id}
                   type="button"
                   onClick={() => onColumnClick?.(column.id)}
-                  title={`Show only ${column.name}`}
-                  className="flex min-w-0 items-center gap-1.5 border-l border-gray-100 px-3 py-2 text-left text-sm font-semibold text-gray-800 transition-colors hover:bg-gray-50"
+                  title={`${columnActionLabel} ${column.name}`}
+                  className={`flex min-w-0 items-center gap-1.5 border-l border-gray-100 px-3 py-2 text-left text-sm font-semibold transition-colors ${
+                    column.id === highlightColumnId ? "bg-violet-50 text-violet-700 hover:bg-violet-100" : "text-gray-800 hover:bg-gray-50"
+                  }`}
                 >
                   {column.dot ? <span className={`h-2 w-2 shrink-0 rounded-full ${column.dot}`} aria-hidden="true" /> : null}
                   <span className="min-w-0">
@@ -223,7 +249,7 @@ export function DayTimeline<T extends ScheduleCardClass & { locationId: string }
           {columns.map((column) => (
             <div
               key={column.id}
-              className="relative border-l border-gray-100"
+              className={`relative border-l border-gray-100 ${column.id === highlightColumnId ? "bg-violet-50/40" : ""}`}
               style={{
                 backgroundImage:
                   "linear-gradient(to bottom, rgb(229 231 235) 1px, transparent 1px), linear-gradient(to bottom, rgb(243 244 246) 1px, transparent 1px)",
@@ -238,17 +264,23 @@ export function DayTimeline<T extends ScheduleCardClass & { locationId: string }
                   style={{
                     top: item.top + 8 + 1,
                     height: item.height,
-                    left: `calc(${(item.lane / item.lanes) * 100}% + 4px)`,
-                    width: `calc(${100 / item.lanes}% - 8px)`,
+                    left: `calc(${(item.lane / item.lanes) * 100}% + ${item.lanes > 2 ? 1 : 4}px)`,
+                    width: `calc(${100 / item.lanes}% - ${item.lanes > 2 ? 2 : 8}px)`,
                   }}
                 >
-                  {renderCard(item.cls, item.size, singleColumn && item.lanes === 1)}
+                  {renderCard(item.cls, item.size, singleColumn && item.lanes === 1, item.lanes)}
                 </div>
               ))}
+              {nowColumnId === column.id && nowTop !== null ? (
+                <div className="pointer-events-none absolute inset-x-0 z-[5] flex items-center" style={{ top: nowTop }} aria-hidden="true">
+                  <span className="-ml-1 h-2.5 w-2.5 -translate-y-1/2 rounded-full bg-rose-500" />
+                  <span className="h-px flex-1 -translate-y-1/2 bg-rose-500" />
+                </div>
+              ) : null}
             </div>
           ))}
 
-          {showNow && nowMinute !== null ? (
+          {nowColumnId === null && showNow && nowMinute !== null ? (
             <div
               className="pointer-events-none absolute right-0 z-[5] flex items-center"
               style={{ top: (nowMinute - dayStart) * PX_PER_MINUTE + 8, left: GUTTER - 6 }}

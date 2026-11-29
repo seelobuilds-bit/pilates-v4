@@ -427,7 +427,10 @@ export function TimelineClassCard({
   selected = false,
   copied = false,
   onCopy,
+  showStudioName = false,
 }: {
+  /** Several studios in one column (the week timetable): the second line names the studio. */
+  showStudioName?: boolean
   cls: ScheduleCardClass
   size: TimelineCardSize
   /** One location on screen, so the card has the whole width. */
@@ -549,14 +552,14 @@ export function TimelineClassCard({
       <p className="mt-0.5 flex min-w-0 items-center gap-1 text-[11px] text-gray-500" title={`${teacherName} · ${cls.location.name}`}>
         <span className="shrink-0 tabular-nums">{formatCompactTimeRange(cls, true)}</span>
         <span className="shrink-0 text-gray-300">·</span>
-        {showLocation ? <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${locationDotClass}`} aria-hidden="true" /> : null}
-        <span className="truncate">{teacherName}</span>
+        {showLocation || showStudioName ? <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${locationDotClass}`} aria-hidden="true" /> : null}
+        <span className="truncate">{showStudioName ? cls.location.name : teacherName}</span>
       </p>
 
       {size !== "slim" ? (
         <div className="mt-auto flex items-center justify-between gap-2 pt-1">
           {showFaces ? (
-            <BookedFaces cls={cls} max={wide ? 10 : 3} />
+            <BookedFaces cls={cls} max={wide ? 10 : 2} />
           ) : (
             <span className="truncate text-[11px] text-gray-500">{cls._count.bookings === 0 ? "No one booked yet" : full ? "Full" : "Booked"}</span>
           )}

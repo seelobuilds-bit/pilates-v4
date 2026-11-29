@@ -56,7 +56,7 @@ import {
 } from "@/components/schedule/schedule-class-card"
 import { DayTimeline, studioDayHours } from "@/components/schedule/day-timeline"
 import { ScheduleTimeOffCard, ScheduleWeekGrid, locationDotColors } from "@/components/schedule/schedule-week-grid"
-import { getScheduleWeekDates, groupClassesByWeekday, groupTimeOffByWeekday, mondayFirstDayIndex } from "@/lib/schedule-week"
+import { classWeekdayIndex, getScheduleWeekDates, groupClassesByWeekday, groupTimeOffByWeekday, mondayFirstDayIndex } from "@/lib/schedule-week"
 import { ScheduleDatePickerButton, ScheduleLocationPicker } from "@/components/schedule/schedule-toolbar"
 import { PageToolbar, ToolbarDateNav, ToolbarGroup } from "@/components/ui/page-toolbar"
 import { SegmentedControl } from "@/components/ui/segmented-control"
@@ -141,11 +141,13 @@ interface ClassSwapRequest {
   }
 }
 
-// "timetable" is the view Charlie liked before round 1: one day at a time as rows by start time, one
-// column per location, with the week's days to pick from above it. "day" is the hour-by-hour timeline.
+// "timetable" is the Day view's hour-by-hour timeline spread across the week (one column per day);
+// "day" is that timeline for one day, one column per location.
 type ScheduleView = "week" | "timetable" | "day" | "list"
 
-const WEEKDAY_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+/** Week timetable: each class goes in its day's column (Monday = "0"). */
+const timetableColumnOf = (cls: { startTime: string; timezone?: string | null; location?: { timezone?: string | null } | null }) =>
+  String(classWeekdayIndex(cls))
 
 
 // Per-viewer conveniences only: which view and which location the owner last looked at.
@@ -705,7 +707,7 @@ export default function SchedulePage() {
   const weeklyFillSummary = getFillSummary(filteredClasses)
   const dayClasses = classesByDay[dayIndex] || []
   const dayDate = weekDates[dayIndex]
-  const showsOneDay = viewMode === "day" || viewMode === "timetable"
+  const showsOneDay = viewMode === "day"
   const visibleClasses = viewMode === "list" ? listFilteredClasses : showsOneDay ? dayClasses : filteredClasses
 
   const clearFilters = () => {
@@ -897,7 +899,42 @@ export default function SchedulePage() {
             : ""
   const headerSummary = showsOneDay ? { count: dayClasses.length, ...getFillSummary(dayClasses) } : { count: filteredClasses.length, ...weeklyFillSummary }
 
-  const renderTimelineCard = (cls: ClassSession, size: TimelineCardSize, wide: boolean) => {
+  // Week timetable with every studio: three or more classes at once become slim blocks in the
+  // studio's colour (start time and how full), so the whole week still fits; hover shows the rest.
+  const renderTimelineMini = (cls: ClassSession) => {
+    const timeZone = getSessionTimeZone(cls)
+    const time = formatTimeInTimeZone(cls.startTime, timeZone).replace(/ ?[AP]M$/, "")
+    const full = cls.capacity > 0 && cls._count.bookings >= cls.capacity
+    const title = `${cls.classType.name} · ${formatSessionTimeRange(cls)} · ${cls.location.name} · ${cls.teacher.user.firstName} ${cls.teacher.user.lastName} · ${cls._count.bookings}/${cls.capacity} booked`
+    const block = (
+      <div
+        title={title}
+        className={`relative h-full overflow-hidden rounded-md border bg-white pl-1.5 pt-0.5 text-[10px] leading-tight shadow-sm transition hover:z-10 hover:shadow-md ${
+          selectMode && selectedClasses.has(cls.id) ? "border-violet-500 ring-2 ring-violet-500" : "border-gray-200"
+        }`}
+      >
+        <span className={`absolute inset-y-0 left-0 w-1 ${locationDotMap[cls.locationId] || "bg-gray-300"}`} aria-hidden="true" />
+        <span className="block font-semibold tabular-nums text-gray-800">{time}</span>
+        <span className={`block tabular-nums ${full ? "font-semibold text-emerald-700" : "text-gray-500"}`}>
+          {cls._count.bookings}/{cls.capacity}
+        </span>
+      </div>
+    )
+    if (selectMode) {
+      return (
+        <div role="button" tabIndex={0} aria-label={title} className="h-full cursor-pointer" onClick={(e) => toggleSelectClass(cls.id, e)}>
+          {block}
+        </div>
+      )
+    }
+    return (
+      <Link href={`/studio/schedule/${cls.id}`} aria-label={title} className="block h-full rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400">
+        {block}
+      </Link>
+    )
+  }
+
+  const renderTimelineCard = (cls: ClassSession, size: TimelineCardSize, wide: boolean, studioName = false) => {
     const isSelected = selectedClasses.has(cls.id)
     const card = (
       <TimelineClassCard
@@ -906,6 +943,7 @@ export default function SchedulePage() {
         wide={wide}
         showBookedNames={showBookedNames}
         showLocation={false}
+        showStudioName={studioName}
         locationDotClass={locationDotMap[cls.locationId]}
         selectMode={selectMode}
         selected={isSelected}
@@ -1474,6 +1512,9 @@ export default function SchedulePage() {
                   </>
                 ) : null}
                 {hasActiveFilters ? <span className="text-gray-400"> · filtered</span> : null}
+                {viewMode === "timetable" && showLocationOnCards ? (
+                  <span className="text-gray-400"> · pick a studio above to see each class in full</span>
+                ) : null}
               </p>
               <div className="flex items-center gap-3">
                 <span className="hidden items-center gap-3 text-xs text-gray-400 sm:flex">
@@ -1508,97 +1549,26 @@ export default function SchedulePage() {
               )}
 
               {viewMode === "timetable" && (
-                <div className="space-y-3">
-                  {/* The week's days, so another day is one tap away */}
-                  <div className="grid grid-cols-7 gap-1" role="tablist" aria-label="Day of the week">
-                    {weekDates.map((date, index) => {
-                      const active = index === dayIndex
-                      const isToday = new Date().toDateString() === date.toDateString()
-                      const count = (classesByDay[index] || []).length
-                      return (
-                        <button
-                          key={index}
-                          type="button"
-                          role="tab"
-                          aria-selected={active}
-                          onClick={() => setDayIndex(index)}
-                          className={`rounded-lg px-1 py-1.5 text-center transition ${
-                            active ? "bg-violet-600 text-white" : isToday ? "bg-violet-50 text-violet-700 hover:bg-violet-100" : "text-gray-600 hover:bg-gray-50"
-                          }`}
-                        >
-                          <span className="block text-[10px] font-semibold uppercase tracking-wide">{WEEKDAY_SHORT[index]}</span>
-                          <span className="block text-base font-bold leading-tight">{date.getDate()}</span>
-                          <span className={`block text-[10px] ${active ? "text-white/80" : "text-gray-400"}`}>{count}</span>
-                        </button>
-                      )
-                    })}
-                  </div>
-
-                  {(blockedByDay[dayIndex] || []).length > 0 && (
-                    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                      {(blockedByDay[dayIndex] || []).map((bt) => renderBlockedTime(bt, true))}
-                    </div>
-                  )}
-
-                  {dayClasses.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-gray-200 py-12 text-center">
-                      <p className="font-medium text-gray-700">No classes on this day</p>
-                      <p className="mt-1 text-sm text-gray-500">Use Add to put a class or an event on it.</p>
-                    </div>
-                  ) : (
-                    <>
-                      {/* Phone, or one location: a list by start time */}
-                      <div className={`space-y-4 ${showLocationOnCards ? "md:hidden" : ""}`}>
-                        {dayTimeGroups.map((group) => (
-                          <div key={group.key} className="grid grid-cols-[56px_1fr] gap-3 sm:grid-cols-[72px_1fr]">
-                            <p className="pt-2 text-right text-xs font-semibold tabular-nums text-gray-500">{group.label}</p>
-                            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-                              {group.classes.map((cls) => renderClassCard(cls, "roomy"))}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-
-                      {/* Computer, whole studio: one column per location, rows by start time */}
-                      {showLocationOnCards && (
-                        <div className="app-scrollbar hidden overflow-x-auto pb-1 md:block">
-                          <div
-                            className="grid gap-x-3 gap-y-2"
-                            style={{ gridTemplateColumns: `64px repeat(${dayColumns.length}, minmax(200px, 1fr))`, minWidth: `${64 + dayColumns.length * 212}px` }}
-                          >
-                            <div />
-                            {dayColumns.map((column) => {
-                              const count = dayClasses.filter((cls) => cls.locationId === column.id).length
-                              return (
-                                <button
-                                  key={column.id}
-                                  type="button"
-                                  onClick={() => changeLocation(column.id)}
-                                  title={`Show only ${column.name}`}
-                                  className="sticky top-0 flex items-center gap-1.5 rounded-lg bg-gray-50 px-3 py-2 text-left text-sm font-semibold text-gray-800 hover:bg-violet-50"
-                                >
-                                  <span className={`h-2 w-2 shrink-0 rounded-full ${column.dot || "bg-gray-300"}`} aria-hidden="true" />
-                                  <span className="truncate">{column.name}</span>
-                                  <span className="ml-auto text-xs font-normal text-gray-400">{count}</span>
-                                </button>
-                              )
-                            })}
-                            {dayTimeGroups.map((group) => (
-                              <div key={group.key} className="contents">
-                                <p className="pt-2 text-right text-xs font-semibold tabular-nums text-gray-500">{group.label}</p>
-                                {dayColumns.map((column) => (
-                                  <div key={`${group.key}-${column.id}`} className="space-y-2">
-                                    {group.classes.filter((cls) => cls.locationId === column.id).map((cls) => renderClassCard(cls, "roomy", true))}
-                                  </div>
-                                ))}
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
+                <DayTimeline
+                  classes={filteredClasses}
+                  columns={weekDates.map((date, index) => ({ id: String(index), name: formatLocalDate(date, { weekday: "short", day: "numeric" }), dot: null }))}
+                  columnOf={timetableColumnOf}
+                  hours={studioHours}
+                  dayKey={weekStartKey}
+                  isToday={weekOffset === 0}
+                  highlightColumnId={weekOffset === 0 ? String(todayIndex) : null}
+                  nowColumnId={weekOffset === 0 ? String(todayIndex) : null}
+                  timeZone={dayTimeZone}
+                  minColumnWidth={128}
+                  columnActionLabel="Open"
+                  onColumnClick={(id) => {
+                    setDayIndex(Number(id))
+                    changeView("day")
+                  }}
+                  renderCard={(cls, size, _wide, lanes) =>
+                    showLocationOnCards && lanes > 2 ? renderTimelineMini(cls) : renderTimelineCard(cls, size, false, showLocationOnCards)
+                  }
+                />
               )}
 
               {viewMode === "day" && (
