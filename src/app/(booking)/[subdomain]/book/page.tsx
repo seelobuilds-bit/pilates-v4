@@ -41,7 +41,10 @@ import {
 } from "@/components/booking/booking-waiver-panel"
 import { glideElementIntoView } from "@/lib/booking-glide"
 import { BookingEventsList } from "@/components/booking/booking-events-list"
-import { classEventSettingsFromConfig, creditsMayPayFor } from "@/lib/class-event-settings"
+import { classEventSettingsFromConfig, creditsMayPayFor, publicClassTypeDescription } from "@/lib/class-event-settings"
+import { EventCheckoutSummary, eventAddressLine, eventPlacesLabel } from "@/components/booking/event-checkout-summary"
+import { buildClassLinkReturnTo, withClientAuthReturnTo } from "@/lib/gift-claim-return"
+import { classTypeOfferedAtLocation } from "@/lib/class-type-locations"
 import {
   readRememberedBookingLocation,
   rememberBookingLocation,
@@ -1649,7 +1652,7 @@ export default function BookingPage() {
     async function preselectClassSession() {
       try {
         const res = await fetch(
-          `/api/booking/${subdomain}/slots?classSessionId=${encodeURIComponent(classSessionId)}`,
+          `/api/booking/${subdomain}/slots?classSessionId=${encodeURIComponent(classSessionId)}${bookingLinkCodeFromUrl ? `&link=${encodeURIComponent(bookingLinkCodeFromUrl)}` : ""}`,
           {
             headers: getStoredClientAuthHeaders(subdomain),
             cache: "no-store",
@@ -1687,6 +1690,7 @@ export default function BookingPage() {
       cancelled = true
     }
   }, [
+    bookingLinkCodeFromUrl,
     classSessionIdFromUrl,
     mobileAutoRenewFromUrl,
     mobileQuantityFromUrl,
@@ -2100,6 +2104,18 @@ export default function BookingPage() {
     setStep(STEPS[Math.max(0, STEPS.indexOf(step) - 1)])
   }
 
+  // A member with no password yet (every imported member) who signs in on a class or event checkout
+  // sets one and comes straight back to that checkout, not to their account page.
+  const classLinkReturnTo =
+    !offerTokenFromUrl && step === "checkout" && checkoutIntent === "booking" && selectedSlot && selectedScheduleSlots.length === 0
+      ? buildClassLinkReturnTo(subdomain, {
+          classSessionId: selectedSlot.id,
+          linkCode: classSessionIdFromUrl === selectedSlot.id ? bookingLinkCodeFromUrl : null,
+          embed: false,
+          fromEvents: cameFromEventsBox,
+        })
+      : null
+
   async function handleAuth(e: React.FormEvent) {
     e.preventDefault()
     authRequestVersionRef.current += 1
@@ -2145,7 +2161,7 @@ export default function BookingPage() {
       const data = await res.json()
       if (authMode === "login" && data?.requiresPasswordReset && data?.redirectTo) {
         setAuthLoading(false)
-        router.push(offerTokenFromUrl ? withSpecialOfferReturnTo(data.redirectTo, subdomain, offerTokenFromUrl) : data.redirectTo)
+        router.push(offerTokenFromUrl ? withSpecialOfferReturnTo(data.redirectTo, subdomain, offerTokenFromUrl) : withClientAuthReturnTo(data.redirectTo, classLinkReturnTo))
         return
       }
       if (typeof data?.token !== "string") throw new Error("Failed to create session")
@@ -3655,6 +3671,16 @@ export default function BookingPage() {
   const buyCreditsOnlyEnabled = bookingFlowSettings?.buyCreditsOnlyEnabled !== false
   const publicAvailabilityDisplay = bookingFlowSettings?.publicAvailabilityDisplay || "exact"
   const lowAvailabilityThreshold = bookingFlowSettings?.lowAvailabilityThreshold || 2
+  // The price of one place, as the event checkout charges it (its own drop-in price).
+  const eventPlacePrice =
+    eventCheckout && selectedClass
+      ? calculateBookingFlowPrice({
+          basePrice: selectedClass.price,
+          bookingType: "single",
+          flow: resolvedBookingFlow,
+          offerId: selectedBookingOffer?.id,
+        })
+      : null
 
   const viewToolbar = step !== "checkout" ? (
     <div className="mb-5 space-y-3">
@@ -4076,7 +4102,13 @@ export default function BookingPage() {
             <BookingSelectionSteps
               step={step}
               locations={studioData.locations}
-              classTypes={studioData.classTypes}
+              classTypes={studioData.classTypes.filter((classType) =>
+                classTypeOfferedAtLocation(
+                  classType.bookingFlowConfig,
+                  selectedLocation?.id,
+                  studioData.locations.map((location) => location.id)
+                )
+              )}
               teachers={studioData.teachers}
               visibleDates={visibleDates}
               selectedDate={selectedDate}
@@ -4105,6 +4137,28 @@ export default function BookingPage() {
         {/* Checkout Step */}
         {step === "checkout" && (
           <div className="space-y-4">
+            {/* An event's own page: what, when, where, price, places left and its description. */}
+            {eventCheckout && selectedSlot ? (
+              <EventCheckoutSummary
+                name={selectedSlot.classType.name}
+                description={publicClassTypeDescription(selectedSlot.classType)}
+                startTime={selectedSlot.startTime}
+                endTime={selectedSlot.endTime}
+                timeZone={resolveSlotTimeZone(selectedSlot, studioTimeZone)}
+                locationName={selectedSlot.location.name}
+                address={eventAddressLine(selectedSlot.location)}
+                priceLabel={eventPlacePrice !== null ? formatPrice(eventPlacePrice) : null}
+                placesLabel={eventPlacesLabel({
+                  spotsLeft: selectedSlot.spotsLeft,
+                  isFull: selectedSlot.isFull,
+                  canJoinWaitlist: selectedSlot.canJoinWaitlist,
+                  display: publicAvailabilityDisplay,
+                  lowAvailabilityThreshold,
+                })}
+                isFull={Boolean(selectedSlot.isFull || selectedSlot.spotsLeft <= 0)}
+                primaryColor={primaryColor}
+              />
+            ) : null}
             <fieldset disabled={paymentConfigurationLocked} className="contents">
             {isCreditCheckout ? (
               <Card className="border-0 shadow-none bg-transparent">
@@ -4405,7 +4459,7 @@ export default function BookingPage() {
                         <Label>Password</Label>
                         {authMode === "login" && (
                           <a
-                            href={offerTokenFromUrl ? withSpecialOfferReturnTo(`/${subdomain}/forgot-password`, subdomain, offerTokenFromUrl) : `/${subdomain}/forgot-password`}
+                            href={offerTokenFromUrl ? withSpecialOfferReturnTo(`/${subdomain}/forgot-password`, subdomain, offerTokenFromUrl) : withClientAuthReturnTo(`/${subdomain}/forgot-password`, classLinkReturnTo)}
                             className="text-xs hover:underline"
                             style={accentTextStyle}
                           >

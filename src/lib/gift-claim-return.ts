@@ -55,11 +55,63 @@ export function normalizeVaultVideoReturnTo(value: unknown, subdomain: string) {
   }
 }
 
-/** Where a member may be sent after setting a password: a gift claim, a special offer or a vault video, never anywhere else. */
+// A class or event booking link (/{subdomain}/book?classSessionId=...&link=..., or the same on the
+// website box /{subdomain}/embed) sends members who never set a password (every imported member)
+// through "set a password" and back to that class's checkout, not to their account page (29 Nov 2026).
+const CLASS_SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{6,64}$/
+const CLASS_LINK_CODE_PATTERN = /^[A-Za-z0-9_-]{32}$/
+
+export function buildClassLinkReturnTo(
+  subdomain: string,
+  input: { classSessionId: string; linkCode?: string | null; embed?: boolean; fromEvents?: boolean }
+) {
+  const params = new URLSearchParams({ classSessionId: input.classSessionId })
+  if (input.linkCode && CLASS_LINK_CODE_PATTERN.test(input.linkCode)) params.set("link", input.linkCode)
+  if (input.embed && input.fromEvents) params.set("from", "events")
+  return `/${encodeURIComponent(subdomain)}/${input.embed ? "embed" : "book"}?${params.toString()}`
+}
+
+export function normalizeClassLinkReturnTo(value: unknown, subdomain: string) {
+  if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//")) return null
+  try {
+    const url = new URL(value, "https://class-link-return.local")
+    if (url.origin !== "https://class-link-return.local") return null
+    const match = url.pathname.match(/^\/([^/]+)\/(book|embed)$/)
+    if (!match || match[1] !== encodeURIComponent(subdomain)) return null
+    const classSessionId = url.searchParams.get("classSessionId") || ""
+    if (!CLASS_SESSION_ID_PATTERN.test(classSessionId)) return null
+    return buildClassLinkReturnTo(subdomain, {
+      classSessionId,
+      linkCode: url.searchParams.get("link"),
+      embed: match[2] === "embed",
+      fromEvents: url.searchParams.get("from") === "events",
+    })
+  } catch {
+    return null
+  }
+}
+
+/** Adds ?returnTo= (already normalised) to a forgot/reset password address. */
+export function withClientAuthReturnTo(url: string, returnTo: string | null | undefined) {
+  if (!returnTo) return url
+  return `${url}${url.includes("?") ? "&" : "?"}returnTo=${encodeURIComponent(returnTo)}`
+}
+
+/** What the member goes back to, for the "Back to ..." wording on the password pages. */
+export function clientAuthReturnLabel(returnTo: string | null | undefined) {
+  if (!returnTo) return null
+  if (returnTo.includes("/offer/")) return "offer"
+  if (returnTo.includes("/vault/")) return "video"
+  if (/^\/[^/]+\/(book|embed)\?/.test(returnTo)) return "booking"
+  return "gift"
+}
+
+/** Where a member may be sent after setting a password: a gift claim, a special offer, a vault video or a class booking link, never anywhere else. */
 export function normalizeClientAuthReturnTo(value: unknown, subdomain: string) {
   return (
     normalizeGiftClaimReturnTo(value, subdomain) ??
     normalizeSpecialOfferReturnTo(value, subdomain) ??
-    normalizeVaultVideoReturnTo(value, subdomain)
+    normalizeVaultVideoReturnTo(value, subdomain) ??
+    normalizeClassLinkReturnTo(value, subdomain)
   )
 }

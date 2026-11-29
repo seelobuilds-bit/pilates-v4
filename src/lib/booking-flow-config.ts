@@ -1,4 +1,4 @@
-import { parseClassEventSettings, serializeClassEventSettings, type ClassEventSettings } from "./class-event-settings"
+import { parseClassEventSettings, serializeClassEventSettings, type StoredClassEventSettings } from "./class-event-settings"
 
 export const BOOKING_FLOW_MODES = ["intro", "single", "recurring", "pack"] as const
 
@@ -144,7 +144,7 @@ export type ClassBookingFlowOverride = {
   introOffers?: BookingFlowIntroOffer[] | null
   locationOverrides?: BookingFlowLocationOverride[] | null
   /** Event ticks (see class-event-settings.ts). Not a pricing override. */
-  event?: ClassEventSettings | null
+  event?: StoredClassEventSettings | null
 }
 
 export const DEFAULT_STUDIO_BOOKING_FLOW_CONFIG: StudioBookingFlowConfig = {
