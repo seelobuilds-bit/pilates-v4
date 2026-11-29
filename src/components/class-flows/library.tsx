@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState, type ReactNode } from "react"
+import { createElement, useMemo, useState, type ReactNode } from "react"
 import { FolderPlus, MoreHorizontal, Plus, Search, SearchX, Video } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -14,7 +14,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { cn } from "@/lib/utils"
-import { ClassFlowCategoryIcon } from "./category-icon"
+import { SegmentedControl } from "@/components/ui/segmented-control"
+import { ClassFlowCategoryIcon, categoryIconComponent, safeCategoryColor } from "./category-icon"
 import { DIFFICULTY_OPTIONS, difficultyDotClass, difficultyLabel, type ClassFlowDifficulty } from "./labels"
 import { ClassFlowThumbnail, type ThumbnailContent } from "./thumbnail"
 
@@ -200,34 +201,40 @@ export function ClassFlowLibrary<T extends LibraryItem>({
 
   const shownCount = visibleCategories.reduce((sum, entry) => sum + entry.items.length, 0)
   const totalCount = categories.reduce((sum, category) => sum + category.contents.length, 0)
+  const categoryOptions = [
+    { value: "", label: "All", count: totalCount },
+    ...categories.map((category) => ({
+      value: category.id,
+      label: <span className="block max-w-[12rem] truncate">{category.name}</span>,
+      icon: createElement(categoryIconComponent(category.icon), { strokeWidth: 1.75, "aria-hidden": true }),
+      count: category.count,
+    })),
+  ]
 
   return (
     <div className="space-y-5">
       <div className="space-y-3">
-        <div className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1 scrollbar-none sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
-          <CategoryChip active={selectedCategoryId === ""} onClick={() => onSelectCategory("")} count={totalCount}>
-            All
-          </CategoryChip>
-          {categories.map((category) => (
-            <CategoryChip
-              key={category.id}
-              active={selectedCategoryId === category.id}
-              onClick={() => onSelectCategory(category.id)}
-              count={category.count}
-              icon={<ClassFlowCategoryIcon icon={category.icon} color={category.color} size="sm" />}
-            >
-              {category.name}
-            </CategoryChip>
-          ))}
+        <div className="flex items-start gap-2">
+          <SegmentedControl
+            look="chips"
+            label="Category"
+            value={selectedCategoryId}
+            onChange={onSelectCategory}
+            options={categoryOptions}
+            // Phones: one row that scrolls sideways instead of a tall stack of chips.
+            className="-ml-3 min-w-0 flex-1 pl-3 pb-1 scrollbar-none max-sm:flex-nowrap max-sm:overflow-x-auto sm:ml-0 sm:pl-0"
+          />
           {onNewCategory ? (
-            <button
+            <Button
               type="button"
+              variant="outline"
               onClick={onNewCategory}
-              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-dashed border-gray-300 px-3 text-sm font-medium text-gray-600 transition hover:border-gray-400 hover:text-gray-900"
+              aria-label="New category"
+              className="h-9 shrink-0 rounded-full border-dashed px-3 text-gray-600 hover:text-gray-900"
             >
-              <FolderPlus className="h-4 w-4" />
-              New category
-            </button>
+              <FolderPlus className="h-4 w-4 sm:mr-1.5" />
+              <span className="hidden sm:inline">New category</span>
+            </Button>
           ) : null}
         </div>
 
@@ -279,39 +286,18 @@ export function ClassFlowLibrary<T extends LibraryItem>({
           }
         />
       ) : (
-        <div className="space-y-8">
+        <div className="space-y-5 sm:space-y-6">
           {visibleCategories
             .filter((entry) => !filtering || entry.items.length > 0)
             .map(({ category, items }) => (
-              <section key={category.id} aria-labelledby={`class-flow-category-${category.id}`}>
-                <div className="mb-3 flex items-start gap-3">
-                  <ClassFlowCategoryIcon icon={category.icon} color={category.color} />
-                  <div className="min-w-0 flex-1">
-                    <h2 id={`class-flow-category-${category.id}`} className="text-base font-semibold text-gray-900">
-                      {category.name}
-                      <span className="ml-2 text-sm font-normal text-gray-400">{category.count}</span>
-                    </h2>
-                    {category.description ? (
-                      <p className="mt-0.5 line-clamp-2 text-sm text-gray-500">{category.description}</p>
-                    ) : null}
-                  </div>
-                  {onAddToCategory ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="shrink-0"
-                      aria-label={`${addLabel} to ${category.name}`}
-                      onClick={() => onAddToCategory(category.id)}
-                    >
-                      <Plus className="h-4 w-4 sm:mr-1.5" />
-                      <span className="hidden sm:inline">{addLabel}</span>
-                    </Button>
-                  ) : null}
-                </div>
+              <CategorySection
+                key={category.id}
+                category={category}
+                addLabel={addLabel}
+                onAdd={onAddToCategory ? () => onAddToCategory(category.id) : undefined}
+              >
                 {items.length === 0 ? (
                   <EmptyState
-                    variant="card"
                     size="sm"
                     icon={<Video />}
                     title="Nothing in this category yet"
@@ -344,7 +330,7 @@ export function ClassFlowLibrary<T extends LibraryItem>({
                     ))}
                   </div>
                 )}
-              </section>
+              </CategorySection>
             ))}
         </div>
       )}
@@ -352,35 +338,71 @@ export function ClassFlowLibrary<T extends LibraryItem>({
   )
 }
 
-function CategoryChip({
-  active,
-  onClick,
-  count,
-  icon,
+function classFlowCountLabel(count: number) {
+  return count === 1 ? "1 class flow" : `${count} class flows`
+}
+
+/**
+ * One category as its own panel: a header with the icon, name and count, a stripe in the
+ * category colour down the left, and the cards on a soft grey floor, so two categories
+ * next to each other are easy to tell apart.
+ */
+function CategorySection<T extends LibraryItem>({
+  category,
+  addLabel,
+  onAdd,
   children,
 }: {
-  active: boolean
-  onClick: () => void
-  count: number
-  icon?: ReactNode
+  category: LibraryCategory<T>
+  addLabel: string
+  onAdd?: () => void
   children: ReactNode
 }) {
+  const hex = safeCategoryColor(category.color)
+  const headingId = `class-flow-category-${category.id}`
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      className={cn(
-        "inline-flex h-9 shrink-0 items-center gap-2 rounded-full border pl-1.5 pr-3 text-sm font-medium transition",
-        !icon && "pl-3",
-        active
-          ? "border-gray-900 bg-gray-900 text-white"
-          : "border-gray-200 bg-white text-gray-700 hover:border-gray-300 hover:text-gray-900"
-      )}
+    <section
+      aria-labelledby={headingId}
+      className="relative overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm"
     >
-      {icon ? <span className={cn("rounded-md", active && "bg-white")}>{icon}</span> : null}
-      <span className="max-w-[12rem] truncate">{children}</span>
-      <span className={cn("text-xs tabular-nums", active ? "text-white/70" : "text-gray-400")}>{count}</span>
-    </button>
+      <span
+        aria-hidden="true"
+        className={cn("absolute inset-y-0 left-0 w-1", !hex && "bg-violet-600")}
+        style={hex ? { backgroundColor: hex } : undefined}
+      />
+      <div className="flex items-center gap-3 border-b border-gray-100 py-3.5 pl-5 pr-3 sm:py-4 sm:pl-6 sm:pr-4">
+        <ClassFlowCategoryIcon icon={category.icon} color={category.color} size="lg" />
+        <div className="min-w-0 flex-1">
+          <h2 id={headingId} className="truncate text-base font-semibold leading-tight text-gray-900 sm:text-lg">
+            {category.name}
+          </h2>
+          <p className="mt-0.5 truncate text-sm text-gray-500">
+            {classFlowCountLabel(category.count)}
+            {category.description ? (
+              <>
+                <span aria-hidden="true" className="mx-1.5 text-gray-300">
+                  ·
+                </span>
+                {category.description}
+              </>
+            ) : null}
+          </p>
+        </div>
+        {onAdd ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="shrink-0"
+            aria-label={`${addLabel} to ${category.name}`}
+            onClick={onAdd}
+          >
+            <Plus className="h-4 w-4 sm:mr-1.5" />
+            <span className="hidden sm:inline">{addLabel}</span>
+          </Button>
+        ) : null}
+      </div>
+      <div className="bg-gray-50/80 p-3 pl-4 sm:p-4 sm:pl-5">{children}</div>
+    </section>
   )
 }
