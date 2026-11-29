@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useMemo } from "react"
+import { useState, useEffect, useMemo, useSyncExternalStore } from "react"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import Link from "next/link"
 import { SettingsShortcuts } from "@/components/settings/settings-shortcut"
@@ -58,7 +58,8 @@ import { DayTimeline } from "@/components/schedule/day-timeline"
 import { ScheduleDatePickerButton, ScheduleLocationPicker } from "@/components/schedule/schedule-toolbar"
 import { PageToolbar, ToolbarDateNav, ToolbarGroup } from "@/components/ui/page-toolbar"
 import { SegmentedControl } from "@/components/ui/segmented-control"
-import { dateLocaleFor, formatLocalDate } from "@/lib/date-locale"
+import { formatLocalDate } from "@/lib/date-locale"
+import { formatScheduleDayLabel, formatScheduleWeekLabel } from "@/lib/schedule-period-label"
 
 interface Location {
   id: string
@@ -254,20 +255,9 @@ function groupByStartTime(classes: ClassSession[]) {
   return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([key, group]) => ({ key, ...group }))
 }
 
-/** "23–29 Nov 2026" or "30 Nov – 6 Dec 2026" (month first for US studios). */
-function formatWeekLabel(start: Date, end: Date) {
-  const format = new Intl.DateTimeFormat(dateLocaleFor(), { day: "numeric", month: "short", year: "numeric" })
-  try {
-    return format.formatRange(start, end)
-  } catch {
-    return `${format.format(start)} – ${format.format(end)}`
-  }
-}
-
-/** "Sun 29 Nov 2026" */
-function formatDayLabel(date: Date) {
-  return formatLocalDate(date, { weekday: "short", day: "numeric", month: "short", year: "numeric" })
-}
+// The toolbar's date depends on today's date, which the server (another time zone) may see differently
+// from the browser, so it is written only in the browser.
+const subscribeNever = () => () => {}
 
 function formatBlockedRange(bt: BlockedTime) {
   const options: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit", hour12: true }
@@ -336,6 +326,7 @@ export default function SchedulePage() {
 
   const weekDates = getWeekDates(weekOffset)
   const weekStartKey = weekStartKeyFromOffset(weekOffset)
+  const inBrowser = useSyncExternalStore(subscribeNever, () => true, () => false)
 
   useEffect(() => {
     setCopiedClass(readCopiedScheduleClass())
@@ -952,7 +943,7 @@ export default function SchedulePage() {
     ? getSessionTimeZone(dayClasses[0])
     : resolveClassSessionTimeZone({ locationTimeZone: activeLocations[0]?.timezone })
   // Same box and the same style in every view; only the words change.
-  const periodLabel = viewMode === "day" ? formatDayLabel(dayDate) : formatWeekLabel(weekDates[0], weekDates[6])
+  const periodLabel = viewMode === "day" ? formatScheduleDayLabel(dayDate) : formatScheduleWeekLabel(weekDates[0], weekDates[6])
   const periodHint =
     viewMode === "day"
       ? isDayToday
@@ -1027,7 +1018,7 @@ export default function SchedulePage() {
           <DialogHeader>
             <DialogTitle>Copy this week</DialogTitle>
             <DialogDescription>
-              Copies the {filteredClasses.length} class{filteredClasses.length === 1 ? "" : "es"} showing for {formatWeekLabel(weekDates[0], weekDates[6])} into later
+              Copies the {filteredClasses.length} class{filteredClasses.length === 1 ? "" : "es"} showing for {formatScheduleWeekLabel(weekDates[0], weekDates[6])} into later
               weeks, with the same times, teachers and locations.{hasActiveFilters ? " Only the classes matching your filters are copied." : ""}
             </DialogDescription>
           </DialogHeader>
@@ -1352,8 +1343,8 @@ export default function SchedulePage() {
       <PageToolbar className="mb-4 lg:flex-wrap">
         <div className="flex items-center gap-2">
           <ToolbarDateNav
-            label={periodLabel}
-            hint={periodHint}
+            label={inBrowser ? periodLabel : "\u00a0"}
+            hint={inBrowser ? periodHint : ""}
             onPrevious={() => (viewMode === "day" ? moveDay(-1) : setWeekOffset((prev) => prev - 1))}
             onNext={() => (viewMode === "day" ? moveDay(1) : setWeekOffset((prev) => prev + 1))}
             onToday={goToToday}
@@ -1361,7 +1352,7 @@ export default function SchedulePage() {
             nextLabel={viewMode === "day" ? "Next day" : "Next week"}
             className="min-w-0 flex-1 lg:flex-none"
           />
-          <ScheduleDatePickerButton value={viewMode === "day" ? toDateKey(dayDate) : weekStartKey} onPick={jumpToDate} />
+          <ScheduleDatePickerButton value={inBrowser ? (viewMode === "day" ? toDateKey(dayDate) : weekStartKey) : ""} onPick={jumpToDate} />
         </div>
         <ToolbarGroup align="end" className="flex-nowrap">
           {hasMultipleLocations ? (
