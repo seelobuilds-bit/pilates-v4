@@ -679,7 +679,7 @@ export default function TeacherInboxPage() {
                     key={conv.clientId}
                     onClick={() => handleSelectConversation(conv)}
                     className={`p-4 border-b border-gray-100 cursor-pointer hover:bg-gray-50 transition-colors ${
-                      selectedConversation?.clientId === conv.clientId ? 'bg-violet-50 border-l-4 border-l-violet-500' : ''
+                      selectedConversation?.clientId === conv.clientId ? 'bg-violet-50 border-l-4 border-l-studio-deep' : ''
                     } ${conv.unreadCount > 0 ? 'bg-blue-50/50' : ''}`}
                   >
                     <div className="flex items-start gap-3">

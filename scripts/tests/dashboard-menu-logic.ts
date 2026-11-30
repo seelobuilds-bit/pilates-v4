@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { groupHomeCards } from "../../src/lib/home-layout"
 import { existsSync, readFileSync } from "node:fs"
 import {
   navLinkPath,
@@ -181,3 +182,25 @@ assert.ok(dock.includes(".dash-dock-item:hover > *"), "only what is inside the i
 assert.match(dock, /transform: scale\(1\.07\)/, "the hovered item grows about 7%")
 assert.match(dock, /transform: scale\(1\.03\)/, "its neighbours a touch")
 assert.ok(!/\.dash-dock-item[^{]*\{[^}]*will-change/.test(css), "no will-change: text stays sharp")
+
+// --- Home page: the right-hand cards sit close together (30 Nov) ----------------------------------
+// Wide and narrow cards go in two columns that each pack their own cards, so a long list on the
+// left no longer leaves a gap on the right. Full-width cards break the run.
+{
+  const width = (id: string) => (id === "overview" || id === "stats" ? "full" : id === "todaySchedule" || id === "recentActivity" ? "wide" : "narrow")
+  assert.deepEqual(
+    groupHomeCards(["overview", "stats", "todaySchedule", "atRisk", "comingUp", "recentActivity", "studioStats"], width),
+    [
+      { kind: "full", card: "overview" },
+      { kind: "full", card: "stats" },
+      { kind: "columns", wide: ["todaySchedule", "recentActivity"], narrow: ["atRisk", "comingUp", "studioStats"], order: ["todaySchedule", "atRisk", "comingUp", "recentActivity", "studioStats"] },
+    ],
+    "the usual home page: two full cards, then two packed columns"
+  )
+  // Any set of cards works: some hidden, a full card moved into the middle, only one kind left.
+  assert.deepEqual(groupHomeCards(["atRisk", "stats", "comingUp"], width).map((row) => row.kind), ["columns", "full", "columns"])
+  assert.deepEqual(groupHomeCards(["todaySchedule"], width), [{ kind: "columns", wide: ["todaySchedule"], narrow: [], order: ["todaySchedule"] }])
+  assert.deepEqual(groupHomeCards([], width), [])
+  assert.match(newHome, /className="contents lg:col-span-2 lg:flex lg:min-w-0 lg:flex-col lg:gap-6"/, "one column on a phone, in the person's own order")
+  assert.doesNotMatch(newHome, /lg:row-span-2/, "no shared rows, so no gap")
+}
