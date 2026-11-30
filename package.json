@@ -177,6 +177,7 @@
     "test:embed-fonts": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/embed-fonts-logic.ts",
     "test:cancellation:policy": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/cancellation-policy-logic.ts",
     "test:cancellation:credit-funding": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/cancellation-credit-funding-logic.ts",
+    "test:cancellation:old-balance-credit": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/old-balance-credit-cancel-return-logic.ts",
     "test:cancellation:safety": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/customer-cancellation-safety-logic.ts",
     "test:studio-rules": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/studio-agreed-rules-logic.ts",
     "test:studio-rules:postgres": "npx ts-node -r tsconfig-paths/register --compiler-options '{\"module\":\"CommonJS\",\"baseUrl\":\".\"}' scripts/tests/studio-agreed-rules-postgres-e2e.ts",
