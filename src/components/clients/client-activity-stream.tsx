@@ -16,6 +16,7 @@ import {
 } from "lucide-react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
+import { SegmentedControl } from "@/components/ui/segmented-control"
 import type { ClientActivityCategory, ClientActivityEvent, ClientActivityTone } from "@/lib/client-activity-stream"
 
 interface ActivityResponse {
@@ -138,28 +139,23 @@ export function ClientActivityStream({
           </Button>
         </div>
 
-        <div className="mt-4 flex flex-wrap gap-2">
-          {FILTERS.map((filter) => {
-            const count = countFor(filter.categories)
-            const active = filter.id === filterId
-            if (count === 0 && filter.id !== "all" && !active) return null
-            return (
-              <button
-                key={filter.id}
-                type="button"
-                onClick={() => {
-                  setFilterId(filter.id)
-                  setLimit(PAGE_SIZE)
-                }}
-                className={`rounded-full border px-3 py-1 text-sm font-medium transition ${
-                  active ? "border-gray-900 bg-gray-900 text-white" : "border-gray-200 bg-white text-gray-600 hover:border-gray-300"
-                }`}
-              >
-                {filter.label}
-                {count !== null ? <span className={`ml-1.5 ${active ? "text-gray-300" : "text-gray-400"}`}>{count}</span> : null}
-              </button>
-            )
-          })}
+        <div className="-mx-1 mt-4 overflow-x-auto px-1">
+          <SegmentedControl
+            label="Show"
+            look="chips"
+            size="sm"
+            className="flex-nowrap sm:flex-wrap"
+            value={filterId}
+            onChange={(next) => {
+              setFilterId(next)
+              setLimit(PAGE_SIZE)
+            }}
+            options={FILTERS.flatMap((filter) => {
+              const count = countFor(filter.categories)
+              if (count === 0 && filter.id !== "all" && filter.id !== filterId) return []
+              return [{ value: filter.id, label: filter.label, count: count ?? undefined }]
+            })}
+          />
         </div>
 
         {data && data.cancellationWindowHours ? (
@@ -196,8 +192,8 @@ export function ClientActivityStream({
                       const tone = TONE_STYLES[event.tone]
                       return (
                         <li key={event.id} className="flex gap-3 p-3 sm:gap-4 sm:p-4">
-                          <div className="w-[68px] shrink-0 pt-1 font-mono text-sm tabular-nums text-gray-900" title={event.at}>
-                            {event.timeLabel}
+                          <div className="w-12 shrink-0 pt-1 text-sm font-medium tabular-nums text-gray-900" title={`${event.timeLabel} (to the second)`}>
+                            {event.timeLabel.replace(/^(\d{1,2}:\d{2}):\d{2}$/, "$1")}
                           </div>
                           <div className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${tone.icon}`}>
                             <ActivityIcon event={event} />

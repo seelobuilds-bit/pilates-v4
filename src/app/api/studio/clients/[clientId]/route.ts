@@ -38,6 +38,33 @@ export async function GET(
       return NextResponse.json({ error: "Client not found" }, { status: 404 })
     }
 
+    // The profile header's "Last class" and "Next class": the latest class they came to (or are
+    // booked on that has started) and the next one they are booked on.
+    const now = new Date()
+    const [waiverStatus, lastBooking, nextBooking] = await Promise.all([
+      loadStaffClientWaiverStatus({ studioId: context.studioId, clientId }),
+      db.booking.findFirst({
+        where: {
+          studioId: context.studioId,
+          clientId,
+          status: { in: ["CONFIRMED", "COMPLETED"] },
+          classSession: { startTime: { lt: now } },
+        },
+        orderBy: { classSession: { startTime: "desc" } },
+        select: { classSession: { select: { startTime: true } } },
+      }),
+      db.booking.findFirst({
+        where: {
+          studioId: context.studioId,
+          clientId,
+          status: "CONFIRMED",
+          classSession: { startTime: { gte: now } },
+        },
+        orderBy: { classSession: { startTime: "asc" } },
+        select: { classSession: { select: { startTime: true } } },
+      }),
+    ])
+
     return NextResponse.json({
       ...buildClientEntityResponse({
         client: clientReport.client,
@@ -49,7 +76,11 @@ export async function GET(
         commerce: clientReport.commerce,
       }),
       // Terms and waiver: accepted / not yet, when the studio has a required waiver.
-      waiverStatus: await loadStaffClientWaiverStatus({ studioId: context.studioId, clientId }),
+      waiverStatus,
+      classDates: {
+        lastClassAt: lastBooking?.classSession.startTime.toISOString() ?? null,
+        nextClassAt: nextBooking?.classSession.startTime.toISOString() ?? null,
+      },
     })
   } catch (error) {
     console.error("Error fetching client:", error)
