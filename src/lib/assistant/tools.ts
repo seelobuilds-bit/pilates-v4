@@ -1,5 +1,6 @@
 import type Anthropic from "@anthropic-ai/sdk"
 import { z } from "zod"
+import { BREEZE_DATA_GUIDE, BREEZE_MAX_ROWS, type BreezeQueryResult } from "./data-query"
 import {
   ASSISTANT_MAX_DAYS,
   ASSISTANT_SECTIONS,
@@ -25,6 +26,8 @@ export type AssistantToolContext = {
   reports: Map<number, Promise<Awaited<ReturnType<typeof loadStudioReportForAssistant>>>>
   /** Shows a download card to the owner. */
   showFile: (card: AssistantFileCard) => void
+  /** Runs one read-only query. The database limits it to this owner's studio (data-query.ts). */
+  runQuery: (sql: string) => Promise<BreezeQueryResult>
   /** Keeps a report's outline for this owner's studio and gives back its id. */
   saveReport: (spec: ReportSpec) => Promise<string>
 }
@@ -32,6 +35,23 @@ export type AssistantToolContext = {
 const DAYS_SCHEMA = z.number().int().min(1).max(ASSISTANT_MAX_DAYS)
 const FiguresInput = z.object({ section: z.enum(ASSISTANT_SECTIONS), days: DAYS_SCHEMA })
 const ReportInput = z.object({ report: z.enum(["churn_retention"]), days: DAYS_SCHEMA })
+const QueryInput = z.object({ sql: z.string().min(1).max(6000) })
+
+/** Added to the list only where the database side (add_breeze_reader.sql) is in place. */
+export const ASSISTANT_DATA_TOOL: Anthropic.Beta.BetaTool = {
+  name: "query_studio_data",
+  description:
+    "Looks through this studio's own data with one read-only SQL SELECT, so you can answer anything: any dates, any grouping, any comparison, one named client, one class, one weekday. " +
+    `Up to ${BREEZE_MAX_ROWS} rows come back and a query may run for 10 seconds, so count, sum and group in the query instead of pulling raw rows. If the database refuses a query, read its message, fix the SQL and try again.\n\n` +
+    BREEZE_DATA_GUIDE,
+  strict: true,
+  input_schema: {
+    type: "object",
+    properties: { sql: { type: "string", description: "One SELECT (or WITH ... SELECT) statement. No semicolons." } },
+    required: ["sql"],
+    additionalProperties: false,
+  },
+}
 
 export const ASSISTANT_TOOLS: Anthropic.Beta.BetaTool[] = [
   {
@@ -123,6 +143,7 @@ export function describeToolCall(name: string, input: unknown) {
   }
   if (name === "make_report_pdf") return "Making your report"
   if (name === "create_report") return "Putting your report together"
+  if (name === "query_studio_data") return "Digging through your studio's data"
   return "Looking that up"
 }
 
@@ -168,6 +189,22 @@ export async function runAssistantTool(ctx: AssistantToolContext, name: string, 
         mainFigures: { clients: report.payload.clients ?? null, retention: headlineFields(report.payload.retention), cancelledBookings: report.payload.bookings?.cancelled ?? null },
       }),
     }
+  }
+
+  if (name === "query_studio_data") {
+    const parsed = QueryInput.safeParse(input)
+    if (!parsed.success) return { content: "That query wasn't understood. Send one SELECT statement.", isError: true }
+    const result = await ctx.runQuery(parsed.data.sql)
+    if (!result.ok) return { content: result.problem, isError: true }
+    let rows = result.rows
+    let json = JSON.stringify({ columns: result.columns, rowCount: rows.length, rows })
+    // Too much to read at once: hand back what fits and say so, so the next query can summarise.
+    while (json.length > 60_000 && rows.length > 10) {
+      rows = rows.slice(0, Math.floor(rows.length / 2))
+      json = JSON.stringify({ columns: result.columns, rowCount: rows.length, rows, note: `Only the first ${rows.length} rows are shown because the result was very large. Group or filter in the query to get the full picture.` })
+    }
+    if (result.truncated) json = JSON.stringify({ ...JSON.parse(json), note: `There are more than ${BREEZE_MAX_ROWS} rows. Count, sum or group in the query to cover all of them.` })
+    return { content: json, isError: false }
   }
 
   if (name === "create_report") {

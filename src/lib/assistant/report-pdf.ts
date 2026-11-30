@@ -542,15 +542,15 @@ function drawTable(sheet: Sheet, table: NonNullable<ReportSection["table"]>) {
   const rightAligned = table.columns.map((_, index) => index > 0 && rows.every((row) => !row[index] || looksNumeric(row[index])))
   // Each column asks for the width of its widest cell (capped); the first column takes what is left over.
   const natural = table.columns.map((title, index) =>
-    Math.min(index === 0 ? 220 : 130, Math.max(fonts.bold.widthOfTextAtSize(safeText(fonts.bold, title), 8.5), ...rows.slice(0, 120).map((row) => fonts.body.widthOfTextAtSize(safeText(fonts.body, row[index]), size))) + 14)
+    Math.min(index === 0 ? 220 : 130, Math.max(fonts.bold.widthOfTextAtSize(safeText(fonts.bold, title), 8.5), ...rows.slice(0, 120).map((row) => fonts.body.widthOfTextAtSize(safeText(fonts.body, row[index]), size))) + 22)
   )
   const total = natural.reduce((sum, width) => sum + width, 0)
   const widths = total > CONTENT_W ? natural.map((width) => (width / total) * CONTENT_W) : natural.map((width, index) => (index === 0 ? width + (CONTENT_W - total) : width))
   const starts = widths.map((_, index) => MARGIN + widths.slice(0, index).reduce((sum, width) => sum + width, 0))
   const cell = (text: string, index: number, font: PDFFont, textSize: number, hex: string) => {
-    const fitted = fitText(font, text, textSize, widths[index] - 10)
+    const fitted = fitText(font, text, textSize, widths[index] - (index > 0 ? 16 : 10))
     if (rightAligned[index]) sheet.text(fitted, starts[index] + widths[index] - 4, textSize, font, hex, { right: true })
-    else sheet.text(fitted, starts[index], textSize, font, hex)
+    else sheet.text(fitted, starts[index] + (index > 0 ? 10 : 0), textSize, font, hex)
   }
   const head = () => {
     table.columns.forEach((title, index) => cell(title, index, fonts.bold, 8.5, brand.muted))
@@ -617,15 +617,19 @@ export async function buildCustomReportPdf(input: { brand: Brand; spec: ReportSp
 
   for (const section of spec.sections) {
     // A heading never sits alone at the foot of a page: it moves over with the first thing under it.
-    const firstBlock = section.text
-      ? 60
-      : section.chart
-        ? section.chart.kind === "line" && section.chart.points.length > 1
-          ? 190
-          : Math.ceil(Math.min(section.chart.points.length, 24) / (section.chart.points.length > 12 ? 2 : 1)) * 27 + 16
-        : section.table
-          ? 100
-          : 80
+    const chartHeight = section.chart
+      ? section.chart.kind === "line" && section.chart.points.length > 1
+        ? 190
+        : Math.ceil(Math.min(section.chart.points.length, 24) / (section.chart.points.length > 12 ? 2 : 1)) * 27 + 16
+      : 0
+    const textHeight = section.text ? Math.min(90, wrapText(fonts.body, section.text, 10.5, CONTENT_W).length * 15.5 + 8) : 0
+    const firstBlock = section.chart
+      ? textHeight + chartHeight
+      : section.table
+        ? textHeight + 100
+        : section.insights?.length
+          ? textHeight + Math.min(260, section.insights.reduce((sum, insight) => sum + wrapText(fonts.body, insight, 10, CONTENT_W - 40).length * 14.5 + 5, 17))
+          : Math.max(textHeight, 40)
     sheet.need(46 + firstBlock)
     sheet.rect(MARGIN, sheet.y + 2, 18, 2.5, brand.accent)
     sheet.y += 12

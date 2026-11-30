@@ -72,4 +72,25 @@ assert.ok(!ReportSpecSchema.safeParse({ ...okReport, sections: [] }).success)
 assert.ok(!ReportSpecSchema.safeParse({ ...okReport, sections: [{ heading: "x", chart: { kind: "pie", points: [] } }] }).success)
 assert.ok(!ReportSpecSchema.safeParse({ ...okReport, sections: [{ heading: "x", table: { columns: ["a", "b"], rows: Array.from({ length: 300 }, () => ["1", "2"]) } }] }).success)
 
+// The free data look-up: the wall is in the database file, and the runner never lets the model name a studio.
+const wall = readFileSync(join(process.cwd(), "prisma/sql/add_breeze_reader.sql"), "utf8")
+const views = wall.match(/CREATE OR REPLACE VIEW breeze\.[a-z_]+[\s\S]*?;/g) || []
+assert.ok(views.length >= 10, "the views are defined")
+for (const view of views) {
+  assert.match(view, /WITH \(security_barrier = true\)/, "every view is a security barrier")
+  assert.match(view, /"studioId" = \(SELECT breeze_private\.current_studio\(\)\)/, "every view shows one studio only")
+  assert.doesNotMatch(view, /"(email|phone|password|resetToken|stripe[A-Za-z]*|provider[A-Za-z]*|healthIssues|staffNotes|classNotes|payroll[A-Za-z]*|address|zipCode|birthday|attendeeEmail|toAddress|receiptUrl)"/, "no view exposes contact, payment-provider, health, notes or pay fields")
+}
+assert.match(wall, /CREATE ROLE breeze_reader LOGIN NOINHERIT[^;]*CONNECTION LIMIT 4/)
+assert.match(wall, /REVOKE ALL ON ALL TABLES IN SCHEMA breeze_private FROM PUBLIC, breeze_reader/)
+assert.doesNotMatch(wall, /GRANT[^;]*ON[^;]*public\./i, "the reader is granted nothing on real tables")
+assert.doesNotMatch(wall, /PASSWORD '[^']+'/, "no password is written in the file")
+const runner = readFileSync(join(process.cwd(), "src/lib/assistant/data-query.ts"), "utf8")
+assert.match(runner, /VALUES \(\$\{studioId\}, now\(\) \+ interval '60 seconds'\)/, "the ticket is issued by the server for the session's studio")
+assert.match(runner, /open_scope\(\$1::uuid\)/)
+assert.match(runner, /queryMode: "extended"/, "one prepared statement, so one command")
+assert.match(runner, /SELECT \* FROM \(\\n\$\{prepared\.sql\}\\n\) AS breeze_rows LIMIT/, "wrapped as a sub-select with a row limit")
+assert.match(runner, /await client\.end\(\)/, "the connection is closed before the answer goes on")
+assert.doesNotMatch(runner, /db\.\$(queryRawUnsafe|executeRawUnsafe)/, "the model's SQL never runs on the website's own login")
+
 console.log("Studio assistant logic passed")
