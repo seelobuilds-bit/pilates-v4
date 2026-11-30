@@ -71,7 +71,54 @@ can't be fetched it falls back to a built-in font and the studio's name.
 Rates are in `src/lib/assistant/pricing.ts` (US dollars per million tokens). Cost is stored per
 question in millionths of a dollar. See the PR for measured figures from the `balance` demo studio.
 
-## Not yet (round 2 onwards)
+## Round 2 (30 Nov, on Charlie's word)
+
+**Any report as a PDF.** `create_report` takes the report Breeze writes (`report-spec.ts`: summary,
+headline figures, sections with text, insights, one chart, one table), checks it, saves the outline
+in `StudioAssistantReport` and shows a download card. `GET /api/studio/assistant/reports/[id]`
+draws it on request in the studio's look (`buildCustomReportPdf`). Only the owner's own studio's
+reports can be opened.
+
+**Anything from the studio's own data.** `query_studio_data` runs one SELECT. The wall is in the
+database (`prisma/sql/add_breeze_reader.sql`), not in the prompt:
+
+- a separate login, `breeze_reader`: SELECT on the `breeze` views only, no rights on any real
+  table, cannot switch role, 4 connections at most;
+- every view shows one studio, the one named by a one-time ticket. Only the website's trusted
+  login can issue a ticket (`data-query.ts`, from the session's studio). The reader cannot make,
+  read or guess one, and a transaction can hold only one;
+- no view has contact details, passwords, payment-provider fields, health notes or pay;
+- the query is wrapped as a sub-select with a row limit and sent as one prepared statement, on
+  its own short-lived connection, with a 10 second limit.
+
+`node scripts/prove-breeze-wall.mjs <studio-a> <studio-b>` runs 31 attack checks (other studio's
+rows, real tables, role switching, forged and second tickets, writes, error-leak tricks, the
+connection cap). All 31 passed on staging, through the pooler and directly. The reader's password
+is generated inside the database and kept in `breeze_private.reader_login`, readable only by the
+trusted login, so no new secret is set up anywhere; on its own it opens nothing, because without
+a ticket every view is empty.
+
+**Actions with Approve.** `propose_campaign` only proposes: it works out who the rules match and
+stores a `StudioAssistantAction` (PENDING) shown as a review card. `POST
+/api/studio/assistant/actions/[id]` with `approve` is the owner's own signed-in click; it creates
+the client group and a DRAFT campaign (as the Marketing pages would) and returns its address, and
+the panel opens it. Sending stays the campaign page's own Send. No tool, and nothing in the
+conversation loop, can reach the approve route (`studio-assistant-logic.ts` checks this).
+
+**Model routing** (`routing.ts`). Quick chat: `claude-sonnet-5-5`, low effort. Reports, campaigns
+and analysis: `claude-opus-5-5`, medium effort. Chosen per question from its wording; a short
+"yes, do it" carries on at the level of what it answers. `ASSISTANT_QUICK_MODEL`,
+`ASSISTANT_DEEP_MODEL` and `ASSISTANT_MODEL` (pins both) override.
+
+**Several chats and background jobs.** Every question is a job with its own record
+(`StudioAssistantRun`, status RUNNING until it is done), kept alive with `after()` and stopped only
+by its own time limit, never by the browser leaving. The panel lists the owner's chats, can run
+more than one at once, and shows "Breeze has finished" when a job ends while they are elsewhere.
+What an answer showed (report buttons, review cards) is saved in `cards`, so a chat reopens as it
+was. This is the shape the always-on system needs: tools, memory and rules live in
+`src/lib/assistant/*` with no dependency on the web panel, and a job does not need a browser.
+
+## Not yet
 
 Charlie's direction (30 Nov): no fixed menus. Breeze should answer anything about the studio's own data, so round 2 adds a read-only query tool with isolation enforced by the database (a read-only role, row-level security keyed by a value the server sets per request, no secrets tables, statement time-out, row limit, its own small connection pool), and a general report builder for any topic. It should also do things for the owner (open the page, fill the form in, Approve before saving or sending), and let the owner define what words such as churn mean.
 

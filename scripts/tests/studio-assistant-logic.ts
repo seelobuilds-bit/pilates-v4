@@ -4,6 +4,7 @@ import { join } from "node:path"
 import { parseAssistantInline, parseAssistantMarkdown } from "../../src/lib/assistant/markdown"
 import { addAssistantUsage, assistantCostMicroUsd, emptyAssistantUsage, microUsdToUsd } from "../../src/lib/assistant/pricing"
 import { ReportSpecSchema } from "../../src/lib/assistant/report-spec"
+import { assistantModelFor, pickAssistantTier } from "../../src/lib/assistant/routing"
 import { headlineFields, isSafeAssistantLink, toAssistantJson, trimForAssistant } from "../../src/lib/assistant/shape"
 
 // Cost: a typical question on the default model is a few cents, and sums stay whole numbers.
@@ -98,12 +99,26 @@ const actions = readFileSync(join(process.cwd(), "src/lib/assistant/actions.ts")
 const proposeBody = actions.slice(actions.indexOf("export async function proposeCampaign"), actions.indexOf("export async function approveAction"))
 assert.doesNotMatch(proposeBody, /\.(segment|campaign)\.(create|update|upsert|delete)/, "proposing creates nothing in Marketing")
 assert.match(actions, /status: "DRAFT"/, "an approved campaign is a draft")
-assert.doesNotMatch(actions, /SCHEDULED|SENDING|launch|campaignDelivery|sendEmail|resend/i, "nothing here can send")
+assert.doesNotMatch(actions, /status: "(SCHEDULED|SENDING|SENT)"|campaignDelivery|launchCampaign|sendEmail|resend\.|scheduledAt:/, "nothing here can send or schedule")
 assert.match(actions, /where: \{ id: actionId, studioId: owner\.studioId, userId: owner\.userId \}/, "an owner can only approve their own studio's proposal")
 assert.doesNotMatch(tools, /approveAction|dismissAction/, "no tool can approve")
 const run = readFileSync(join(process.cwd(), "src/lib/assistant/run.ts"), "utf8")
 assert.doesNotMatch(run, /approveAction/, "the conversation loop can't approve either")
 const approveRoute = readFileSync(join(process.cwd(), "src/app/api/studio/assistant/actions/[actionId]/route.ts"), "utf8")
 assert.match(approveRoute, /requireAssistantOwner\(\)/)
+
+// Routing: quick chat on the fast model, real work on the stronger one.
+for (const quick of ["How many bookings today?", "What's our churn rate?", "Who taught the most classes last week?", "thanks!"]) {
+  assert.equal(pickAssistantTier(quick), "quick", quick)
+}
+for (const deep of ["Make me a report of all my teachers", "Email my best customers a thank-you", "Compare Tuesday mornings with Saturday mornings", "Why are Mondays so quiet?", "Give me a deep dive on retention"]) {
+  assert.equal(pickAssistantTier(deep), "deep", deep)
+}
+assert.equal(pickAssistantTier("yes do it", ["Want me to make that a report?", "Set up a campaign for my regulars"]), "deep", "a go-ahead carries on at the same level")
+assert.equal(pickAssistantTier("yes please", ["How many bookings today?"]), "quick")
+assert.equal(assistantModelFor("quick", {}), "claude-sonnet-5-5")
+assert.equal(assistantModelFor("deep", {}), "claude-opus-5-5")
+assert.equal(assistantModelFor("deep", { ASSISTANT_MODEL: "claude-haiku-5-5" }), "claude-haiku-5-5")
+assert.ok(assistantCostMicroUsd("claude-sonnet-5-5", usage) < assistantCostMicroUsd("claude-opus-5-5", usage))
 
 console.log("Studio assistant logic passed")

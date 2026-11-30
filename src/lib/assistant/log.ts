@@ -7,6 +7,9 @@ import { assistantCostMicroUsd } from "./pricing"
 
 export type AssistantToolCallLog = { name: string; input: unknown; ok: boolean; ms: number }
 export type AssistantRunStatus = "DONE" | "FAILED" | "LIMIT" | "DECLINED"
+export type AssistantRunCards = { files: unknown[]; actions: unknown[] }
+/** A question still marked as being answered after this long did not finish (the server stopped). */
+const RUNNING_GIVE_UP_MS = 6 * 60 * 1000
 
 const QUESTIONS_PER_HOUR = 40
 
@@ -84,5 +87,105 @@ export async function saveAssistantReport(owner: { studioId: string; userId: str
 /** A saved report, only ever for the owner's own studio. */
 export async function loadAssistantReport(studioId: string, id: string) {
   return db.studioAssistantReport.findFirst({ where: { id, studioId }, select: { id: true, title: true, spec: true } })
+}
+
+/** Marks a question as being answered. The job then runs to the end even if the owner looks away. */
+export async function startAssistantRun(input: { owner: { studioId: string; userId: string }; conversationId: string; question: string; model: string }) {
+  const row = await db.studioAssistantRun.create({
+    data: {
+      studioId: input.owner.studioId,
+      userId: input.owner.userId,
+      conversationId: input.conversationId,
+      question: input.question.slice(0, 4000),
+      status: "RUNNING",
+      model: input.model,
+    },
+    select: { id: true },
+  })
+  return row.id
+}
+
+export async function finishAssistantRun(
+  id: string,
+  input: { answer: string | null; status: AssistantRunStatus; toolCalls: AssistantToolCallLog[]; model: string | null; usage: AssistantUsage; durationMs: number; cards: AssistantRunCards }
+) {
+  await db.studioAssistantRun.update({
+    where: { id },
+    data: {
+      answer: input.answer ? input.answer.slice(0, 20_000) : null,
+      status: input.status,
+      toolCalls: JSON.parse(JSON.stringify(input.toolCalls.slice(0, 40))),
+      model: input.model,
+      inputTokens: input.usage.inputTokens,
+      outputTokens: input.usage.outputTokens,
+      cacheReadTokens: input.usage.cacheReadTokens,
+      cacheWriteTokens: input.usage.cacheWriteTokens,
+      costMicroUsd: assistantCostMicroUsd(input.model, input.usage),
+      durationMs: input.durationMs,
+      cards: JSON.parse(JSON.stringify(input.cards)),
+    },
+  })
+}
+
+function shownStatus(status: string, createdAt: Date) {
+  return status === "RUNNING" && Date.now() - createdAt.getTime() > RUNNING_GIVE_UP_MS ? "FAILED" : status
+}
+
+/** This owner's chats, newest first: the first question is the chat's name. */
+export async function listAssistantConversations(owner: { studioId: string; userId: string }) {
+  const rows = await db.studioAssistantRun.findMany({
+    where: { studioId: owner.studioId, userId: owner.userId },
+    orderBy: { createdAt: "desc" },
+    take: 300,
+    select: { conversationId: true, question: true, status: true, createdAt: true },
+  })
+  const chats = new Map<string, { id: string; title: string; updatedAt: string; questions: number; running: boolean }>()
+  for (const row of rows) {
+    const chat = chats.get(row.conversationId)
+    const running = shownStatus(row.status, row.createdAt) === "RUNNING"
+    if (!chat) chats.set(row.conversationId, { id: row.conversationId, title: row.question.slice(0, 80), updatedAt: row.createdAt.toISOString(), questions: 1, running })
+    else {
+      // Rows arrive newest first, so the last one seen is the chat's first question.
+      chat.title = row.question.slice(0, 80)
+      chat.questions += 1
+      chat.running ||= running
+    }
+  }
+  return [...chats.values()].slice(0, 30)
+}
+
+/** One chat, oldest first, with what each answer showed and where each review card stands now. */
+export async function loadAssistantConversation(owner: { studioId: string; userId: string }, conversationId: string) {
+  const rows = await db.studioAssistantRun.findMany({
+    where: { studioId: owner.studioId, userId: owner.userId, conversationId },
+    orderBy: { createdAt: "asc" },
+    take: 80,
+    select: { id: true, question: true, answer: true, status: true, cards: true, createdAt: true },
+  })
+  const cardsOf = (row: (typeof rows)[number]) => (row.cards && typeof row.cards === "object" ? (row.cards as unknown as Partial<AssistantRunCards>) : {})
+  const actionIds = rows.flatMap((row) => (cardsOf(row).actions ?? []).map((card) => (card as { id?: unknown }).id)).filter((id): id is string => typeof id === "string")
+  const actions = actionIds.length
+    ? await db.studioAssistantAction.findMany({ where: { id: { in: actionIds }, studioId: owner.studioId }, select: { id: true, status: true, result: true } })
+    : []
+  const actionState = new Map(actions.map((action) => [action.id, action]))
+  return rows.map((row) => {
+    const cards = cardsOf(row)
+    return {
+      id: row.id,
+      question: row.question,
+      answer: row.answer ?? "",
+      status: shownStatus(row.status, row.createdAt),
+      files: Array.isArray(cards.files) ? cards.files : [],
+      actions: (Array.isArray(cards.actions) ? cards.actions : []).map((card) => {
+        const current = actionState.get((card as { id: string }).id)
+        const campaignId = (current?.result as { campaignId?: string } | null)?.campaignId
+        return {
+          ...(card as object),
+          ...(current?.status === "APPROVED" ? { state: "approved", url: campaignId ? `/studio/marketing/campaigns/${campaignId}` : undefined } : {}),
+          ...(current?.status === "DISMISSED" || current?.status === "REPLACED" ? { state: "dismissed" } : {}),
+        }
+      }),
+    }
+  })
 }
 

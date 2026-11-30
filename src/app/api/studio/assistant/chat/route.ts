@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server"
+import { after, NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 import {
   ASSISTANT_NO_STORE,
@@ -11,9 +11,11 @@ import {
 import {
   assistantSpendThisMonthMicroUsd,
   isAssistantBusyForStudio,
+  finishAssistantRun,
   loadAssistantHistory,
   recordAssistantRun,
   saveAssistantReport,
+  startAssistantRun,
 } from "@/lib/assistant/log"
 import { emptyAssistantUsage } from "@/lib/assistant/pricing"
 import { proposeCampaign } from "@/lib/assistant/actions"
@@ -33,7 +35,7 @@ const Body = z.object({
   conversationId: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/),
 })
 
-type WireEvent = AssistantEvent | { t: "done"; status: string } | { t: "error"; text: string }
+type WireEvent = AssistantEvent | { t: "run"; id: string } | { t: "done"; status: string } | { t: "error"; text: string }
 
 // POST: one question from the owner. The answer comes back a line at a time (one JSON object
 // per line) so the words appear as they are written.
@@ -77,6 +79,14 @@ export async function POST(request: NextRequest) {
   if (!studio) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
 
   const dataReady = await isBreezeDataReady()
+  // Keeps the function alive until the job has finished and saved, even when the browser has
+  // stopped listening. Never left to run loose: a paused job would hold database connections.
+  let jobFinished: () => void = () => undefined
+  const jobDone = new Promise<void>((resolve) => {
+    jobFinished = resolve
+  })
+  after(() => jobDone)
+
   const encoder = new TextEncoder()
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
@@ -98,11 +108,27 @@ export async function POST(request: NextRequest) {
         // Awaited: nothing is left running after the reply has gone.
         await recordAssistantRun({ owner, conversationId, question, answer: text, status: "LIMIT", toolCalls: [], model: null, usage: emptyAssistantUsage(), durationMs: Date.now() - started }).catch(() => null)
         send({ t: "done", status: "LIMIT" })
+        jobFinished()
         controller.close()
         return
       }
 
+      // From here the question is a job with its own record: it runs to the end and saves its
+      // answer even if the owner closes the panel, switches chat or leaves the page. The panel
+      // picks the result up from the record when it comes back.
+      const cards: { files: unknown[]; actions: unknown[] } = { files: [], actions: [] }
+      const emit = (event: AssistantEvent) => {
+        if (event.t === "file") cards.files.push(event.file)
+        // A newer version of a proposal replaces the one before it.
+        if (event.t === "action") cards.actions = [event.action]
+        send(event)
+      }
+      // Stopped only by its own time limit, never by the browser going away.
+      const job = new AbortController()
+      let runId: string | null = null
       try {
+        runId = await startAssistantRun({ owner, conversationId, question, model: assistantModel() })
+        send({ t: "run", id: runId })
         const result = await runAssistantTurn({
           studioId: owner.studioId,
           studioContext: assistantStudioContext({ name: studio.name, currency: studio.stripeCurrency, timeZone: studio.timezone, ownerFirstName: owner.firstName }),
@@ -117,28 +143,30 @@ export async function POST(request: NextRequest) {
             return proposeCampaign(owner, conversationId, proposal)
           },
           runQuery: dataReady ? (sql) => runBreezeQuery(owner.studioId, sql) : undefined,
-          emit: send,
-          signal: request.signal,
+          emit,
+          signal: job.signal,
           deadline: started + LOOP_BUDGET_MS,
         })
-        // The record is written before the reply ends, so no work outlives the request.
-        await recordAssistantRun({
-          owner,
-          conversationId,
-          question,
+        // The record is written before the job ends, so no work outlives it.
+        await finishAssistantRun(runId, {
           answer: result.answer || null,
           status: result.status,
           toolCalls: result.toolCalls,
           model: result.model,
           usage: result.usage,
           durationMs: Date.now() - started,
+          cards,
         }).catch((error) => console.error("[assistant] could not save the record", error instanceof Error ? error.message : error))
         send({ t: "done", status: result.status })
       } catch (error) {
         console.error("[assistant]", error instanceof Error ? `${error.name}: ${error.message}` : "unknown error")
-        await recordAssistantRun({ owner, conversationId, question, answer: null, status: "FAILED", toolCalls: [], model: assistantModel(), usage: emptyAssistantUsage(), durationMs: Date.now() - started }).catch(() => null)
+        if (runId) {
+          await finishAssistantRun(runId, { answer: null, status: "FAILED", toolCalls: [], model: assistantModel(), usage: emptyAssistantUsage(), durationMs: Date.now() - started, cards }).catch(() => null)
+        }
         send({ t: "error", text: "Something went wrong. Please try again." })
       } finally {
+        job.abort()
+        jobFinished()
         try {
           controller.close()
         } catch {

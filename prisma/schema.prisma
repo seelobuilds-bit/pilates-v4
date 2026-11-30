@@ -7250,7 +7250,7 @@ model StudioAssistantRun {
   conversationId   String
   question         String
   answer           String?
-  /// DONE | FAILED | LIMIT | DECLINED
+  /// RUNNING (still being answered) | DONE | FAILED | LIMIT | DECLINED
   status           String   @default("DONE")
   /// [{ name, input, ok, ms }]: every look-up the assistant made for this question.
   toolCalls        Json?
@@ -7262,6 +7262,8 @@ model StudioAssistantRun {
   /// Millionths of a US dollar.
   costMicroUsd     Int      @default(0)
   durationMs       Int?
+  /// What the answer showed besides words: { files: [...], actions: [...] }.
+  cards            Json?
   createdAt        DateTime @default(now())
 
   @@index([studioId, createdAt])

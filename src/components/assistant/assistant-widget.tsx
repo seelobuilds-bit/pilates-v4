@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
-import { ArrowUp, Check, FileDown, FileText, Headphones, HeartPulse, Mail, RotateCcw, TrendingUp, Users, X, type LucideIcon } from "lucide-react"
+import { ArrowUp, Check, MessagesSquare, Plus, FileDown, FileText, Headphones, HeartPulse, Mail, TrendingUp, Users, X, type LucideIcon } from "lucide-react"
 import { buildShades, resolveStudioPrimaryColor } from "@/lib/brand-color"
 import { parseAssistantMarkdown, type AssistantBlock, type AssistantInline } from "@/lib/assistant/markdown"
 
@@ -29,7 +29,7 @@ type ActionCard = {
   state?: "approved" | "dismissed"
   url?: string
 }
-type ChatMessage = { id: string; role: "owner" | "assistant"; text: string; files: FileCard[]; actions?: ActionCard[]; failed?: boolean }
+type ChatMessage = { id: string; role: "owner" | "assistant"; text: string; files: FileCard[]; actions?: ActionCard[]; failed?: boolean; /** Still being answered at the other end. */ pending?: boolean }
 
 const STORE_KEY = "current.assistant.v1"
 /** Not a page: a link Breeze writes when the owner needs a person. It opens the support chat. */
@@ -277,44 +277,142 @@ function CampaignCard({ card, onDecided }: { card: ActionCard; onDecided: (chang
   )
 }
 
+type ChatState = { messages: ChatMessage[]; sending: boolean; status: string; loaded: boolean }
+type ChatSummary = { id: string; title: string; updatedAt: string; questions: number; running: boolean }
+type ServerTurn = { id: string; question: string; answer: string; status: string; files: FileCard[]; actions: ActionCard[] }
+
+const EMPTY_CHAT: ChatState = { messages: [], sending: false, status: "", loaded: false }
+
+function messagesFromTurns(turns: ServerTurn[]): ChatMessage[] {
+  return turns.flatMap((turn) => [
+    { id: `${turn.id}-q`, role: "owner" as const, text: turn.question, files: [] },
+    {
+      id: `${turn.id}-a`,
+      role: "assistant" as const,
+      text: turn.answer || (turn.status === "FAILED" ? "That one didn't finish, sorry. Ask me again?" : ""),
+      files: (turn.files ?? []).filter((file) => isReportUrl(file.url)),
+      actions: turn.actions ?? [],
+      failed: turn.status === "FAILED",
+      pending: turn.status === "RUNNING",
+    },
+  ])
+}
+
+function timeAgo(iso: string) {
+  const minutes = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000))
+  if (minutes < 1) return "just now"
+  if (minutes < 60) return `${minutes} min ago`
+  if (minutes < 60 * 24) return `${Math.round(minutes / 60)} h ago`
+  return `${Math.round(minutes / (60 * 24))} d ago`
+}
+
 export function AssistantWidget({ brandColor, studioName, firstName }: { brandColor?: string; studioName?: string | null; firstName?: string | null }) {
   const pathname = usePathname()
   const shades = useMemo(() => buildShades(resolveStudioPrimaryColor(brandColor)), [brandColor])
   const [open, setOpen] = useState(false)
-  const [messages, setMessages] = useState<ChatMessage[]>([])
-  const [conversationId, setConversationId] = useState("")
+  const [view, setView] = useState<"chat" | "list">("chat")
+  const [chats, setChats] = useState<Record<string, ChatState>>({})
+  const [chatList, setChatList] = useState<ChatSummary[]>([])
+  const [activeId, setActiveId] = useState("")
+  const [unread, setUnread] = useState<string[]>([])
   const [input, setInput] = useState("")
-  const [sending, setSending] = useState(false)
-  const [status, setStatus] = useState("")
   const [notice, setNotice] = useState("")
   const endRef = useRef<HTMLDivElement>(null)
-  const abortRef = useRef<AbortController | null>(null)
+  // What the owner is looking at right now, for jobs that finish while they are elsewhere.
+  const viewing = useRef({ open: false, activeId: "", view: "chat" as "chat" | "list" })
+  viewing.current = { open, activeId, view }
 
-  // Pick the conversation back up after a page reload in the same tab.
+  const chat = chats[activeId] ?? EMPTY_CHAT
+  const { messages, sending, status } = chat
+  const stillWorking = messages.some((message) => message.pending)
+
+  const updateChat = useCallback((id: string, change: (chat: ChatState) => ChatState) => {
+    setChats((all) => ({ ...all, [id]: change(all[id] ?? EMPTY_CHAT) }))
+  }, [])
+  const setMessages = useCallback(
+    (change: (list: ChatMessage[]) => ChatMessage[]) => updateChat(activeId, (current) => ({ ...current, messages: change(current.messages) })),
+    [activeId, updateChat]
+  )
+
+  // Pick the same chat back up after a page reload in this tab.
   useEffect(() => {
-    let saved: { conversationId?: string; messages?: ChatMessage[] } | null = null
+    let saved: { activeId?: string } | null = null
     try {
       saved = JSON.parse(window.sessionStorage.getItem(STORE_KEY) || "null")
     } catch {
       saved = null
     }
-    setConversationId(saved?.conversationId || newId())
-    if (Array.isArray(saved?.messages)) setMessages(saved.messages.slice(-40))
+    setActiveId(typeof saved?.activeId === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(saved.activeId) ? saved.activeId : newId())
   }, [])
 
   useEffect(() => {
-    if (!conversationId || sending) return
+    if (!activeId) return
     try {
-      window.sessionStorage.setItem(STORE_KEY, JSON.stringify({ conversationId, messages: messages.slice(-40) }))
+      window.sessionStorage.setItem(STORE_KEY, JSON.stringify({ activeId }))
     } catch {
       // Private windows may refuse storage; the chat still works.
     }
-  }, [conversationId, messages, sending])
+  }, [activeId])
+
+  const loadChat = useCallback(
+    async (id: string) => {
+      try {
+        const response = await fetch(`/api/studio/assistant/conversations/${id}`)
+        if (!response.ok) return
+        const data = (await response.json()) as { turns?: ServerTurn[] }
+        const fromServer = messagesFromTurns(Array.isArray(data.turns) ? data.turns : [])
+        let finishedElsewhere = false
+        setChats((all) => {
+          const current = all[id] ?? EMPTY_CHAT
+          // An answer being written on this screen right now is fresher than the saved copy.
+          if (current.sending) return all
+          finishedElsewhere = current.messages.some((message) => message.pending) && !fromServer.some((message) => message.pending)
+          return { ...all, [id]: { ...current, messages: fromServer, loaded: true } }
+        })
+        const now = viewing.current
+        if (finishedElsewhere && !(now.open && now.view === "chat" && now.activeId === id)) setUnread((list) => (list.includes(id) ? list : [...list, id]))
+      } catch {
+        // Offline for a moment: the next look will catch up.
+      }
+    },
+    []
+  )
+
+  const loadList = useCallback(async () => {
+    try {
+      const response = await fetch("/api/studio/assistant/conversations")
+      if (!response.ok) return
+      const data = (await response.json()) as { conversations?: ChatSummary[] }
+      setChatList(Array.isArray(data.conversations) ? data.conversations : [])
+    } catch {
+      // Not vital.
+    }
+  }, [])
+
+  // Open a chat: fetch what was said in it (it may have been finished in the background).
+  useEffect(() => {
+    if (open && activeId && !chat.loaded && !chat.sending) void loadChat(activeId)
+  }, [open, activeId, chat.loaded, chat.sending, loadChat])
+
+  // A job that was still running when the chat was loaded: look again every few seconds.
+  useEffect(() => {
+    if (!activeId || !stillWorking || sending) return
+    const timer = window.setInterval(() => void loadChat(activeId), 5000)
+    return () => window.clearInterval(timer)
+  }, [activeId, stillWorking, sending, loadChat])
+
+  useEffect(() => {
+    if (open && view === "list") void loadList()
+  }, [open, view, loadList])
+
+  useEffect(() => {
+    if (open && view === "chat" && activeId) setUnread((list) => (list.includes(activeId) ? list.filter((id) => id !== activeId) : list))
+  }, [open, view, activeId, messages])
 
   useEffect(() => {
     // Only a conversation follows its newest line; the welcome screen stays at its top.
-    if (open && messages.length > 0) endRef.current?.scrollIntoView({ block: "end" })
-  }, [open, messages, status])
+    if (open && view === "chat" && messages.length > 0) endRef.current?.scrollIntoView({ block: "end" })
+  }, [open, view, messages, status])
 
   useEffect(() => {
     if (!open) return
@@ -349,42 +447,48 @@ export function AssistantWidget({ brandColor, studioName, firstName }: { brandCo
     })
   }, [])
 
-  const startOver = useCallback(() => {
-    abortRef.current?.abort()
-    setMessages([])
-    setConversationId(newId())
-    setStatus("")
+  const startNewChat = useCallback(() => {
+    setActiveId(newId())
+    setView("chat")
+    setInput("")
+  }, [])
+
+  const openChat = useCallback((id: string) => {
+    setActiveId(id)
+    setView("chat")
   }, [])
 
   const ask = useCallback(
     async (raw: string) => {
       const question = raw.trim()
-      if (!question || sending || !conversationId) return
+      // The chat this question belongs to, wherever the owner goes next.
+      const id = activeId
+      if (!question || !id || (chats[id]?.sending ?? false)) return
       const answerId = newId()
       setInput("")
-      setSending(true)
-      setStatus("")
-      setMessages((list) => [
-        ...list,
-        { id: newId(), role: "owner", text: question, files: [] },
-        { id: answerId, role: "assistant", text: "", files: [] },
-      ])
+      updateChat(id, (current) => ({
+        ...current,
+        loaded: true,
+        sending: true,
+        status: "",
+        messages: [...current.messages, { id: newId(), role: "owner", text: question, files: [] }, { id: answerId, role: "assistant", text: "", files: [] }],
+      }))
       const patch = (change: (message: ChatMessage) => ChatMessage) =>
-        setMessages((list) => list.map((message) => (message.id === answerId ? change(message) : message)))
+        updateChat(id, (current) => ({ ...current, messages: current.messages.map((message) => (message.id === answerId ? change(message) : message)) }))
+      const setStatus = (text: string) => updateChat(id, (current) => ({ ...current, status: text }))
       const fail = (text: string) => patch((message) => ({ ...message, text: message.text ? `${message.text}\n\n${text}` : text, failed: true }))
+      let finished = false
 
-      const controller = new AbortController()
-      abortRef.current = controller
       try {
         const response = await fetch("/api/studio/assistant/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ question, conversationId }),
-          signal: controller.signal,
+          body: JSON.stringify({ question, conversationId: id }),
         })
         if (!response.ok || !response.body) {
           const data = await response.json().catch(() => null)
           fail(typeof data?.error === "string" ? data.error : "Something went wrong. Please try again.")
+          finished = true
           return
         }
         const reader = response.body.getReader()
@@ -400,9 +504,8 @@ export function AssistantWidget({ brandColor, studioName, firstName }: { brandCo
           }
           if (event.t === "status" && event.text) setStatus(event.text)
           else if (event.t === "delta" && event.text) {
-            setStatus("")
             const text = event.text
-            patch((message) => ({ ...message, text: message.text + text }))
+            updateChat(id, (current) => ({ ...current, status: "", messages: current.messages.map((message) => (message.id === answerId ? { ...message, text: message.text + text } : message)) }))
           } else if (event.t === "file" && event.file && isReportUrl(event.file.url)) {
             const file = event.file
             patch((message) => ({ ...message, files: [...message.files, file] }))
@@ -410,7 +513,11 @@ export function AssistantWidget({ brandColor, studioName, firstName }: { brandCo
             const action = event.action
             // A newer version replaces the card before it in this answer.
             patch((message) => ({ ...message, actions: [action] }))
-          } else if (event.t === "error") fail(event.text || "Something went wrong. Please try again.")
+          } else if (event.t === "done") finished = true
+          else if (event.t === "error") {
+            fail(event.text || "Something went wrong. Please try again.")
+            finished = true
+          }
         }
         for (;;) {
           const { done, value } = await reader.read()
@@ -422,20 +529,30 @@ export function AssistantWidget({ brandColor, studioName, firstName }: { brandCo
         }
         handle(buffer)
       } catch {
-        if (!controller.signal.aborted) fail("I lost the connection. Please try again.")
+        // The line dropped, but the job carries on at the other end: mark it and check back for the result.
       } finally {
-        setSending(false)
-        setStatus("")
+        if (finished) {
+          updateChat(id, (current) => ({ ...current, sending: false, status: "" }))
+          const now = viewing.current
+          if (!(now.open && now.view === "chat" && now.activeId === id)) setUnread((list) => (list.includes(id) ? list : [...list, id]))
+        } else {
+          updateChat(id, (current) => ({
+            ...current,
+            sending: false,
+            status: "",
+            messages: current.messages.map((message) => (message.id === answerId ? { ...message, pending: true } : message)),
+          }))
+        }
       }
     },
-    [conversationId, sending]
+    [activeId, chats, updateChat]
   )
 
   // The inbox has its own writing box in that corner (the help bubble hides there too).
   if (pathname?.includes("/inbox")) return null
 
   const vars = Object.fromEntries(Object.entries(shades).map(([step, value]) => [`--as-${step}`, value])) as CSSProperties
-  const working = status ? `Breeze is ${status[0].toLowerCase()}${status.slice(1)}` : "Breeze is thinking"
+  const working = !sending && stillWorking ? "Breeze is still working on this. I'll pop up when it's done" : status ? `Breeze is ${status[0].toLowerCase()}${status.slice(1)}` : "Breeze is thinking"
 
   return (
     <div data-assistant-widget="" style={vars}>
@@ -451,7 +568,25 @@ export function AssistantWidget({ brandColor, studioName, firstName }: { brandCo
       >
         {/* The face bobs, the button stays still, so it is always easy to tap. */}
         {open ? <X className="h-6 w-6" /> : <BreezeAvatar size={44} className="bz-float" />}
+        {!open && unread.length > 0 ? (
+          <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[11px] font-bold" style={{ backgroundColor: "#dc2626", color: "#ffffff", border: "2px solid #ffffff" }}>
+            {unread.length}
+          </span>
+        ) : null}
       </button>
+      {!open && unread.length > 0 ? (
+        <button
+          type="button"
+          onClick={() => {
+            openChat(unread[0])
+            setOpen(true)
+          }}
+          className="bz-in fixed bottom-[1.6rem] right-[5rem] z-50 rounded-full px-3.5 py-2 text-xs font-semibold sm:bottom-[2.1rem] sm:right-[5.75rem]"
+          style={{ backgroundColor: "#ffffff", color: "var(--as-800)", boxShadow: "0 10px 24px -10px var(--as-700), 0 0 0 1px var(--as-100)" }}
+        >
+          Breeze has finished. Have a look
+        </button>
+      ) : null}
 
       {open ? (
         <section
@@ -474,11 +609,20 @@ export function AssistantWidget({ brandColor, studioName, firstName }: { brandCo
                 <p className="text-lg font-semibold leading-tight" style={{ color: "#ffffff" }}>Breeze</p>
                 <p className="truncate text-xs" style={{ color: "rgba(255,255,255,0.85)" }}>{studioName ? `${studioName}'s numbers, made easy` : "Your numbers, made easy"}</p>
               </div>
-              {messages.length > 0 ? (
-                <button type="button" onClick={startOver} aria-label="Start a new chat" title="Start a new chat" className="rounded-full p-2" style={{ backgroundColor: "rgba(255,255,255,0.16)", color: "#ffffff" }}>
-                  <RotateCcw className="h-4 w-4" />
-                </button>
-              ) : null}
+              <button
+                type="button"
+                onClick={() => setView(view === "list" ? "chat" : "list")}
+                aria-label="Your chats"
+                title="Your chats"
+                className="relative rounded-full p-2"
+                style={{ backgroundColor: view === "list" ? "rgba(255,255,255,0.32)" : "rgba(255,255,255,0.16)", color: "#ffffff" }}
+              >
+                <MessagesSquare className="h-4 w-4" />
+                {unread.length > 0 ? <span className="absolute right-0 top-0 h-2.5 w-2.5 rounded-full" style={{ backgroundColor: "#f87171", border: "1.5px solid #ffffff" }} /> : null}
+              </button>
+              <button type="button" onClick={startNewChat} aria-label="Start a new chat" title="Start a new chat" className="rounded-full p-2" style={{ backgroundColor: "rgba(255,255,255,0.16)", color: "#ffffff" }}>
+                <Plus className="h-4 w-4" />
+              </button>
               <button type="button" onClick={() => setOpen(false)} aria-label="Close" className="rounded-full p-2" style={{ backgroundColor: "rgba(255,255,255,0.16)", color: "#ffffff" }}>
                 <X className="h-4 w-4" />
               </button>
@@ -487,7 +631,44 @@ export function AssistantWidget({ brandColor, studioName, firstName }: { brandCo
 
           <div className="flex-1 overflow-y-auto px-3.5 py-4" aria-live="polite" style={{ background: "linear-gradient(180deg, var(--as-50), #ffffff 45%)" }}>
             {notice ? <p className="mb-3 rounded-2xl px-3.5 py-2 text-xs" style={{ backgroundColor: "#fffbeb", color: "#78350f" }}>{notice}</p> : null}
-            {messages.length === 0 ? (
+            {view === "list" ? (
+              <div className="bz-in flex flex-col gap-2">
+                <p className="px-1 text-xs font-semibold uppercase tracking-wide" style={{ color: "#6b7280" }}>Your chats</p>
+                <button
+                  type="button"
+                  onClick={startNewChat}
+                  className="flex items-center gap-3 rounded-2xl px-3.5 py-2.5 text-left text-sm font-semibold"
+                  style={{ backgroundColor: "var(--as-600)", color: "#ffffff" }}
+                >
+                  <Plus className="h-4 w-4" />
+                  Start a new chat
+                </button>
+                {chatList.length === 0 ? <p className="px-1 pt-2 text-sm" style={{ color: "#6b7280" }}>Nothing here yet. Your chats will show up as you go.</p> : null}
+                {chatList.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => openChat(item.id)}
+                    className="bz-chip flex items-center gap-3 rounded-2xl px-3.5 py-2.5 text-left transition-colors"
+                    style={{ border: `1px solid ${item.id === activeId ? "var(--as-300)" : "#e5e7eb"}`, backgroundColor: "#ffffff" }}
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium" style={{ color: "#111827" }}>{item.title}</span>
+                      <span className="block text-xs" style={{ color: "#6b7280" }}>
+                        {item.running || chats[item.id]?.sending ? "Breeze is working on this…" : `${item.questions} ${item.questions === 1 ? "question" : "questions"} · ${timeAgo(item.updatedAt)}`}
+                      </span>
+                    </span>
+                    {item.running || chats[item.id]?.sending ? (
+                      <span className="flex items-center gap-1" aria-hidden="true">
+                        {[0, 1, 2].map((dot) => <span key={dot} className="bz-dot h-1.5 w-1.5 rounded-full" style={{ backgroundColor: "var(--as-500)" }} />)}
+                      </span>
+                    ) : unread.includes(item.id) ? (
+                      <span className="rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ backgroundColor: "var(--as-600)", color: "#ffffff" }}>New</span>
+                    ) : null}
+                  </button>
+                ))}
+              </div>
+            ) : messages.length === 0 ? (
               <div className="bz-in flex min-h-full flex-col justify-end gap-3">
                 <div className="flex flex-col items-center gap-1.5 px-4 pt-1 text-center">
                   <BreezeAvatar size={60} className="bz-float" />
@@ -575,7 +756,7 @@ export function AssistantWidget({ brandColor, studioName, firstName }: { brandCo
                     </div>
                   ) : null
                 )}
-                {sending && (status || !messages[messages.length - 1]?.text) ? (
+                {(sending && (status || !messages[messages.length - 1]?.text)) || (!sending && stillWorking) ? (
                   <div className="bz-in flex items-center gap-2 self-start">
                     <BreezeAvatar size={28} className="bz-float" />
                     <div className="flex items-center gap-2 rounded-full px-3.5 py-2 text-xs" style={{ backgroundColor: "#ffffff", color: "#4b5563", border: "1px solid #eef0ee" }}>
@@ -592,6 +773,7 @@ export function AssistantWidget({ brandColor, studioName, firstName }: { brandCo
           </div>
 
           <form
+            hidden={view === "list"}
             className="px-3.5 pb-3 pt-2"
             style={{ backgroundColor: "#ffffff" }}
             onSubmit={(event) => {
