@@ -29,6 +29,9 @@ CREATE INDEX IF NOT EXISTS "StudioAssistantRun_studioId_createdAt_idx"
 CREATE INDEX IF NOT EXISTS "StudioAssistantRun_studioId_userId_conversationId_createdAt_idx"
     ON "StudioAssistantRun"("studioId", "userId", "conversationId", "createdAt");
 
+-- What an answer showed besides words (report buttons, review cards), so a chat reopens as it was.
+ALTER TABLE "StudioAssistantRun" ADD COLUMN IF NOT EXISTS "cards" JSONB;
+
 -- A report Breeze wrote: the outline it is drawn from. No PDF file is stored.
 CREATE TABLE IF NOT EXISTS "StudioAssistantReport" (
     "id" TEXT NOT NULL,

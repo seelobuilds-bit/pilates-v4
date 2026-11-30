@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk"
 import { addAssistantUsage, emptyAssistantUsage, type AssistantUsage } from "./pricing"
 import { ASSISTANT_SYSTEM_PROMPT } from "./prompt"
+import { ASSISTANT_TIERS, assistantModelFor, pickAssistantTier } from "./routing"
 import { ASSISTANT_DATA_TOOL, ASSISTANT_TOOLS, describeToolCall, runAssistantTool, type AssistantFileCard, type AssistantToolContext } from "./tools"
 import type { AssistantActionCard, CampaignProposal } from "./actions"
 import type { AssistantRunStatus, AssistantToolCallLog } from "./log"
@@ -9,7 +10,6 @@ import type { AssistantRunStatus, AssistantToolCallLog } from "./log"
 // tools.ts, and writes the answer. The loop is ours so that every step can be capped, timed
 // and logged. Nothing here can change the studio's data.
 
-const DEFAULT_MODEL = "claude-opus-5-5"
 // If the model declines a request on safety grounds, the API retries it on another model itself.
 const FALLBACK_BETA = "server-side-fallback-2026-07-01"
 const MAX_STEPS = 8
@@ -29,8 +29,9 @@ export type AssistantTurnResult = {
   toolCalls: AssistantToolCallLog[]
 }
 
+/** The model a question with no special needs would use (for records made before the loop runs). */
 export function assistantModel() {
-  return process.env.ASSISTANT_MODEL?.trim() || DEFAULT_MODEL
+  return assistantModelFor("quick")
 }
 
 function friendlyFailure(error: unknown) {
@@ -58,7 +59,9 @@ export async function runAssistantTurn(input: {
   /** When the loop must be finished by (ms since epoch), so the route never runs out of time mid-answer. */
   deadline: number
 }): Promise<AssistantTurnResult> {
-  const model = assistantModel()
+  // Quick chat on the fast model, reports and analysis on the stronger one (routing.ts).
+  const tier = pickAssistantTier(input.question, input.history.map((turn) => turn.question))
+  const model = assistantModelFor(tier)
   const usage = emptyAssistantUsage()
   const toolCalls: AssistantToolCallLog[] = []
   let answer = ""
@@ -104,8 +107,8 @@ export async function runAssistantTurn(input: {
       const stream = anthropic.beta.messages.stream(
         {
           model,
-          // Room for a whole report outline (a table of every instructor, say).
-          max_tokens: 20000,
+          // The deep tier has room for a whole report outline (a table of every instructor, say).
+          max_tokens: ASSISTANT_TIERS[tier].maxTokens,
           betas: [FALLBACK_BETA],
           fallbacks: "default",
           // The fixed instructions first (saved between questions), the studio's details after.
@@ -113,8 +116,7 @@ export async function runAssistantTurn(input: {
             { type: "text", text: ASSISTANT_SYSTEM_PROMPT, cache_control: { type: "ephemeral" } },
             { type: "text", text: input.studioContext },
           ],
-          // Short factual answers from look-ups: low effort is enough and keeps each question to a few cents.
-          output_config: { effort: "low" },
+          output_config: { effort: ASSISTANT_TIERS[tier].effort },
           tools,
           messages,
         },
