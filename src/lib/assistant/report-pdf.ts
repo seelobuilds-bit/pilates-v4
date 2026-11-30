@@ -1,4 +1,5 @@
 import fontkit from "@pdf-lib/fontkit"
+import sharp from "sharp"
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage, type RGB } from "pdf-lib"
 import { resolveDashboardDeepColor } from "@/lib/dashboard-brand"
 import { db } from "@/lib/db"
@@ -54,7 +55,7 @@ export async function loadReportBrand(studioId: string): Promise<Brand | null> {
 
   const fonts = buildStoryFonts(studio)
   const [logo, displayFont, bodyFont, bodyBoldFont] = await Promise.all([
-    prepareStoryLogo(studio.brandingConfig?.logoUrl || studio.logoUrl, canvas, accent),
+    loadReportLogo(studio.brandingConfig?.logoUrl || studio.logoUrl, canvas, accent),
     loadBrandFontData(fonts.display, 400),
     loadBrandFontData(fonts.body, 400),
     loadBrandFontData(fonts.body, 700),
@@ -67,11 +68,29 @@ export async function loadReportBrand(studioId: string): Promise<Brand | null> {
     ink,
     muted: mixColors(ink, "#ffffff", 0.42),
     line: mixColors(ink, "#ffffff", 0.86),
-    logoPng: logo ? Uint8Array.from(Buffer.from(logo.src.split(",")[1] || "", "base64")) : null,
+    logoPng: logo ? logo.png : null,
     logoSize: logo ? { width: logo.width, height: logo.height } : null,
     displayFont,
     bodyFont,
     bodyBoldFont,
+  }
+}
+
+/** The studio's logo as a PNG. Handles a web address and a logo saved inline (as the demo studios have). */
+async function loadReportLogo(logoUrl: string | null | undefined, background: string, recolorTo: string) {
+  if (!logoUrl) return null
+  const inline = logoUrl.match(/^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)$/)
+  if (!inline) {
+    const logo = await prepareStoryLogo(logoUrl, background, recolorTo)
+    return logo ? { png: Uint8Array.from(Buffer.from(logo.src.split(",")[1] || "", "base64")), width: logo.width, height: logo.height } : null
+  }
+  try {
+    const input = Buffer.from(inline[2], "base64")
+    if (input.byteLength > 8_000_000) return null
+    const { data, info } = await sharp(input).resize({ width: 560, height: 230, fit: "inside", withoutEnlargement: true }).png().toBuffer({ resolveWithObject: true })
+    return { png: Uint8Array.from(data), width: info.width, height: info.height }
+  } catch {
+    return null
   }
 }
 
@@ -260,7 +279,9 @@ export async function buildChurnRetentionPdf(input: {
   sheet.text(`Prepared ${prepared}`, PAGE_W - MARGIN, 9, fonts.body, brand.muted, { right: true, top: 44 })
   sheet.text("Churn and retention", MARGIN, 27, fonts.display, brand.ink, { top: 92 })
   const from = formatDay(payload.range?.startDate, timeZone)
-  const to = formatDay(payload.range?.endDate, timeZone)
+  // The period ends at midnight, so its last day is the day before.
+  const endsAt = payload.range?.endDate ? new Date(payload.range.endDate) : null
+  const to = endsAt && !Number.isNaN(endsAt.getTime()) ? formatDay(new Date(endsAt.getTime() - 1).toISOString(), timeZone) : ""
   sheet.text([periodLabel(days), from && to ? `${from} to ${to}` : "", "All locations"].filter(Boolean).join("  ·  "), MARGIN, 10, fonts.body, brand.muted, { top: 127 })
   sheet.y = bandH + 26
 
