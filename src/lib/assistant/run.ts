@@ -11,8 +11,8 @@ import type { AssistantRunStatus, AssistantToolCallLog } from "./log"
 const DEFAULT_MODEL = "claude-opus-5-5"
 // If the model declines a request on safety grounds, the API retries it on another model itself.
 const FALLBACK_BETA = "server-side-fallback-2026-07-01"
-const MAX_STEPS = 6
-const MAX_LOOKUPS = 10
+const MAX_STEPS = 8
+const MAX_LOOKUPS = 14
 
 export type AssistantEvent =
   | { t: "status"; text: string }
@@ -47,6 +47,7 @@ export async function runAssistantTurn(input: {
   studioContext: string
   history: ReadonlyArray<{ question: string; answer: string }>
   question: string
+  saveReport: AssistantToolContext["saveReport"]
   emit: (event: AssistantEvent) => void
   signal: AbortSignal
   /** When the loop must be finished by (ms since epoch), so the route never runs out of time mid-answer. */
@@ -62,12 +63,13 @@ export async function runAssistantTurn(input: {
   if (!apiKey) {
     return { status: "FAILED", answer: "The assistant isn't set up yet. Ask CURRENT to finish the set-up.", model, usage, toolCalls }
   }
-  const anthropic = new Anthropic({ apiKey, timeout: 60_000, maxRetries: 1 })
+  const anthropic = new Anthropic({ apiKey, timeout: 180_000, maxRetries: 1 })
 
   const ctx: AssistantToolContext = {
     studioId: input.studioId,
     reports: new Map(),
     showFile: (file) => input.emit({ t: "file", file }),
+    saveReport: input.saveReport,
   }
 
   const messages: Anthropic.Beta.BetaMessageParam[] = []
@@ -88,7 +90,8 @@ export async function runAssistantTurn(input: {
       const stream = anthropic.beta.messages.stream(
         {
           model,
-          max_tokens: 6000,
+          // Room for a whole report outline (a table of every instructor, say).
+          max_tokens: 20000,
           betas: [FALLBACK_BETA],
           fallbacks: "default",
           // The fixed instructions first (saved between questions), the studio's details after.

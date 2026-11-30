@@ -13,6 +13,7 @@ import {
   isAssistantBusyForStudio,
   loadAssistantHistory,
   recordAssistantRun,
+  saveAssistantReport,
 } from "@/lib/assistant/log"
 import { emptyAssistantUsage } from "@/lib/assistant/pricing"
 import { assistantStudioContext } from "@/lib/assistant/prompt"
@@ -21,8 +22,8 @@ import { db } from "@/lib/db"
 
 export const dynamic = "force-dynamic"
 // A big studio's report can take a while to build, and the answer is written after it.
-export const maxDuration = 120
-const LOOP_BUDGET_MS = 95_000
+export const maxDuration = 300
+const LOOP_BUDGET_MS = 250_000
 
 const Body = z.object({
   question: z.string().trim().min(1).max(2000),
@@ -103,6 +104,7 @@ export async function POST(request: NextRequest) {
           studioContext: assistantStudioContext({ name: studio.name, currency: studio.stripeCurrency, timeZone: studio.timezone, ownerFirstName: owner.firstName }),
           history,
           question,
+          saveReport: (spec) => saveAssistantReport(owner, spec),
           emit: send,
           signal: request.signal,
           deadline: started + LOOP_BUDGET_MS,

@@ -72,3 +72,17 @@ export async function recordAssistantRun(input: {
   })
   return row
 }
+
+export async function saveAssistantReport(owner: { studioId: string; userId: string }, spec: { title: string }) {
+  const row = await db.studioAssistantReport.create({
+    data: { studioId: owner.studioId, userId: owner.userId, title: spec.title.slice(0, 200), spec: JSON.parse(JSON.stringify(spec)) },
+    select: { id: true },
+  })
+  return row.id
+}
+
+/** A saved report, only ever for the owner's own studio. */
+export async function loadAssistantReport(studioId: string, id: string) {
+  return db.studioAssistantReport.findFirst({ where: { id, studioId }, select: { id: true, title: true, spec: true } })
+}
+

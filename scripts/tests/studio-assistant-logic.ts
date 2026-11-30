@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { parseAssistantInline, parseAssistantMarkdown } from "../../src/lib/assistant/markdown"
 import { addAssistantUsage, assistantCostMicroUsd, emptyAssistantUsage, microUsdToUsd } from "../../src/lib/assistant/pricing"
+import { ReportSpecSchema } from "../../src/lib/assistant/report-spec"
 import { headlineFields, isSafeAssistantLink, toAssistantJson, trimForAssistant } from "../../src/lib/assistant/shape"
 
 // Cost: a typical question on the default model is a few cents, and sums stay whole numbers.
@@ -58,9 +59,17 @@ const tools = readFileSync(join(process.cwd(), "src/lib/assistant/tools.ts"), "u
 const toolList = tools.slice(tools.indexOf("export const ASSISTANT_TOOLS"), tools.indexOf("function reportFor"))
 assert.ok(toolList.length > 200)
 assert.doesNotMatch(toolList, /studioId|subdomain|studio_id|sql|query:/i, "no tool takes a studio or a database question")
-assert.equal((toolList.match(/strict: true/g) || []).length, (toolList.match(/\bname: "/g) || []).length, "every tool has a strict input")
+assert.equal((toolList.match(/strict: true/g) || []).length, 2, "both look-ups have a strict input")
+assert.match(tools, /name === "create_report"[\s\S]{0,120}ReportSpecSchema\.safeParse\(input\)/, "a report outline is checked before anything is saved")
 assert.doesNotMatch(tools, /\.(create|update|upsert|delete|deleteMany|updateMany|createMany|\$executeRaw)\(/, "tools only read")
 const figures = readFileSync(join(process.cwd(), "src/lib/assistant/figures.ts"), "utf8")
 assert.doesNotMatch(figures, /writeStudioReportSnapshot|\.(create|update|upsert|delete)\(/, "the figures loader only reads")
+
+// A report outline: a sensible one passes, an oversized or malformed one is refused.
+const okReport = { title: "Instructors", period: "Last 73 days", summary: "All good.", sections: [{ heading: "Everyone", table: { columns: ["Instructor", "Classes"], rows: [["Jenny", "51"]] } }] }
+assert.ok(ReportSpecSchema.safeParse(okReport).success)
+assert.ok(!ReportSpecSchema.safeParse({ ...okReport, sections: [] }).success)
+assert.ok(!ReportSpecSchema.safeParse({ ...okReport, sections: [{ heading: "x", chart: { kind: "pie", points: [] } }] }).success)
+assert.ok(!ReportSpecSchema.safeParse({ ...okReport, sections: [{ heading: "x", table: { columns: ["a", "b"], rows: Array.from({ length: 300 }, () => ["1", "2"]) } }] }).success)
 
 console.log("Studio assistant logic passed")

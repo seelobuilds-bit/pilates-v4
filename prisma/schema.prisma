@@ -7267,3 +7267,16 @@ model StudioAssistantRun {
   @@index([studioId, createdAt])
   @@index([studioId, userId, conversationId, createdAt])
 }
+
+/// A report Breeze wrote for a studio owner: the outline (words, figures, charts, tables) it was
+/// drawn from. The PDF is drawn again from this each time it is opened; no file is stored.
+model StudioAssistantReport {
+  id        String   @id @default(cuid())
+  studioId  String
+  userId    String
+  title     String
+  spec      Json
+  createdAt DateTime @default(now())
+
+  @@index([studioId, createdAt])
+}

@@ -10,6 +10,7 @@ import {
   type AssistantSection,
   type StudioReportPayload,
 } from "./figures"
+import { describeReportSpecProblems, REPORT_SPEC_JSON_SCHEMA, ReportSpecSchema, type ReportSpec } from "./report-spec"
 import { headlineFields, toAssistantJson } from "./shape"
 
 // The complete list of things the assistant can do. Each one is a fixed, read-only look-up.
@@ -24,6 +25,8 @@ export type AssistantToolContext = {
   reports: Map<number, Promise<Awaited<ReturnType<typeof loadStudioReportForAssistant>>>>
   /** Shows a download card to the owner. */
   showFile: (card: AssistantFileCard) => void
+  /** Keeps a report's outline for this owner's studio and gives back its id. */
+  saveReport: (spec: ReportSpec) => Promise<string>
 }
 
 const DAYS_SCHEMA = z.number().int().min(1).max(ASSISTANT_MAX_DAYS)
@@ -53,8 +56,8 @@ export const ASSISTANT_TOOLS: Anthropic.Beta.BetaTool[] = [
   {
     name: "make_report_pdf",
     description:
-      "Makes a PDF report in the studio's own logo, colours and fonts and shows the owner a download button for it. " +
-      "Available reports: churn_retention (churn rate, clients at risk, how long clients stay, why people cancel). " +
+      "The ready-made churn and retention PDF (churn rate, clients at risk, how long clients stay, why people cancel), in the studio's own logo, colours and fonts. Quick: no writing needed. " +
+      "For any other topic, or a deeper churn report with your own insights, use create_report instead. " +
       "The download button appears in the chat by itself, so don't write out a link to the file. The result includes the report's main figures so you can say what's in it.",
     strict: true,
     input_schema: {
@@ -66,6 +69,14 @@ export const ASSISTANT_TOOLS: Anthropic.Beta.BetaTool[] = [
       required: ["report", "days"],
       additionalProperties: false,
     },
+  },
+  {
+    name: "create_report",
+    description:
+      "Makes a beautiful PDF report on ANY topic, in the studio's own logo, colours and fonts, and shows the owner a download button. You write the report: a title, the period, a short summary, headline figures, and sections that each hold text, insights, one chart and/or one table. " +
+      "First gather every figure you need with the look-ups, then call this once with the whole report. Use only figures you were given, exactly as returned. Put whole lists in tables (every instructor, every class): never cut a list short. " +
+      "Write it for a studio owner: plain words, what happened, what stands out, and what you'd try next. A good report has a summary that tells the story, 3 to 6 headline figures, a chart where a picture helps, the full table, and a closing section of suggestions.",
+    input_schema: REPORT_SPEC_JSON_SCHEMA as unknown as Anthropic.Beta.BetaTool["input_schema"],
   },
 ]
 
@@ -111,6 +122,7 @@ export function describeToolCall(name: string, input: unknown) {
     return `Looking at ${what[parsed.data.section]} (${periodLabel(parsed.data.days).toLowerCase()})`
   }
   if (name === "make_report_pdf") return "Making your report"
+  if (name === "create_report") return "Putting your report together"
   return "Looking that up"
 }
 
@@ -156,6 +168,16 @@ export async function runAssistantTool(ctx: AssistantToolContext, name: string, 
         mainFigures: { clients: report.payload.clients ?? null, retention: headlineFields(report.payload.retention), cancelledBookings: report.payload.bookings?.cancelled ?? null },
       }),
     }
+  }
+
+  if (name === "create_report") {
+    const parsed = ReportSpecSchema.safeParse(input)
+    if (!parsed.success) {
+      return { content: `The report couldn't be made because its outline had problems: ${describeReportSpecProblems(parsed.error)}. Fix those and call create_report again.`, isError: true }
+    }
+    const id = await ctx.saveReport(parsed.data)
+    ctx.showFile({ title: parsed.data.title, subtitle: `${parsed.data.period} · PDF`.slice(0, 90), url: `/api/studio/assistant/reports/${id}` })
+    return { isError: false, content: JSON.stringify({ shownToOwner: "A download button for the PDF is now in the chat, just below your message.", title: parsed.data.title }) }
   }
 
   return { content: "That isn't something the assistant can do.", isError: true }
