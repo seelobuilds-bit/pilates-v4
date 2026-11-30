@@ -27,7 +27,7 @@ It also needs `ANTHROPIC_API_KEY` (already set in Vercel for Production and Prev
 | A studio only sees its own data | `src/lib/assistant/access.ts`: the studio id comes from the signed-in session. No tool takes a studio id, and the model never supplies one. |
 | Read-only, no SQL from the model | `src/lib/assistant/tools.ts` is the whole list of things it can do. Each is a fixed look-up with a strict input (a section name and a number of days, 1 to 365), validated again on the server. |
 | Figures match Reports | `src/lib/assistant/figures.ts` makes the same request the Reports page makes (`days=N` for any N up to 365, all locations), reads the same saved copy when it is fresh, and otherwise runs the same builder. It never saves anything. |
-| Limits | At most 6 model steps and 10 look-ups a question, 95 seconds, long lists cut to 30 rows, 24,000 characters a look-up, 40 questions an hour per studio, and the monthly spending limit. |
+| Limits | At most 6 model steps and 10 look-ups a question, 95 seconds, lists come whole up to 250 rows and 60,000 characters a look-up (cut in steps beyond that, and the result says so), 40 questions an hour per studio, and the monthly spending limit. |
 | Contact details stay out | `src/lib/assistant/shape.ts` drops any field that looks like an email, phone, address or payment detail and masks email addresses inside text before the model reads a result. Client names can appear (for example the at-risk list). |
 | Owners only | `requireAssistantOwner()` on every route. It also follows the Reports module switch. |
 | Everything is logged | One `StudioAssistantRun` row a question: who, what was asked, the answer, every look-up with its input and time, tokens and cost. |
@@ -74,6 +74,8 @@ question in millionths of a dollar. See the PR for measured figures from the `ba
 ## Not yet (round 2 onwards)
 
 Charlie's direction (30 Nov): no fixed menus. Breeze should answer anything about the studio's own data, so round 2 adds a read-only query tool with isolation enforced by the database (a read-only role, row-level security keyed by a value the server sets per request, no secrets tables, statement time-out, row limit, its own small connection pool), and a general report builder for any topic. It should also do things for the owner (open the page, fill the form in, Approve before saving or sending), and let the owner define what words such as churn mean.
+
+Order for round 2 after Charlie's second try (30 Nov): (1) general PDF report builder; (2) the read-only query tool, never cutting a list short; (3) actions: build the client group and the campaign, open it pre-filled, Approve before sending; (4) a new avatar, two or three polished options shown to Charlie first; (5) model routing: quick chat on a fast, cheap model or effort, deep analysis and reports on a stronger one, with cost per question on the plan page; (6) several chats at once and background tasks that report back, as groundwork for the always-on server.
 
 Older list:
 

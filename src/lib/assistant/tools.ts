@@ -38,7 +38,7 @@ export const ASSISTANT_TOOLS: Anthropic.Beta.BetaTool[] = [
       "Sections: overview (the headline numbers of every part, a good first call), revenue, clients (total, new, active, churned), " +
       "retention (churn rate and how it is defined, at-risk clients, why people cancel, how long clients stay), classes (fill rate, by class and by day), " +
       "bookings (bookings, cancellations, late cancellations, no-shows), instructors, marketing (emails and campaigns), trends (day-by-day series). " +
-      "The result includes `reportsLink`, the page where the owner can see the same figures. Long lists are cut short and say so.",
+      "The result includes `reportsLink`, the page where the owner can see the same figures. Lists come whole (every instructor, every class) unless they are enormous, in which case the result says how many rows were left out.",
     strict: true,
     input_schema: {
       type: "object",
