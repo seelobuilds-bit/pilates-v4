@@ -170,7 +170,8 @@ export function AssistantWidget({ brandColor, studioName, firstName }: { brandCo
   }, [conversationId, messages, sending])
 
   useEffect(() => {
-    if (open) endRef.current?.scrollIntoView({ block: "end" })
+    // Only a conversation follows its newest line; the welcome screen stays at its top.
+    if (open && messages.length > 0) endRef.current?.scrollIntoView({ block: "end" })
   }, [open, messages, status])
 
   useEffect(() => {
@@ -295,10 +296,11 @@ export function AssistantWidget({ brandColor, studioName, firstName }: { brandCo
         aria-label={open ? "Close Breeze" : "Ask Breeze, your studio assistant"}
         aria-expanded={open}
         title={open ? "Close" : "Ask Breeze"}
-        className={`fixed bottom-4 right-4 z-50 flex h-14 w-14 items-center justify-center rounded-full transition-transform hover:scale-105 sm:bottom-6 sm:right-6 ${open ? "" : "bz-float"}`}
+        className={`fixed bottom-4 right-4 z-50 flex h-14 w-14 items-center justify-center rounded-full transition-transform hover:scale-105 sm:bottom-6 sm:right-6`}
         style={{ backgroundColor: open ? "var(--as-600)" : "#ffffff", color: "#ffffff", boxShadow: "0 10px 30px -8px var(--as-700), 0 0 0 1px var(--as-100)" }}
       >
-        {open ? <X className="h-6 w-6" /> : <BreezeAvatar size={44} />}
+        {/* The face bobs, the button stays still, so it is always easy to tap. */}
+        {open ? <X className="h-6 w-6" /> : <BreezeAvatar size={44} className="bz-float" />}
       </button>
 
       {open ? (
@@ -345,9 +347,9 @@ export function AssistantWidget({ brandColor, studioName, firstName }: { brandCo
           <div className="flex-1 overflow-y-auto px-3.5 py-4" aria-live="polite" style={{ background: "linear-gradient(180deg, var(--as-50), #ffffff 45%)" }}>
             {notice ? <p className="mb-3 rounded-2xl px-3.5 py-2 text-xs" style={{ backgroundColor: "#fffbeb", color: "#78350f" }}>{notice}</p> : null}
             {messages.length === 0 ? (
-              <div className="bz-in flex min-h-full flex-col justify-end gap-4">
-                <div className="flex flex-col items-center gap-2 px-4 pt-2 text-center">
-                  <BreezeAvatar size={72} className="bz-float" />
+              <div className="bz-in flex min-h-full flex-col justify-end gap-3">
+                <div className="flex flex-col items-center gap-1.5 px-4 pt-1 text-center">
+                  <BreezeAvatar size={60} className="bz-float" />
                   <p className="text-lg font-semibold" style={{ color: "#111827" }}>{firstName ? `Hi ${firstName}, I'm Breeze` : "Hi, I'm Breeze"}</p>
                   <p className="text-sm" style={{ color: "#4b5563" }}>
                     Ask me anything about your studio. I read the same numbers as your Reports page, so we&apos;ll always agree.
