@@ -74,6 +74,25 @@ CREATE INDEX IF NOT EXISTS "StudioAssistantAction_studioId_conversationId_status
 ALTER TABLE public."StudioAssistantAction" ENABLE ROW LEVEL SECURITY;
 REVOKE ALL PRIVILEGES ON TABLE public."StudioAssistantAction" FROM anon, authenticated;
 
+-- What a word means at this studio, as its owner told Breeze.
+CREATE TABLE IF NOT EXISTS "StudioAssistantMemory" (
+    "id" TEXT NOT NULL,
+    "studioId" TEXT NOT NULL,
+    "term" TEXT NOT NULL,
+    "meaning" TEXT NOT NULL,
+    "updatedById" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "StudioAssistantMemory_pkey" PRIMARY KEY ("id")
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS "StudioAssistantMemory_studioId_term_key"
+    ON "StudioAssistantMemory"("studioId", "term");
+
+ALTER TABLE public."StudioAssistantMemory" ENABLE ROW LEVEL SECURITY;
+REVOKE ALL PRIVILEGES ON TABLE public."StudioAssistantMemory" FROM anon, authenticated;
+
 -- Only the server (service role) touches this table.
 ALTER TABLE public."StudioAssistantRun" ENABLE ROW LEVEL SECURITY;
 REVOKE ALL PRIVILEGES ON TABLE public."StudioAssistantRun" FROM anon, authenticated;

@@ -31,6 +31,8 @@ export type AssistantToolContext = {
   runQuery: (sql: string) => Promise<BreezeQueryResult>
   /** Stores a campaign proposal and shows the owner a review card. Creates nothing in Marketing. */
   proposeCampaign: (proposal: CampaignProposal) => Promise<{ ok: true; card: AssistantActionCard } | { ok: false; problem: string }>
+  /** Remembers what a word means at this studio (Breeze's own notes; nothing in the studio's data changes). */
+  rememberMeaning: (term: string, meaning: string) => Promise<{ ok: true; term: string; forgotten: boolean } | { ok: false; problem: string }>
   /** Keeps a report's outline for this owner's studio and gives back its id. */
   saveReport: (spec: ReportSpec) => Promise<string>
 }
@@ -39,6 +41,7 @@ const DAYS_SCHEMA = z.number().int().min(1).max(ASSISTANT_MAX_DAYS)
 const FiguresInput = z.object({ section: z.enum(ASSISTANT_SECTIONS), days: DAYS_SCHEMA })
 const ReportInput = z.object({ report: z.enum(["churn_retention"]), days: DAYS_SCHEMA })
 const QueryInput = z.object({ sql: z.string().min(1).max(6000) })
+const MeaningInput = z.object({ term: z.string().min(1).max(60), meaning: z.string().max(300) })
 
 /** Added to the list only where the database side (add_breeze_reader.sql) is in place. */
 export const ASSISTANT_DATA_TOOL: Anthropic.Beta.BetaTool = {
@@ -90,6 +93,22 @@ export const ASSISTANT_TOOLS: Anthropic.Beta.BetaTool[] = [
         days: { type: "integer", description: "How many days back from today, 1 to 365." },
       },
       required: ["report", "days"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "remember_meaning",
+    description:
+      "Saves what a word means at this studio, in the owner's own terms, so you use it in every later chat: 'churned' = hasn't been in for six weeks; a 'regular' = three or more classes a month; 'at risk' = came weekly and has missed two weeks. " +
+      "Call it when the owner tells you what they mean by a word, or agrees to a meaning you suggested. Send an empty meaning to forget a word. This only changes your own notes about the studio.",
+    strict: true,
+    input_schema: {
+      type: "object",
+      properties: {
+        term: { type: "string", description: "The word or short phrase, such as 'churned' or 'best customers'." },
+        meaning: { type: "string", description: "What it means here, in one plain sentence that could be turned into a rule. Empty to forget the word." },
+      },
+      required: ["term", "meaning"],
       additionalProperties: false,
     },
   },
@@ -158,6 +177,7 @@ export function describeToolCall(name: string, input: unknown) {
   if (name === "create_report") return "Putting your report together"
   if (name === "query_studio_data") return "Digging through your studio's data"
   if (name === "propose_campaign") return "Getting your campaign ready"
+  if (name === "remember_meaning") return "Making a note of that"
   return "Looking that up"
 }
 
@@ -203,6 +223,14 @@ export async function runAssistantTool(ctx: AssistantToolContext, name: string, 
         mainFigures: { clients: report.payload.clients ?? null, retention: headlineFields(report.payload.retention), cancelledBookings: report.payload.bookings?.cancelled ?? null },
       }),
     }
+  }
+
+  if (name === "remember_meaning") {
+    const parsed = MeaningInput.safeParse(input)
+    if (!parsed.success) return { content: "That couldn't be saved. Send the word and a one-sentence meaning.", isError: true }
+    const result = await ctx.rememberMeaning(parsed.data.term, parsed.data.meaning)
+    if (!result.ok) return { content: result.problem, isError: true }
+    return { isError: false, content: result.forgotten ? `Forgotten: "${result.term}".` : `Saved. From now on "${result.term}" means: ${parsed.data.meaning.trim()}` }
   }
 
   if (name === "propose_campaign") {

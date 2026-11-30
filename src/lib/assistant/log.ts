@@ -189,3 +189,34 @@ export async function loadAssistantConversation(owner: { studioId: string; userI
   })
 }
 
+const MAX_MEANINGS = 40
+
+/** What words mean at this studio, as its owner told Breeze. */
+export async function loadStudioMeanings(studioId: string) {
+  try {
+    return await db.studioAssistantMemory.findMany({ where: { studioId }, orderBy: { updatedAt: "desc" }, take: MAX_MEANINGS, select: { term: true, meaning: true } })
+  } catch {
+    // Before the table exists Breeze simply has nothing saved.
+    return []
+  }
+}
+
+/** Saves (or replaces) one meaning for the owner's own studio. An empty meaning forgets the word. */
+export async function saveStudioMeaning(owner: { studioId: string; userId: string }, termRaw: string, meaningRaw: string) {
+  const term = termRaw.trim().toLowerCase().replace(/\s+/g, " ").slice(0, 60)
+  const meaning = meaningRaw.trim().replace(/\s+/g, " ").slice(0, 300)
+  if (!term) return { ok: false as const, problem: "There was no word to remember." }
+  if (!meaning) {
+    await db.studioAssistantMemory.deleteMany({ where: { studioId: owner.studioId, term } })
+    return { ok: true as const, term, forgotten: true }
+  }
+  const count = await db.studioAssistantMemory.count({ where: { studioId: owner.studioId, NOT: { term } } })
+  if (count >= MAX_MEANINGS) return { ok: false as const, problem: "That's the most I can remember for one studio. Ask the owner which older one to forget first." }
+  await db.studioAssistantMemory.upsert({
+    where: { studioId_term: { studioId: owner.studioId, term } },
+    create: { studioId: owner.studioId, term, meaning, updatedById: owner.userId },
+    update: { meaning, updatedById: owner.userId },
+  })
+  return { ok: true as const, term, forgotten: false }
+}
+

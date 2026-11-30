@@ -60,7 +60,7 @@ const tools = readFileSync(join(process.cwd(), "src/lib/assistant/tools.ts"), "u
 const toolList = tools.slice(tools.indexOf("export const ASSISTANT_TOOLS"), tools.indexOf("function reportFor"))
 assert.ok(toolList.length > 200)
 assert.doesNotMatch(toolList, /studioId|subdomain|studio_id|sql|query:/i, "no tool takes a studio or a database question")
-assert.equal((toolList.match(/strict: true/g) || []).length, 2, "both look-ups have a strict input")
+assert.equal((toolList.match(/strict: true/g) || []).length, 3, "the two look-ups and the meanings note have a strict input")
 assert.match(tools, /name === "create_report"[\s\S]{0,120}ReportSpecSchema\.safeParse\(input\)/, "a report outline is checked before anything is saved")
 assert.doesNotMatch(tools, /\.(create|update|upsert|delete|deleteMany|updateMany|createMany|\$executeRaw)\(/, "tools only read")
 const figures = readFileSync(join(process.cwd(), "src/lib/assistant/figures.ts"), "utf8")
@@ -120,5 +120,11 @@ assert.equal(assistantModelFor("quick", {}), "claude-sonnet-5-5")
 assert.equal(assistantModelFor("deep", {}), "claude-opus-5-5")
 assert.equal(assistantModelFor("deep", { ASSISTANT_MODEL: "claude-haiku-5-5" }), "claude-haiku-5-5")
 assert.ok(assistantCostMicroUsd("claude-sonnet-5-5", usage) < assistantCostMicroUsd("claude-opus-5-5", usage))
+
+// Saved meanings: Breeze's own notes for the owner's studio, and nothing else.
+const logSource = readFileSync(join(process.cwd(), "src/lib/assistant/log.ts"), "utf8")
+const meaningBody = logSource.slice(logSource.indexOf("export async function saveStudioMeaning"))
+assert.match(meaningBody, /studioId: owner\.studioId/)
+assert.doesNotMatch(meaningBody, /db\.(?!studioAssistantMemory)[a-zA-Z]+\.(create|update|upsert|delete|deleteMany|updateMany)/, "a saved meaning touches only Breeze's notes")
 
 console.log("Studio assistant logic passed")
