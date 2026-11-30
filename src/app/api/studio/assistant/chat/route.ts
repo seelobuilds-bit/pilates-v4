@@ -100,7 +100,7 @@ export async function POST(request: NextRequest) {
       try {
         const result = await runAssistantTurn({
           studioId: owner.studioId,
-          studioContext: assistantStudioContext({ name: studio.name, currency: studio.stripeCurrency, timeZone: studio.timezone }),
+          studioContext: assistantStudioContext({ name: studio.name, currency: studio.stripeCurrency, timeZone: studio.timezone, ownerFirstName: owner.firstName }),
           history,
           question,
           emit: send,

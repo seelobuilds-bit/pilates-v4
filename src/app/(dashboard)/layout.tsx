@@ -93,7 +93,7 @@ export default async function DashboardLayout({
         <DashboardLookFlag look={studioShellContext?.simpleMenuEnabled ? "simple" : null}>{children}</DashboardLookFlag>
       </main>
       {/* The help button is a solid circle with a white icon, so it uses the deepened colour too. */}
-      {assistantOn ? <AssistantWidget brandColor={resolveDashboardDeepColor(studioPrimaryColor)} studioName={studioShellContext?.studioName} /> : null}
+      {assistantOn ? <AssistantWidget brandColor={resolveDashboardDeepColor(studioPrimaryColor)} studioName={studioShellContext?.studioName} firstName={session.user.firstName} /> : null}
       <SupportWidget
         brandColor={isStudioScopedRole ? resolveDashboardDeepColor(studioPrimaryColor) : studioPrimaryColor || undefined}
         assistantOn={assistantOn}

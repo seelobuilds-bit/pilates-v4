@@ -10,7 +10,7 @@ import { getStudioFeatureValue, isStudioFeatureOn } from "@/lib/studio-features/
 export const ASSISTANT_SWITCH = "staff.ownerAssistant" as const
 export const ASSISTANT_LIMIT_SWITCH = "staff.ownerAssistantMonthlyLimit" as const
 
-export type AssistantOwner = { studioId: string; userId: string }
+export type AssistantOwner = { studioId: string; userId: string; firstName: string | null }
 
 export function isAssistantConfigured() {
   return Boolean(process.env.ANTHROPIC_API_KEY?.trim())
@@ -38,7 +38,7 @@ export async function requireAssistantOwner(): Promise<AssistantOwner | NextResp
   // Its figures are the Reports figures, so it follows the Reports module.
   const disabled = await requireStudioFeatureGate(studioId, "reportsEnabled", "Reports")
   if (disabled) return disabled
-  return { studioId, userId: session.user.id }
+  return { studioId, userId: session.user.id, firstName: session.user.firstName || null }
 }
 
 export function isAssistantOwner(value: AssistantOwner | NextResponse): value is AssistantOwner {
