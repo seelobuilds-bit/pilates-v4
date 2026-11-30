@@ -32,9 +32,9 @@ const TAG_CLASSES: Record<InboxWaitingTag, string> = {
   new_lead: "bg-emerald-50 text-emerald-700 ring-emerald-100",
   booking_question: "bg-sky-50 text-sky-700 ring-sky-100",
   payment_question: "bg-amber-50 text-amber-800 ring-amber-100",
-  reopened: "bg-violet-50 text-violet-700 ring-violet-100",
+  reopened: "bg-violet-50 text-violet-700 ring-studio-line",
   unassigned: "bg-gray-50 text-gray-600 ring-gray-200",
-  mine: "bg-violet-50 text-violet-700 ring-violet-100",
+  mine: "bg-violet-50 text-violet-700 ring-studio-line",
 }
 
 // What each card shows as "what about". The wait colour already says "over a day", and the
@@ -338,7 +338,7 @@ function WaitingCard({
       data-testid="waiting-row"
       onClick={() => onOpen(item)}
       style={dashEnterStyle(index)}
-      className="dash-card dash-card-hover dash-enter group flex w-full items-stretch gap-3 p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 sm:gap-4 sm:px-4"
+      className="dash-card dash-card-hover dash-enter group flex w-full items-stretch gap-3 p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-studio-deep sm:gap-4 sm:px-4"
     >
       {/* How long: the first thing the eye lands on. */}
       <span
@@ -380,7 +380,7 @@ function WaitingCard({
       </span>
 
       {/* One click to reply */}
-      <span className="hidden shrink-0 items-center self-center rounded-lg border border-gray-200 px-3 py-1.5 text-sm font-medium text-gray-700 transition-colors group-hover:border-violet-600 group-hover:bg-violet-600 group-hover:text-white sm:inline-flex">
+      <span className="hidden shrink-0 items-center self-center rounded-lg border border-gray-200 px-3 py-1.5 text-sm font-medium text-gray-800 transition-colors group-hover:border-studio-deep group-hover:bg-studio-deep group-hover:text-white sm:inline-flex">
         <CornerUpLeft className="mr-1.5 h-4 w-4" aria-hidden="true" />
         Reply
       </span>
@@ -409,7 +409,7 @@ function WaitingCompactRow({
       onClick={() => onOpen(item)}
       aria-current={selected ? "true" : undefined}
       className={`flex w-full gap-3 border-l-[3px] px-4 py-3 text-left transition-colors hover:bg-gray-50 ${
-        selected ? "border-l-violet-600 bg-violet-50/60" : "border-l-transparent"
+        selected ? "border-l-studio-deep bg-violet-50/60" : "border-l-transparent"
       }`}
     >
       <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gray-100 text-xs font-semibold text-gray-600">

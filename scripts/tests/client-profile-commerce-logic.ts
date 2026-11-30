@@ -24,12 +24,12 @@ const loaderPath = join(process.cwd(), "src/lib/reporting/entity-loaders.ts")
 const loaderSource = readFileSync(loaderPath, "utf8")
 
 // "Recent Bookings" and the separate Activity tab were replaced by one customer
-// activity stream at the top of Bookings & Commerce (bookings, how they were paid
+// activity stream at the top of Bookings & payments (bookings, how they were paid
 // for, where credits came from, cancellations and purchases, with exact times).
 assert.match(
   pageSource,
   /<TabsContent value="commerce"[^>]*>\s*<ClientActivityStream\s+endpoint=\{`\/api\/studio\/clients\/\$\{resolvedParams\.clientId\}\/activity`\}/,
-  "the customer activity stream should be the first thing on the Bookings & Commerce tab",
+  "the customer activity stream should be the first thing on the Bookings & payments tab",
 )
 assert.doesNotMatch(
   pageSource,
@@ -87,12 +87,12 @@ assert.match(
 
 assert.match(
   pageSource,
-  /<TabsTrigger value="commerce"[\s\S]*Bookings & Commerce[\s\S]*<\/TabsTrigger>/,
+  /\{ value: "commerce", label: "Bookings & payments"/,
   "booking and commerce history should live in one consolidated tab",
 )
 
 assert.equal(
-  /<TabsTrigger value="bookings"/.test(pageSource),
+  /<TabsTrigger value="bookings"|\{ value: "bookings", label:/.test(pageSource),
   false,
   "client profile should not reintroduce a separate bookings tab that duplicates commerce history",
 )
