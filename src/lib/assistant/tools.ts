@@ -1,5 +1,6 @@
 import type Anthropic from "@anthropic-ai/sdk"
 import { z } from "zod"
+import { CAMPAIGN_PROPOSAL_JSON_SCHEMA, CampaignProposalSchema, type AssistantActionCard, type CampaignProposal } from "./actions"
 import { BREEZE_DATA_GUIDE, BREEZE_MAX_ROWS, type BreezeQueryResult } from "./data-query"
 import {
   ASSISTANT_MAX_DAYS,
@@ -28,6 +29,8 @@ export type AssistantToolContext = {
   showFile: (card: AssistantFileCard) => void
   /** Runs one read-only query. The database limits it to this owner's studio (data-query.ts). */
   runQuery: (sql: string) => Promise<BreezeQueryResult>
+  /** Stores a campaign proposal and shows the owner a review card. Creates nothing in Marketing. */
+  proposeCampaign: (proposal: CampaignProposal) => Promise<{ ok: true; card: AssistantActionCard } | { ok: false; problem: string }>
   /** Keeps a report's outline for this owner's studio and gives back its id. */
   saveReport: (spec: ReportSpec) => Promise<string>
 }
@@ -91,6 +94,16 @@ export const ASSISTANT_TOOLS: Anthropic.Beta.BetaTool[] = [
     },
   },
   {
+    name: "propose_campaign",
+    description:
+      "Prepares an email campaign for the owner to approve: a client group (who gets it) plus the email itself. It shows them a review card with the group's rules, how many clients match, and the full email. " +
+      "NOTHING is created or sent by this: the owner presses Approve on the card, which makes the group and a DRAFT campaign and opens it for them; sending is their own click after that. " +
+      "Use it whenever they ask for a campaign, an email to a kind of client, a win-back, a thank-you to regulars and so on: don't describe how to do it, prepare it. " +
+      "If you have the data look-up, check the numbers first so the rules catch the right people (for 'best customers', look at how bookings are spread and pick a sensible cut-off). " +
+      "If they ask for changes, call this again with the whole updated version: the new card replaces the old one.",
+    input_schema: CAMPAIGN_PROPOSAL_JSON_SCHEMA as unknown as Anthropic.Beta.BetaTool["input_schema"],
+  },
+  {
     name: "create_report",
     description:
       "Makes a beautiful PDF report on ANY topic, in the studio's own logo, colours and fonts, and shows the owner a download button. You write the report: a title, the period, a short summary, headline figures, and sections that each hold text, insights, one chart and/or one table. " +
@@ -144,6 +157,7 @@ export function describeToolCall(name: string, input: unknown) {
   if (name === "make_report_pdf") return "Making your report"
   if (name === "create_report") return "Putting your report together"
   if (name === "query_studio_data") return "Digging through your studio's data"
+  if (name === "propose_campaign") return "Getting your campaign ready"
   return "Looking that up"
 }
 
@@ -187,6 +201,24 @@ export async function runAssistantTool(ctx: AssistantToolContext, name: string, 
         period: periodLabel(days),
         reportsLink: reportsLinkFor("retention"),
         mainFigures: { clients: report.payload.clients ?? null, retention: headlineFields(report.payload.retention), cancelledBookings: report.payload.bookings?.cancelled ?? null },
+      }),
+    }
+  }
+
+  if (name === "propose_campaign") {
+    const parsed = CampaignProposalSchema.safeParse(input)
+    if (!parsed.success) {
+      return { content: `The campaign couldn't be prepared: ${parsed.error.issues.slice(0, 6).map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ")}. Fix those and call propose_campaign again.`, isError: true }
+    }
+    const result = await ctx.proposeCampaign(parsed.data)
+    if (!result.ok) return { content: `${result.problem} Fix that and call propose_campaign again.`, isError: true }
+    return {
+      isError: false,
+      content: JSON.stringify({
+        shownToOwner: "A review card is now in the chat, just below your message, with an Approve button. Nothing has been created or sent.",
+        clientsMatching: result.card.matching,
+        clientsWhoCanBeEmailed: result.card.canEmail,
+        rulesInPlainWords: result.card.rules,
       }),
     }
   }

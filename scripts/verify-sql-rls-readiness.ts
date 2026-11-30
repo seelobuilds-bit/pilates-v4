@@ -932,6 +932,8 @@ const readinessChecks: SqlReadinessCheck[] = [
     probes: [
       { kind: "table", table: "StudioAssistantRun" },
       { kind: "table", table: "StudioAssistantReport" },
+      { kind: "table", table: "StudioAssistantAction" },
+      { kind: "index", name: "StudioAssistantAction_studioId_conversationId_status_idx" },
       { kind: "index", name: "StudioAssistantReport_studioId_createdAt_idx" },
       { kind: "index", name: "StudioAssistantRun_studioId_createdAt_idx" },
       { kind: "index", name: "StudioAssistantRun_studioId_userId_conversationId_createdAt_idx" },
