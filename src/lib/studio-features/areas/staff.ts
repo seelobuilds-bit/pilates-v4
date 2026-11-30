@@ -11,6 +11,22 @@ export const staffFeatures = [
     refs: ["RRF-042"],
   },
   {
+    key: "staff.inboxShortLinks",
+    area: "staff",
+    type: "boolean",
+    default: false,
+    label: "Short links in the inbox",
+    description: "Web addresses in inbox messages show as short clickable links (for example \"examplestudio.ie › book\") instead of the full address. The full address shows when you point at the link, and it opens in a new tab. Applies to the studio inbox, the teacher inbox and the customer's inbox on the booking site. Messages themselves are not changed. Off shows full addresses as before.",
+  },
+  {
+    key: "staff.inboxWaitingBoard",
+    area: "staff",
+    type: "boolean",
+    default: false,
+    label: "Waiting for a reply board",
+    description: "A small board at the top of the studio inbox lists every customer waiting for a reply, longest wait first, with how long they have waited and simple tags (waiting over a day, never booked, booking question, payment question, who is following up). Filter by tag or location and open a conversation in one click. Needs the inbox follow-up tools switched on. Off hides the board.",
+  },
+  {
     key: "staff.instructorMessaging",
     area: "staff",
     type: "choice",

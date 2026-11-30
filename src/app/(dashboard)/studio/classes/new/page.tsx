@@ -1,22 +1,26 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { useRouter } from "next/navigation"
+import { useRouter, useSearchParams } from "next/navigation"
 import Link from "next/link"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { Textarea } from "@/components/ui/textarea"
 import { ClassBookingFlowOverrideEditor } from "@/components/studio/class-booking-flow-override-editor"
+import { ClassEventSettingsFields } from "@/components/studio/class-event-settings-fields"
+import { ClassTypeBasicsFields } from "@/components/studio/class-type-basics-fields"
+import { ClassWhoCanBookPanel } from "@/components/studio/class-who-can-book-panel"
+import { NO_CLASS_ACCESS_RULES, type ClassAccessRules } from "@/lib/class-access-rules"
+import { buildClassBookingFlowConfigForSave } from "@/lib/class-who-can-book"
 import {
   type ClassBookingFlowOverride,
   type StudioBookingFlowConfig,
   DEFAULT_STUDIO_BOOKING_FLOW_CONFIG,
   parseStudioBookingFlowConfig,
+  resolveEventPricesByLocation,
 } from "@/lib/booking-flow-config"
+import { NOT_AN_EVENT, serializeClassEventSettings, type ClassEventSettings } from "@/lib/class-event-settings"
 import { inferLocationCurrency } from "@/lib/location-currency"
-import { ArrowLeft, Clock, Users } from "lucide-react"
+import { FormColumns, FormSection, FormShell } from "@/components/ui/form-shell"
 import { getCurrencySymbol } from "@/lib/utils"
 
 type LocationOption = {
@@ -32,7 +36,13 @@ type LocationOption = {
 
 export default function NewClassTypePage() {
   const router = useRouter()
+  const searchParams = useSearchParams()
+  // "Add event or pop-up" on the Classes page opens this form with the event tick already on.
+  const startsAsEvent = searchParams.get("kind") === "event"
   const [loading, setLoading] = useState(false)
+  const [eventSettings, setEventSettings] = useState<ClassEventSettings>(
+    startsAsEvent ? { ...NOT_AN_EVENT, isEvent: true } : NOT_AN_EVENT
+  )
   const [currency, setCurrency] = useState("usd")
   const [studioBookingFlow, setStudioBookingFlow] = useState<StudioBookingFlowConfig>(
     DEFAULT_STUDIO_BOOKING_FLOW_CONFIG
@@ -40,6 +50,7 @@ export default function NewClassTypePage() {
   const [locations, setLocations] = useState<LocationOption[]>([])
   const [useBookingFlowOverride, setUseBookingFlowOverride] = useState(false)
   const [bookingFlowOverride, setBookingFlowOverride] = useState<ClassBookingFlowOverride | null>(null)
+  const [accessRules, setAccessRules] = useState<ClassAccessRules>(NO_CLASS_ACCESS_RULES)
   const [formData, setFormData] = useState({
     name: "",
     description: "",
@@ -110,12 +121,16 @@ export default function NewClassTypePage() {
           duration: parseInt(formData.duration),
           capacity: parseInt(formData.capacity),
           price: parseFloat(formData.price),
-          bookingFlowConfig: useBookingFlowOverride ? bookingFlowOverride : null,
+          bookingFlowConfig: buildClassBookingFlowConfigForSave({
+            override: useBookingFlowOverride ? { ...bookingFlowOverride } : null,
+            event: serializeClassEventSettings(eventSettings),
+            access: accessRules,
+          }),
         })
       })
 
       if (res.ok) {
-        router.push("/studio/classes")
+        router.push(eventSettings.isEvent ? "/studio/classes?view=events" : "/studio/classes")
       } else {
         const data = await res.json()
         alert(data.error || "Failed to create class type")
@@ -128,128 +143,84 @@ export default function NewClassTypePage() {
     }
   }
 
+  // The event price customers would pay at each location (as the unsaved form stands).
+  const eventPrices = eventSettings.isEvent
+    ? resolveEventPricesByLocation({
+        basePrice: Number(formData.price || 0),
+        studioConfig: studioBookingFlow,
+        classOverride: useBookingFlowOverride ? bookingFlowOverride : null,
+        locations,
+      }).map((entry) => ({ locationName: entry.locationName, price: entry.price, currency: entry.currency || currency }))
+    : []
+  const backHref = eventSettings.isEvent ? "/studio/classes?view=events" : "/studio/classes"
+
   return (
-    <div className="min-h-screen bg-gray-50/50 px-3 py-4 sm:px-4 sm:py-5 lg:px-8 lg:py-8">
-      {/* Header */}
-      <div className="mb-6 sm:mb-8">
-        <Link href="/studio/classes" className="mb-4 inline-flex items-center gap-2 text-sm text-gray-500 hover:text-gray-900">
-          <ArrowLeft className="h-4 w-4" />
-          Back to Classes
-        </Link>
-        <h1 className="text-2xl font-bold text-gray-900 sm:text-3xl">Add Class Type</h1>
-        <p className="text-gray-500 mt-1">Create a new class type for your studio</p>
-      </div>
+    <FormShell
+      onSubmit={handleSubmit}
+      title={eventSettings.isEvent ? "Add event or pop-up" : "Add class"}
+      description={
+        eventSettings.isEvent
+          ? "Set it up here, then add its dates on the schedule to get booking links."
+          : "Set it up here, then add it to the schedule."
+      }
+      back={{ href: backHref, label: "Classes" }}
+      footer={
+        <>
+          <Button variant="outline" asChild>
+            <Link href={backHref}>Cancel</Link>
+          </Button>
+          <Button type="submit" className="bg-violet-600 hover:bg-violet-700" disabled={loading}>
+            {loading ? "Creating..." : eventSettings.isEvent ? "Create event" : "Create class"}
+          </Button>
+        </>
+      }
+    >
+      <FormColumns>
+        <FormSection
+          title="Details"
+          description={eventSettings.isEvent ? "What customers see when they book it." : "What customers see on your booking page."}
+        >
+          <ClassTypeBasicsFields
+            value={formData}
+            onChange={setFormData}
+            currencySymbol={currencySymbol}
+            eventSettings={eventSettings}
+            onEventSettingsChange={setEventSettings}
+          />
+          <ClassEventSettingsFields value={eventSettings} onChange={setEventSettings} prices={eventPrices} />
+        </FormSection>
 
-      <Card className="border-0 shadow-sm max-w-xl">
-        <CardContent className="p-4 sm:p-6">
-          <form onSubmit={handleSubmit} className="space-y-6">
-            {/* Name */}
-            <div className="space-y-2">
-              <Label htmlFor="name">Class Name</Label>
-              <Input
-                id="name"
-                value={formData.name}
-                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                placeholder="e.g., Mat Pilates, Reformer Class"
-                required
-              />
-            </div>
-
-            {/* Description */}
-            <div className="space-y-2">
-              <Label htmlFor="description">Description</Label>
-              <Textarea
-                id="description"
-                value={formData.description}
-                onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                placeholder="Describe what this class involves..."
-                rows={3}
-              />
-            </div>
-
-            {/* Duration, Capacity, Price */}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <div className="space-y-2">
-                <Label htmlFor="duration">Duration (min)</Label>
-                <div className="relative">
-                  <Clock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
-                  <Input
-                    id="duration"
-                    type="number"
-                    value={formData.duration}
-                    onChange={(e) => setFormData({ ...formData, duration: e.target.value })}
-                    className="pl-10"
-                    min="15"
-                    required
-                  />
-                </div>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="capacity">Capacity</Label>
-                <div className="relative">
-                  <Users className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
-                  <Input
-                    id="capacity"
-                    type="number"
-                    value={formData.capacity}
-                    onChange={(e) => setFormData({ ...formData, capacity: e.target.value })}
-                    className="pl-10"
-                    min="1"
-                    required
-                  />
-                </div>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="price">Price ({currencySymbol})</Label>
-                <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-medium text-gray-400">
-                    {currencySymbol}
-                  </span>
-                  <Input
-                    id="price"
-                    type="number"
-                    step="0.01"
-                    value={formData.price}
-                    onChange={(e) => setFormData({ ...formData, price: e.target.value })}
-                    className="pl-10"
-                    min="0"
-                    required
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Actions */}
-            <ClassBookingFlowOverrideEditor
-              studioFlow={studioBookingFlow}
-              useOverride={useBookingFlowOverride}
-              value={bookingFlowOverride}
-              locations={locations}
-              basePrice={Number(formData.price || 0)}
-              defaultCurrency={currency}
-              disabled={loading}
-              onUseOverrideChange={(enabled, nextValue) => {
-                setUseBookingFlowOverride(enabled)
-                setBookingFlowOverride(nextValue)
-              }}
-              onChange={setBookingFlowOverride}
-            />
-
-            <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end sm:pt-4">
-              <Link href="/studio/classes" className="w-full sm:w-auto">
-                <Button type="button" variant="outline" className="w-full sm:w-auto">Cancel</Button>
-              </Link>
-              <Button 
-                type="submit" 
-                className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto"
+        {/* "Who can book and how" (offers' panel); the class's own prices sit under its "More options". */}
+        <section data-slot="who-can-book" aria-label="Who can book and how">
+          <Card className="rounded-lg border border-[#d7d2ca] shadow-sm">
+            <CardContent className="p-5 sm:p-6">
+              <ClassWhoCanBookPanel
+                access={accessRules}
+                onAccessChange={setAccessRules}
+                event={eventSettings}
+                studioFlow={studioBookingFlow}
                 disabled={loading}
+                ownPricesOn={useBookingFlowOverride}
               >
-                {loading ? "Creating..." : "Create Class Type"}
-              </Button>
-            </div>
-          </form>
-        </CardContent>
-      </Card>
-    </div>
+                <ClassBookingFlowOverrideEditor
+                  studioFlow={studioBookingFlow}
+                  useOverride={useBookingFlowOverride}
+                  value={bookingFlowOverride}
+                  locations={locations}
+                  basePrice={Number(formData.price || 0)}
+                  defaultCurrency={currency}
+                  disabled={loading}
+                  onUseOverrideChange={(enabled, nextValue) => {
+                    setUseBookingFlowOverride(enabled)
+                    setBookingFlowOverride(nextValue)
+                  }}
+                  onChange={setBookingFlowOverride}
+                />
+              </ClassWhoCanBookPanel>
+            </CardContent>
+          </Card>
+        </section>
+      </FormColumns>
+    </FormShell>
   )
 }

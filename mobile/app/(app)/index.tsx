@@ -14,6 +14,8 @@ import {
 } from "@/src/lib/report-range"
 import { getStudioPrimaryColor, mobileTheme, withOpacity } from "@/src/lib/theme"
 import { getWorkspaceFeatures, type WorkspaceFeature } from "@/src/lib/workspace-links"
+import { MemberHome } from "@/src/components/member/member-home"
+import { isMemberNewLook } from "@/src/components/member/member-theme"
 import type { MobileReportMetric, MobileReportsResponse } from "@/src/types/mobile"
 
 const METRIC_LABELS: Record<string, string> = {
@@ -120,9 +122,9 @@ function LoadingMetricCard() {
 }
 
 export default function HomeScreen() {
-  const { user, loading } = useAuth()
+  const { user, loading, bootstrap } = useAuth()
   if (loading || !user) return null
-  if (user.role === "CLIENT") return <Redirect href="/(app)/schedule" />
+  if (user.role === "CLIENT") return isMemberNewLook(user.role, bootstrap) ? <MemberHome /> : <Redirect href="/(app)/schedule" />
   return <StaffHomeScreen />
 }
 

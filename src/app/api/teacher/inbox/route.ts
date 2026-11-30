@@ -4,6 +4,7 @@ import { buildTeacherInboxConversation } from "@/lib/inbox-conversation-format"
 import { loadInboxConversationSummaries, markInboundMessagesOpened } from "@/lib/inbox-conversations"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
 import { getSession } from "@/lib/session"
+import { isStudioFeatureOn } from "@/lib/studio-features/store"
 import { loadTeacherInboxClientFilter, teacherCanAccessClient } from "@/lib/teacher-client-access"
 
 const TEACHER_INBOX_LIST_LIMIT = 500
@@ -90,6 +91,8 @@ export async function GET(request: Request) {
     }
 
     const { scope, clientIds } = await loadTeacherInboxClientFilter({ studioId, teacherId })
+    // "Short links in the inbox" switch (off by default).
+    const display = { shortLinks: await isStudioFeatureOn(studioId, "staff.inboxShortLinks") }
 
     if (clientIds === null) {
       // Full access: the same conversations the studio inbox shows, newest first.
@@ -97,7 +100,7 @@ export async function GET(request: Request) {
       const conversations = summaries
         .filter((summary) => summary.client)
         .map((summary) => buildTeacherInboxConversation(summary.client!, summary))
-      return NextResponse.json({ conversations, access: scope })
+      return NextResponse.json({ conversations, access: scope, display })
     }
 
     const [clients, summaries] = await Promise.all([
@@ -141,7 +144,7 @@ export async function GET(request: Request) {
       return a.clientName.localeCompare(b.clientName)
     })
 
-    return NextResponse.json({ conversations, access: scope })
+    return NextResponse.json({ conversations, access: scope, display })
   } catch (error) {
     console.error("Failed to fetch inbox:", error)
     return NextResponse.json({ error: "Failed to fetch inbox" }, { status: 500 })

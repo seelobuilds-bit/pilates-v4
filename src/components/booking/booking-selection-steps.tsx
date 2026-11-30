@@ -14,6 +14,7 @@ type LocationOption = {
   city: string
   state: string
   timezone?: string | null
+  imageUrl?: string | null
 }
 
 type ClassOption = {
@@ -23,6 +24,7 @@ type ClassOption = {
   duration: number
   price: number
   bookingFlowConfig?: unknown
+  imageUrl?: string | null
 }
 
 type TeacherOption = {
@@ -77,6 +79,8 @@ export function BookingSelectionSteps({
   onNextDates,
   onSelectSlot,
   fullSlotsUnavailable = false,
+  showLocationPhotos = false,
+  showClassPhotos = false,
 }: {
   step: Step
   locations: LocationOption[]
@@ -103,6 +107,10 @@ export function BookingSelectionSteps({
   onSelectSlot: (slot: SlotOption) => void
   // Special offer links: full classes show as "Full" and can't be picked (no waitlist).
   fullSlotsUnavailable?: boolean
+  // The studio's full look is on: studio (location) and class photos show on their cards, each
+  // unless the studio chose no photos for it in Booking page settings.
+  showLocationPhotos?: boolean
+  showClassPhotos?: boolean
 }) {
   if (step === "location") {
     return (
@@ -119,9 +127,15 @@ export function BookingSelectionSteps({
                 onClick={() => onSelectLocation(loc)}
                 className="w-full p-4 border border-gray-200 rounded-2xl bg-white hover:border-violet-300 hover:bg-violet-50/30 transition-all flex items-start sm:items-center justify-between gap-3 text-left"
               >
-                <div>
-                  <p className="font-medium text-gray-900">{loc.name}</p>
-                  <p className="text-sm text-gray-500">{loc.address}, {loc.city}, {loc.state}</p>
+                <div className="flex min-w-0 items-center gap-3">
+                  {showLocationPhotos && loc.imageUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element -- studio photos live on their own hosts
+                    <img src={loc.imageUrl} alt="" className="h-16 w-20 shrink-0 rounded-xl object-cover sm:h-20 sm:w-28" />
+                  ) : null}
+                  <div className="min-w-0">
+                    <p className="font-medium text-gray-900">{loc.name}</p>
+                    <p className="text-sm text-gray-500">{loc.address}, {loc.city}, {loc.state}</p>
+                  </div>
                 </div>
                 <ChevronRight className="w-5 h-5 text-gray-300" />
               </button>
@@ -148,7 +162,11 @@ export function BookingSelectionSteps({
                 className="w-full p-4 border border-gray-200 rounded-2xl bg-white hover:border-violet-300 hover:bg-violet-50/30 transition-all text-left"
               >
                 <div className="flex items-start justify-between">
-                  <div className="flex-1">
+                  {showClassPhotos && ct.imageUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element -- studio photos live on their own hosts
+                    <img src={ct.imageUrl} alt="" className="mr-3 h-20 w-20 shrink-0 rounded-xl object-cover sm:h-24 sm:w-32" />
+                  ) : null}
+                  <div className="min-w-0 flex-1">
                     <p className="font-medium text-gray-900">{ct.name}</p>
                     <p className="text-sm text-gray-500 mt-1">{ct.description}</p>
                     <div className="flex items-center gap-3 mt-2 text-sm text-gray-500">

@@ -8,6 +8,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
+import { friendlyErrorMessage } from "@/lib/plain-words"
 
 // Marketing > Social > Auto stories. The owner sets when CURRENT should post a story for a quiet
 // class; stories then go up by themselves with no approval step (Charlie, 28 Sep 2026). A story can
@@ -339,7 +340,7 @@ export function InstagramAutoStories({ onConnectInstagram }: { onConnectInstagra
       // A photo picked for "Post a story now" that has been removed goes back to the usual background.
       setPostBackground((current) => (current === "DEFAULT" || current === "PLAIN" || (data as Backgrounds).photos.some((photo) => photo.id === current) ? current : "DEFAULT"))
     } catch (error) {
-      setBackgroundMessage({ tone: "bad", text: error instanceof Error ? error.message : "Could not save the background." })
+      setBackgroundMessage({ tone: "bad", text: friendlyErrorMessage(error, "Could not save the background.") })
     } finally {
       setBackgroundBusy(null)
     }
@@ -362,7 +363,7 @@ export function InstagramAutoStories({ onConnectInstagram }: { onConnectInstagra
       blob = await shrinkPhoto(file, backgrounds.limits.maxUploadBytes)
     } catch (error) {
       setBackgroundBusy(null)
-      setBackgroundMessage({ tone: "bad", text: error instanceof Error ? error.message : "Could not read the photo." })
+      setBackgroundMessage({ tone: "bad", text: friendlyErrorMessage(error, "Could not read the photo.") })
       return
     }
     const form = new FormData()
@@ -389,7 +390,7 @@ export function InstagramAutoStories({ onConnectInstagram }: { onConnectInstagra
       applyOverview(data as Overview)
       setLoadError(null)
     } catch (error) {
-      setLoadError(error instanceof Error ? error.message : "Could not load auto stories.")
+      setLoadError(friendlyErrorMessage(error, "Could not load auto stories."))
     }
   }, [applyOverview])
 
@@ -480,7 +481,7 @@ export function InstagramAutoStories({ onConnectInstagram }: { onConnectInstagra
         else applyOverview(data.overview as Overview)
       }
     } catch (error) {
-      setPostMessage({ tone: "bad", text: error instanceof Error ? error.message : "Could not post the story." })
+      setPostMessage({ tone: "bad", text: friendlyErrorMessage(error, "Could not post the story.") })
     } finally {
       setPosting(false)
       setConfirmingPost(false)
@@ -502,7 +503,7 @@ export function InstagramAutoStories({ onConnectInstagram }: { onConnectInstagra
       applyOverview(data as Overview)
       setSaveMessage({ tone: "good", text: "Saved." })
     } catch (error) {
-      setSaveMessage({ tone: "bad", text: error instanceof Error ? error.message : "Could not save." })
+      setSaveMessage({ tone: "bad", text: friendlyErrorMessage(error, "Could not save.") })
     } finally {
       setSaving(false)
     }

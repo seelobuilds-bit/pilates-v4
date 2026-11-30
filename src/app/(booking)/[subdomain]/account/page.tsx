@@ -52,6 +52,7 @@ import {
 import { CheckoutReturnNotice } from "@/components/booking/checkout-return-notice"
 import { ClientPasswordSettings } from "@/components/booking/client-password-settings"
 import { ClientReceiptsPanel } from "@/components/booking/client-receipts-panel"
+import { LinkifiedText } from "@/components/ui/linkified-text"
 import { VaultWatchAtHomeCard, useVaultVideoFolders } from "@/components/vault/vault-watch-at-home-card"
 import { MembershipPauseRestart } from "@/components/booking/membership-pause-restart"
 import { 
@@ -86,6 +87,8 @@ import {
   RefreshCw,
   Receipt
 } from "lucide-react"
+import { describeStatus, friendlyErrorMessage } from "@/lib/plain-words"
+import { formatLocalDate, formatLocalDateTime } from "@/lib/date-locale"
 
 type RevolutCardSubmit = NonNullable<
   Parameters<RevolutCheckoutCardField["submit"]>[0]
@@ -232,7 +235,7 @@ function SubscriptionPaymentForm({
 
       onSuccess()
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to complete subscription")
+      setError(friendlyErrorMessage(err, "Failed to complete subscription"))
       setProcessing(false)
     }
   }
@@ -333,7 +336,7 @@ function SubscriptionPaymentForm({
       await handlePaymentSuccess(data.paymentIntentId)
       setSavedCardProcessing(false)
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Saved card payment could not be completed")
+      setError(friendlyErrorMessage(err, "Saved card payment could not be completed"))
       setSavedCardProcessing(false)
     }
   }
@@ -546,7 +549,7 @@ function SumUpPaymentMethodSetup({
           if (type === "success") {
             void confirmSetup().catch((caught) => {
               setSubmitting(false)
-              setError(caught instanceof Error ? caught.message : "SumUp did not confirm the saved card.")
+              setError(friendlyErrorMessage(caught, "SumUp did not confirm the saved card."))
             })
           } else if (type === "error") {
             setError("SumUp could not verify this card. Check the details and try again.")
@@ -752,7 +755,7 @@ function SquarePaymentMethodSetup(props: EmbeddedPaymentMethodSetupProps) {
       props.onSuccess(message)
     } catch (caught) {
       setSubmitting(false)
-      setError(caught instanceof Error ? caught.message : "Square could not save this card.")
+      setError(friendlyErrorMessage(caught, "Square could not save this card."))
     }
   }
 
@@ -867,7 +870,7 @@ function RevolutPaymentMethodSetup(props: EmbeddedPaymentMethodSetupProps) {
           const current = propsRef.current
           void confirmEmbeddedProviderSetup(current).then(current.onSuccess).catch((caught) => {
             setSubmitting(false)
-            setError(caught instanceof Error ? caught.message : "Revolut did not confirm the saved card.")
+            setError(friendlyErrorMessage(caught, "Revolut did not confirm the saved card."))
           })
         },
         onError: () => {
@@ -1012,7 +1015,7 @@ function PayPalPaymentMethodSetup(props: EmbeddedPaymentMethodSetupProps) {
             providerConfirmationToken: token,
           }).then(current.onSuccess).catch((caught) => {
             setSubmitting(false)
-            setError(caught instanceof Error ? caught.message : "PayPal did not confirm the saved card.")
+            setError(friendlyErrorMessage(caught, "PayPal did not confirm the saved card."))
           })
         },
         onError: () => {
@@ -1377,6 +1380,7 @@ interface ClientInboxMessage {
 function ClientInbox({ subdomain, primaryColor }: { subdomain: string; primaryColor: string }) {
   const [loading, setLoading] = useState(true)
   const [messages, setMessages] = useState<ClientInboxMessage[]>([])
+  const [shortLinks, setShortLinks] = useState(false)
   const [newMessage, setNewMessage] = useState("")
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -1392,6 +1396,7 @@ function ClientInbox({ subdomain, primaryColor }: { subdomain: string; primaryCo
       }
       const data = await res.json()
       setMessages(data.messages || [])
+      setShortLinks(data.display?.shortLinks === true)
       setError(null)
     } catch (err) {
       console.error("Failed to fetch client inbox:", err)
@@ -1492,10 +1497,14 @@ function ClientInbox({ subdomain, primaryColor }: { subdomain: string; primaryCo
                     </p>
                   ) : null}
                   <p className={`text-sm whitespace-pre-wrap ${msg.direction === "INBOUND" ? "text-white" : "text-gray-700"}`}>
-                    {msg.body}
+                    <LinkifiedText
+                      text={msg.body}
+                      enabled={shortLinks}
+                      linkClassName={msg.direction === "INBOUND" ? "text-white" : "text-gray-900"}
+                    />
                   </p>
                   <p className={`text-xs mt-2 ${msg.direction === "INBOUND" ? "text-white/65" : "text-gray-400"}`}>
-                    {new Date(msg.createdAt).toLocaleString()}
+                    {formatLocalDateTime(new Date(msg.createdAt), { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" })}
                   </p>
                 </div>
               </div>
@@ -2102,7 +2111,7 @@ export default function AccountPage() {
       })
       .catch((error) => {
         setupIntentReturnHandledRef.current = null
-        setPaymentMethodUpdateMessage(error instanceof Error ? error.message : "The payment method could not be saved.")
+        setPaymentMethodUpdateMessage(friendlyErrorMessage(error, "The payment method could not be saved."))
       })
   }, [client, searchParams, subdomain])
 
@@ -2202,9 +2211,7 @@ export default function AccountPage() {
         if (!cancelled) {
           setActiveTab("subscriptions")
           setPaymentMethodUpdateMessage(
-            error instanceof Error
-              ? error.message
-              : "Vault payment could not be confirmed"
+            friendlyErrorMessage(error, "Vault payment could not be confirmed")
           )
         }
       }
@@ -2264,7 +2271,7 @@ export default function AccountPage() {
       }
     } catch (error) {
       console.error("Failed to fetch bookings:", error)
-      setBookingsError(error instanceof Error ? error.message : "We couldn't load your bookings.")
+      setBookingsError(friendlyErrorMessage(error, "We couldn't load your bookings."))
     } finally {
       setBookingsLoading(false)
     }
@@ -2411,7 +2418,7 @@ export default function AccountPage() {
       // login payload itself is never used as a credit balance cache.
       await fetchData(data.token)
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : "Authentication failed")
+      setAuthError(friendlyErrorMessage(err, "Authentication failed"))
     } finally {
       setAuthLoading(false)
     }
@@ -2460,7 +2467,7 @@ export default function AccountPage() {
       router.replace(`/${subdomain}/account?deleted=1`)
     } catch (error) {
       setDeleteAccountError(
-        error instanceof Error ? error.message : "Account deletion could not be completed. Please try again."
+        friendlyErrorMessage(error, "Account deletion could not be completed. Please try again.")
       )
     } finally {
       setDeletingAccount(false)
@@ -2557,7 +2564,7 @@ export default function AccountPage() {
       }
       setBookingToCancel(null)
     } catch (error) {
-      setCancelBookingError(error instanceof Error ? error.message : "Failed to cancel booking")
+      setCancelBookingError(friendlyErrorMessage(error, "Failed to cancel booking"))
     } finally {
       setCancelling(false)
     }
@@ -2579,7 +2586,7 @@ export default function AccountPage() {
 
       await fetchData()
     } catch (error) {
-      alert(error instanceof Error ? error.message : "Failed to leave waitlist")
+      alert(friendlyErrorMessage(error, "Failed to leave waitlist"))
     }
   }
 
@@ -2724,7 +2731,7 @@ export default function AccountPage() {
     } catch (error) {
       if (!requestIsCurrent()) return
       setPaymentError(
-        error instanceof Error ? error.message : "Failed to initialize payment"
+        friendlyErrorMessage(error, "Failed to initialize payment")
       )
     } finally {
       if (requestIsCurrent()) setCreatingPaymentIntent(false)
@@ -2932,7 +2939,7 @@ export default function AccountPage() {
         providerNeutral,
       })
     } catch (error) {
-      setPaymentMethodUpdateMessage(error instanceof Error ? error.message : "The secure card form could not be opened.")
+      setPaymentMethodUpdateMessage(friendlyErrorMessage(error, "The secure card form could not be opened."))
     } finally {
       setPaymentMethodUpdateLoadingId(null)
     }
@@ -3022,9 +3029,7 @@ export default function AccountPage() {
       })
     } catch (error) {
       setPaymentMethodUpdateMessage(
-        error instanceof Error
-          ? error.message
-          : "The secure payment form could not be opened."
+        friendlyErrorMessage(error, "The secure payment form could not be opened.")
       )
     } finally {
       setPaymentMethodUpdateLoadingId(null)
@@ -3086,8 +3091,8 @@ export default function AccountPage() {
         className="booking-font-scope min-h-screen bg-gradient-to-br from-gray-50 to-gray-100"
         style={{ "--booking-font-family": bookingFontFamily } as React.CSSProperties}
       >
-        {/* Header */}
-        <div className="bg-white border-b shadow-sm">
+        {/* Header (hidden when the studio's own look shows its logo header instead) */}
+        <div className="studio-page-namebar bg-white border-b shadow-sm">
           <div className="container mx-auto px-4 py-4">
             <Link href={`/${subdomain}`}>
               <h1 className="text-xl font-bold" style={{ color: primaryColor }}>
@@ -3387,7 +3392,7 @@ export default function AccountPage() {
       <div className="bg-white border-b shadow-sm">
         <div className="container mx-auto px-4 py-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <Link href={`/${subdomain}`}>
+            <Link href={`/${subdomain}`} className="studio-page-name">
               <h1 className="text-xl font-bold" style={{ color: primaryColor }}>
                 {studio.name}
               </h1>
@@ -3644,7 +3649,7 @@ export default function AccountPage() {
                             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-gray-500 mt-1">
                               <span className="flex items-center gap-1">
                                 <Clock className="h-3.5 w-3.5" />
-                                {new Date(booking.classSession.startTime).toLocaleDateString()} at {new Date(booking.classSession.startTime).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                                {formatLocalDate(new Date(booking.classSession.startTime))} at {new Date(booking.classSession.startTime).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                               </span>
                               <span className="flex items-center gap-1">
                                 <MapPin className="h-3.5 w-3.5" />
@@ -3733,7 +3738,7 @@ export default function AccountPage() {
                             {booking.classSession.classType.name}
                           </button>
                           <p className="text-sm text-gray-500">
-                            {new Date(booking.classSession.startTime).toLocaleDateString()} • {booking.classSession.location.name}
+                            {formatLocalDate(new Date(booking.classSession.startTime))} • {booking.classSession.location.name}
                           </p>
                         </div>
                         <Badge variant="secondary">
@@ -3761,7 +3766,7 @@ export default function AccountPage() {
                           <div>
                             <p className="font-medium text-gray-900">{entry.classSession.classType}</p>
                             <p className="text-sm text-gray-500">
-                              {new Date(entry.classSession.startTime).toLocaleDateString()} at{" "}
+                              {formatLocalDate(new Date(entry.classSession.startTime))} at{" "}
                               {new Date(entry.classSession.startTime).toLocaleTimeString([], {
                                 hour: "2-digit",
                                 minute: "2-digit",
@@ -4010,22 +4015,22 @@ export default function AccountPage() {
                           </span>
                         ) : null}
                         {plan.kind !== "PACK" && (plan.status === "cancelled" || plan.status === "ending") && (plan.nextChargeAt || plan.currentIntervalEnd) ? (
-                          <span><span className="font-medium">{new Date((plan.nextChargeAt || plan.currentIntervalEnd) as string).getTime() <= Date.now() ? "Ended:" : "Ends:"}</span> {new Date((plan.nextChargeAt || plan.currentIntervalEnd) as string).toLocaleDateString()}</span>
+                          <span><span className="font-medium">{new Date((plan.nextChargeAt || plan.currentIntervalEnd) as string).getTime() <= Date.now() ? "Ended:" : "Ends:"}</span> {formatLocalDate(new Date((plan.nextChargeAt || plan.currentIntervalEnd) as string))}</span>
                         ) : plan.kind !== "PACK" && plan.nextChargeAt ? (
-                          <span><span className="font-medium">Renews:</span> {new Date(plan.nextChargeAt).toLocaleDateString()}</span>
+                          <span><span className="font-medium">Renews:</span> {formatLocalDate(new Date(plan.nextChargeAt))}</span>
                         ) : null}
                         {plan.membershipPause ? (
                           <span className="sm:col-span-2">
                             <span className="font-medium">Pause scheduled:</span>{" "}
-                            {new Date(plan.membershipPause.intervalStart).toLocaleDateString()} to{" "}
-                            {new Date(plan.membershipPause.intervalEnd).toLocaleDateString()}
+                            {formatLocalDate(new Date(plan.membershipPause.intervalStart))} to{" "}
+                            {formatLocalDate(new Date(plan.membershipPause.intervalEnd))}
                           </span>
                         ) : null}
                         {plan.kind === "MEMBERSHIP" && (plan.nextIntervalReservedCredits || 0) > 0 ? (
                           <span className="sm:col-span-2">
                             <span className="font-medium">Next period reserved:</span>{" "}
                             {plan.nextIntervalReservedCredits} of {plan.creditsPerInterval || 0} credit{plan.nextIntervalReservedCredits === 1 ? "" : "s"}
-                            {plan.nextIntervalStart ? ` for classes after ${new Date(plan.nextIntervalStart).toLocaleDateString()}` : ""}.
+                            {plan.nextIntervalStart ? ` for classes after ${formatLocalDate(new Date(plan.nextIntervalStart))}` : ""}.
                             {" "}If the renewal payment fails, those reserved classes are automatically removed.
                           </span>
                         ) : null}
@@ -4156,7 +4161,7 @@ export default function AccountPage() {
                                   ? "Ends:"
                                   : "Renews:"}
                             </span>{" "}
-                            {new Date(sub.currentPeriodEnd).toLocaleDateString()}
+                            {formatLocalDate(new Date(sub.currentPeriodEnd))}
                           </span>
                           <span className="text-gray-600">
                             <span className="font-medium">Price:</span> ${sub.plan.monthlyPrice}/{sub.interval === "yearly" ? "year" : "month"}
@@ -4223,7 +4228,7 @@ export default function AccountPage() {
                           <p className="font-medium">Automatic billing is stopped.</p>
                           <p className="mt-1">{sub.providerPaymentRecovery.message}</p>
                           <p className="mt-1 text-xs text-amber-800">
-                            Paid access remains available through {new Date(sub.providerPaymentRecovery.paidAccessUntil).toLocaleDateString()}.
+                            Paid access remains available through {formatLocalDate(new Date(sub.providerPaymentRecovery.paidAccessUntil))}.
                           </p>
                         </div>
                       ) : null}
@@ -4263,7 +4268,7 @@ export default function AccountPage() {
                           <p className="font-medium">Automatic billing is stopped.</p>
                           <p className="mt-1">{subscription.providerPaymentRecovery.message}</p>
                           <p className="mt-1 text-xs text-amber-800">
-                            No replacement payment action is available here. Contact the studio before the paid period ends on {new Date(subscription.providerPaymentRecovery.paidAccessUntil).toLocaleDateString()}.
+                            No replacement payment action is available here. Contact the studio before the paid period ends on {formatLocalDate(new Date(subscription.providerPaymentRecovery.paidAccessUntil))}.
                           </p>
                         </div>
                       ) : null}
@@ -4449,7 +4454,7 @@ export default function AccountPage() {
                             <div>
                               <p className="font-medium text-gray-900">Order #{order.orderNumber}</p>
                               <p className="text-sm text-gray-500">
-                                {new Date(order.createdAt).toLocaleDateString()} • {order.items.length} item{order.items.length > 1 ? 's' : ''}
+                                {formatLocalDate(new Date(order.createdAt))} • {order.items.length} item{order.items.length > 1 ? 's' : ''}
                               </p>
                             </div>
                           </div>
@@ -4457,7 +4462,7 @@ export default function AccountPage() {
                             <p className="font-semibold text-gray-900">
                               {formatCurrency(order.totalAmount, order.currency || studio.stripeCurrency || "usd")}
                             </p>
-                            <Badge variant="secondary">{order.status}</Badge>
+                            <Badge variant="secondary">{describeStatus("order", order.status)}</Badge>
                           </div>
                         </div>
                         {order.items.length > 0 && (
@@ -4710,7 +4715,7 @@ export default function AccountPage() {
               <div className="rounded-lg border border-gray-200 bg-gray-50 p-4">
                 <p className="font-semibold text-gray-900">{selectedBooking.classSession.classType.name}</p>
                 <p className="text-sm text-gray-600 mt-1">
-                  {new Date(selectedBooking.classSession.startTime).toLocaleDateString()} at{" "}
+                  {formatLocalDate(new Date(selectedBooking.classSession.startTime))} at{" "}
                   {new Date(selectedBooking.classSession.startTime).toLocaleTimeString([], {
                     hour: "2-digit",
                     minute: "2-digit",
@@ -4720,7 +4725,7 @@ export default function AccountPage() {
                   {selectedBooking.classSession.location.name} • {selectedBooking.classSession.teacher.user.firstName} {selectedBooking.classSession.teacher.user.lastName}
                 </p>
                 <div className="mt-3">
-                  <Badge variant="secondary">{selectedBooking.status}</Badge>
+                  <Badge variant="secondary">{describeStatus("booking", selectedBooking.status)}</Badge>
                 </div>
               </div>
               <div className="flex flex-col gap-3 sm:flex-row">
@@ -4772,7 +4777,7 @@ export default function AccountPage() {
               <div>
                 <p className="font-semibold text-gray-900">{bookingToCancel.classSession.classType.name}</p>
                 <p className="text-sm text-gray-500">
-                  {new Date(bookingToCancel.classSession.startTime).toLocaleDateString()} at{" "}
+                  {formatLocalDate(new Date(bookingToCancel.classSession.startTime))} at{" "}
                   {new Date(bookingToCancel.classSession.startTime).toLocaleTimeString([], {
                     hour: "2-digit",
                     minute: "2-digit",
@@ -5162,7 +5167,7 @@ export default function AccountPage() {
                       {option.offset === 0 ? "Pause upcoming billing period" : "Pause following billing period"}
                     </span>
                     <span className="mt-1 block text-xs opacity-80">
-                      {option.window.intervalStart.toLocaleDateString()} to {option.window.intervalEnd.toLocaleDateString()}
+                      {formatLocalDate(option.window.intervalStart)} to {formatLocalDate(option.window.intervalEnd)}
                     </span>
                   </button>
                 ))}
@@ -5172,7 +5177,7 @@ export default function AccountPage() {
                 The selected renewal will not be charged and no membership credits will be issued for that period.
                 Any classes already reserved with future membership credits in that period will be cancelled.
                 {selectedPauseWindow ? (
-                  <> Billing resumes on <strong>{selectedPauseWindow.intervalEnd.toLocaleDateString()}</strong>.</>
+                  <> Billing resumes on <strong>{formatLocalDate(selectedPauseWindow.intervalEnd)}</strong>.</>
                 ) : null}
               </div>
 
@@ -5227,7 +5232,7 @@ export default function AccountPage() {
                   {subscriptionToCancel ? (
                     <>
                       <strong>Note:</strong> You will retain access until{" "}
-                      <strong>{new Date(subscriptionToCancel.currentPeriodEnd).toLocaleDateString()}</strong>. After that, you will lose access to subscriber-only content and community features.
+                      <strong>{formatLocalDate(new Date(subscriptionToCancel.currentPeriodEnd))}</strong>. After that, you will lose access to subscriber-only content and community features.
                     </>
                   ) : bookingPlanToCancel?.kind !== "PACK" ? (
                     <>

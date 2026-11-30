@@ -14,6 +14,7 @@ import {
   storeClientToken,
 } from "@/lib/client-browser-session"
 import { buildGiftClaimReturnTo } from "@/lib/gift-claim-return"
+import { friendlyErrorMessage } from "@/lib/plain-words"
 
 type GiftPreview = {
   status: string
@@ -66,7 +67,7 @@ export default function GiftClaimPage() {
           lastName: data.recipientLastName || current.lastName,
         }))
       })
-      .catch((reason) => setError(reason instanceof Error ? reason.message : "Gift link is invalid"))
+      .catch((reason) => setError(friendlyErrorMessage(reason, "Gift link is invalid")))
       .finally(() => setLoading(false))
   }, [subdomain, token])
 
@@ -117,7 +118,7 @@ export default function GiftClaimPage() {
       setHasStoredSession(true)
       await claim(data.token)
     } catch (reason) {
-      const message = reason instanceof Error ? reason.message : "Gift could not be claimed"
+      const message = friendlyErrorMessage(reason, "Gift could not be claimed")
       if (/sign in with .+ to claim this gift/i.test(message)) {
         await showRecipientAuthentication(
           `This gift belongs to ${gift?.recipientEmailHint || "the email recipient"}. Sign in below to claim it.`
@@ -137,7 +138,7 @@ export default function GiftClaimPage() {
       const didClaim = await claim()
       if (!didClaim) setError("Sign in or create an account to claim this gift")
     } catch (reason) {
-      const message = reason instanceof Error ? reason.message : "Gift could not be claimed"
+      const message = friendlyErrorMessage(reason, "Gift could not be claimed")
       if (/sign in with .+ to claim this gift/i.test(message)) {
         await showRecipientAuthentication(
           `This gift belongs to ${gift?.recipientEmailHint || "the email recipient"}. Sign in below to claim it.`

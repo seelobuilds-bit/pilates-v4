@@ -32,6 +32,7 @@ import {
   Clock,
   MessageSquare
 } from "lucide-react"
+import { friendlyErrorMessage } from "@/lib/plain-words"
 
 interface EmailTemplate {
   id: string
@@ -287,7 +288,7 @@ export default function EmailTemplatesPage() {
       setReminderHours(String(data.reminderHoursBefore))
       setReminderHoursMessage({ type: "success", text: `Reminders will go ${data.reminderHoursBefore} hours before each class.` })
     } catch (error) {
-      setReminderHoursMessage({ type: "error", text: error instanceof Error ? error.message : "Could not save the reminder time." })
+      setReminderHoursMessage({ type: "error", text: friendlyErrorMessage(error, "Could not save the reminder time.") })
     } finally {
       setSavingReminderHours(false)
     }

@@ -1,6 +1,8 @@
 // Plain words for whether an automation is sending, and who gets it first when
 // it is switched on. Shared by the builder, the edit screen and the list.
 
+import { describeFillQuietClassesRule, normalizeFillQuietClassesSettings } from "./fill-quiet-classes"
+
 export type AutomationStatusValue = "DRAFT" | "ACTIVE" | "PAUSED" | "ARCHIVED"
 
 export function isAutomationOn(status: string | null | undefined) {
@@ -24,6 +26,7 @@ export function describeSwitchOnAudience(input: {
   triggerDays?: number | null
   reminderHours?: number | null
   creditsThreshold?: number | null
+  fillClassSettings?: unknown
   hasSegments?: boolean
 }) {
   const days = (fallback: number) => (input.triggerDays && input.triggerDays > 0 ? input.triggerDays : fallback)
@@ -61,6 +64,11 @@ export function describeSwitchOnAudience(input: {
     case "CREDITS_LOW":
       who = `Nobody is emailed straight away. From now on, customers get it when a booking with a class pack leaves them with ${plural(input.creditsThreshold ?? 1, "credit")} or fewer. Once per pack.`
       break
+    case "FILL_QUIET_CLASSES": {
+      const settings = normalizeFillQuietClassesSettings(input.fillClassSettings)
+      who = `Nobody is emailed about past classes. Every few minutes between 9am and 9pm it looks for classes running low. ${describeFillQuietClassesRule(settings)} Nobody gets it twice for one class, or more than once in ${plural(settings.cooldownDays, "day")}, and it stops once the class is full.`
+      break
+    }
     case "BIRTHDAY":
       who = "Customers with a birthday saved get it on their birthday."
       break

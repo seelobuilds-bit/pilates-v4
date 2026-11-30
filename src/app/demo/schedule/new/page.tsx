@@ -25,6 +25,7 @@ import { formatTimeZoneAbbreviation, getDatePartsInTimeZone, zonedDateTimeToUtc 
 import { parseDateKey } from "@/lib/schedule-view-memory"
 import { useScheduleReturnHref } from "@/lib/use-schedule-return-href"
 import { RecurringResultNotice, recurringSkippedWeeks, type RecurringSkippedWeek } from "@/components/schedule/recurring-result-notice"
+import { formatLocalDate, formatLocalDateTime } from "@/lib/date-locale"
 
 interface ClassType {
   id: string
@@ -157,6 +158,19 @@ export default function NewSchedulePage() {
     }
   }, [copyFromClassId, classTypes.length, teachers.length, locations.length])
 
+  // ?classTypeId= comes from "Schedule" / "Add date" on the Classes page: start with that class picked.
+  const prefillClassTypeId = copyFromClassId ? null : searchParams.get("classTypeId")
+  const classTypePrefilled = useRef(false)
+  useEffect(() => {
+    if (!prefillClassTypeId || classTypePrefilled.current || classTypes.length === 0) return
+    classTypePrefilled.current = true
+    const prefill = classTypes.find((classType) => classType.id === prefillClassTypeId)
+    if (!prefill) return
+    setFormData((prev) =>
+      prev.classTypeId ? prev : { ...prev, classTypeId: prefill.id, capacity: prefill.capacity?.toString() || "" }
+    )
+  }, [prefillClassTypeId, classTypes])
+
   // When start date is selected, auto-select that day of week for recurring
   useEffect(() => {
     if (formData.date && isRecurring && selectedDays.length === 0) {
@@ -186,7 +200,7 @@ export default function NewSchedulePage() {
       timeZone: selectedLocationTimeZone,
     })
     if (Number.isNaN(dateTime.getTime())) return `${formData.date} ${formData.time}`
-    return `${dateTime.toLocaleString("en-US", {
+    return `${formatLocalDateTime(dateTime, {
       timeZone: selectedLocationTimeZone,
       weekday: "short",
       month: "short",
@@ -650,7 +664,7 @@ export default function NewSchedulePage() {
                       </p>
                       <p className="text-blue-600">
                         Every {selectedDays.map(d => DAYS_OF_WEEK.find(day => day.id === d)?.fullName).join(", ")}
-                        {" "}at {formData.time} until {new Date(endDate + "T00:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                        {" "}at {formData.time} until {formatLocalDate(new Date(endDate + "T00:00:00"), { month: "short", day: "numeric", year: "numeric" })}
                       </p>
                     </div>
                   </div>

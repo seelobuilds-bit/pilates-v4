@@ -56,6 +56,8 @@ import {
   type StudioFeatureVisibilityConfig,
   type StudioFeatureVisibilityField,
 } from "@/lib/studio-feature-visibility"
+import { friendlyErrorMessage } from "@/lib/plain-words"
+import { formatLocalDate, formatLocalDateTime } from "@/lib/date-locale"
 
 interface Studio {
   id: string
@@ -326,7 +328,7 @@ export default function StudioDetailPage({
 
       window.location.assign(typeof data.redirectTo === "string" ? data.redirectTo : "/studio")
     } catch (error) {
-      setSupportAccessError(error instanceof Error ? error.message : "Could not start studio support access")
+      setSupportAccessError(friendlyErrorMessage(error, "Could not start studio support access"))
     } finally {
       setStartingSupportAccess(false)
     }
@@ -366,7 +368,7 @@ export default function StudioDetailPage({
       setManifestPreview(data)
     } catch (error) {
       console.error("Error fetching onboarding manifest:", error)
-      setManifestError(error instanceof Error ? error.message : "Failed to load onboarding manifest")
+      setManifestError(friendlyErrorMessage(error, "Failed to load onboarding manifest"))
     } finally {
       setManifestLoading(false)
     }
@@ -530,7 +532,7 @@ export default function StudioDetailPage({
       setEmailMessage({ type: "success", text: "Communication settings saved successfully!" })
     } catch (error) {
       console.error("Error saving settings:", error)
-      const message = error instanceof Error ? error.message : "Failed to save settings"
+      const message = friendlyErrorMessage(error, "Failed to save settings")
       setEmailMessage({ type: "error", text: message })
     } finally {
       setSaving(false)
@@ -667,7 +669,7 @@ export default function StudioDetailPage({
       setStudio(updatedStudio)
     } catch (error) {
       console.error("Error saving feature visibility:", error)
-      alert(error instanceof Error ? error.message : "Failed to save feature visibility")
+      alert(friendlyErrorMessage(error, "Failed to save feature visibility"))
     } finally {
       setSavingFeatureVisibility(false)
     }
@@ -720,7 +722,7 @@ export default function StudioDetailPage({
       await fetchOnboardingManifest()
     } catch (error) {
       console.error("Error saving payment access:", error)
-      alert(error instanceof Error ? error.message : "Failed to save payment access")
+      alert(friendlyErrorMessage(error, "Failed to save payment access"))
     } finally {
       setSavingPaymentAccess(false)
     }
@@ -758,7 +760,7 @@ export default function StudioDetailPage({
       )
     } catch (error) {
       console.error("Error updating backup Stripe:", error)
-      alert(error instanceof Error ? error.message : "Failed to update backup Stripe")
+      alert(friendlyErrorMessage(error, "Failed to update backup Stripe"))
     } finally {
       setTogglingBackupStripe(false)
     }
@@ -794,7 +796,7 @@ export default function StudioDetailPage({
             <Badge variant="secondary">{studio.subdomain}</Badge>
           </div>
           <p className="text-gray-500 mt-1">
-            Created {new Date(studio.createdAt).toLocaleDateString()}
+            Created {formatLocalDate(new Date(studio.createdAt))}
           </p>
         </div>
         <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
@@ -1851,7 +1853,7 @@ export default function StudioDetailPage({
                     <div className="mb-3 flex items-center justify-between gap-3">
                       <h3 className="font-medium text-gray-900">Required for package prep</h3>
                       <span className="text-xs text-gray-500">
-                        Generated {new Date(manifestPreview.generatedAt).toLocaleString()}
+                        Generated {formatLocalDateTime(new Date(manifestPreview.generatedAt))}
                       </span>
                     </div>
                     <div className="grid gap-3 md:grid-cols-2">

@@ -3,7 +3,8 @@ import { db } from "@/lib/db"
 import { runDbQueries } from "@/lib/db-query-mode"
 import { getSession } from "@/lib/session"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
-import { DashboardView } from "@/components/studio"
+import { DashboardHome, DashboardView } from "@/components/studio"
+import { isStudioFeatureOn } from "@/lib/studio-features/store"
 import type { DashboardData } from "@/components/studio"
 import { unstable_cache } from "next/cache"
 import { convertReportCurrency } from "@/lib/reporting/currency-conversion"
@@ -12,6 +13,7 @@ import { fetchStandalonePaymentsWindow } from "@/lib/reporting/studio-report-bas
 import { resolveStudioReportTimeZone } from "@/lib/reporting/studio-report-timezone"
 import { getDatePartsInTimeZone, normalizeTimeZone, zonedDateTimeToUtc } from "@/lib/timezone"
 import type { BookingStatus } from "@prisma/client"
+import { formatLocalDate } from "@/lib/date-locale"
 
 const DAY_IN_MS = 1000 * 60 * 60 * 24
 const DEFAULT_DASHBOARD_PERIOD = "30"
@@ -662,7 +664,7 @@ export default async function StudioDashboardPage({
     return "Good evening"
   }
 
-  const [snapshot, moduleAccess] = await Promise.all([
+  const [snapshot, moduleAccess, simpleHome] = await Promise.all([
     getCachedStudioDashboardSnapshot(
       studioId,
       selectedRange.key,
@@ -676,12 +678,14 @@ export default async function StudioDashboardPage({
       Math.floor(now.getTime() / 60_000)
     ),
     getStudioModuleAccess(studioId),
+    // The tidier home page, for studios with "New menu and home page" on. Off = today's page.
+    isStudioFeatureOn(studioId, "dashboard.simpleMenu").catch(() => false),
   ])
 
   const dashboardData: DashboardData = {
     ...snapshot,
     greeting: getGreeting(),
-    currentDate: now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }),
+    currentDate: formatLocalDate(now, { weekday: "long", month: "long", day: "numeric" }),
     currency: snapshot.studioCurrency,
     selectedCurrency: selectedCurrency || snapshot.studioCurrency,
     currencyOptions: snapshot.currencyOptions,
@@ -712,6 +716,10 @@ export default async function StudioDashboardPage({
       inboxEnabled: moduleAccess.inboxEnabled,
       marketingEnabled: moduleAccess.marketingEnabled,
     },
+  }
+
+  if (simpleHome) {
+    return <DashboardHome data={dashboardData} linkPrefix="/studio" />
   }
 
   return <DashboardView data={dashboardData} linkPrefix="/studio" />

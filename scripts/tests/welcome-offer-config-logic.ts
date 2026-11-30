@@ -21,6 +21,7 @@ Module._resolveFilename = function resolveFilename(request: string, parent: unkn
 const welcome = require("../../src/lib/welcome-offer-config") as typeof import("../../src/lib/welcome-offer-config")
 const flowConfig = require("../../src/lib/booking-flow-config") as typeof import("../../src/lib/booking-flow-config")
 const version = require("../../src/lib/booking-flow-config-version") as typeof import("../../src/lib/booking-flow-config-version")
+const overview = require("../../src/lib/offers-overview") as typeof import("../../src/lib/offers-overview")
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 // Money and day boxes behave like the Booking flow editor's.
@@ -102,7 +103,8 @@ assert.ok(editorRenamed.locationOverrides?.every((override) => override.introOff
 assert.ok(editorRenamed.locationOverrides?.every((override) => override.introOffers?.[0]?.discountPercent === 0), "pricing stays per location")
 assert.equal(editorRenamed.introOffers[0].discountPercent, 20)
 assert.equal(welcome.applyIntroOfferChangeEverywhere(reparsed.normal, "intro-1", { fixedPrice: 99 }).locationOverrides, reparsed.normal.locationOverrides, "a price change leaves location copies alone")
-assert.match(read("src/components/studio/studio-booking-flow-editor.tsx"), /setNormal\(\(normal\) => applyIntroOfferChangeEverywhere\(normal, offerId, patch\)\)/)
+// One shared rule (src/lib/booking-flow-editing.ts) for every screen that changes an intro offer.
+assert.match(read("src/lib/booking-flow-editing.ts"), /export function updateIntroOffer[\s\S]{0,260}return applyIntroOfferChangeEverywhere\(normal, offerId, patch\)/)
 const describedEverywhere = welcome.applyWelcomeOfferEdit(reformed, { kind: "offer", offerId: "intro-1", patch: { description: "New here? Start with 3 classes." } })
 assert.ok(describedEverywhere.normal.locationOverrides?.every((override) => override.introOffers?.[0]?.description === "New here? Start with 3 classes."))
 // The studio-wide price only changes locations without their own price.
@@ -153,12 +155,12 @@ assert.deepEqual(
   ]).map((edit) => edit.offerId),
   ["removed"]
 )
-assert.match(read("src/components/studio/offers/welcome-offer-section.tsx"), /That welcome offer was removed on the Booking flow page, so your changes to it weren't saved\./)
+assert.match(read("src/components/studio/offers/welcome-offer-section.tsx"), /That welcome offer was removed in another window, so your changes to it weren't saved\./)
 // The settings always hold an intro offer, so the real empty state is "switched off".
 assert.equal(welcome.welcomeOfferOnSaleAnywhere(reformed, reformedLocations), true)
 const introOff = flowConfig.parseStudioBookingFlowConfig({ normal: { enabledModes: ["single", "pack"], introOffers: [intro] } })
 assert.equal(welcome.welcomeOfferOnSaleAnywhere(introOff, reformedLocations), false)
-assert.match(read("src/components/studio/offers/welcome-offer-section.tsx"), /The welcome offer is switched off, so first-timers don&apos;t see it at checkout\./)
+assert.match(read("src/components/studio/offers/welcome-offer-section.tsx"), /The welcome offer is switched off, so first-timers don\\u2019t see it at checkout\./)
 
 // Saving replays the page's changes onto the latest saved settings: a change made on the Booking
 // flow page in the meantime survives.
@@ -173,21 +175,153 @@ assert.equal(replayed.normal.introOffers[0].label, "Welcome offer")
 assert.equal(welcome.summarizeWelcomeOffers(replayed, reformedLocations)[0].offers[0].fixedPrice, 55)
 assert.deepEqual(welcome.applyWelcomeOfferEdits(reformed, []), reparsed)
 
-// Marketing: one Offers tab; old tabs and pages land on the matching section.
+// Offers & codes has its own page (/studio/offers, 29 Nov 2026). Marketing keeps an Offers tab that
+// shows the summary cards and opens that page; every old address is sent on to the matching section.
 const marketing = read("src/app/(dashboard)/studio/marketing/page.tsx")
 assert.match(marketing, /const MARKETING_TABS = \["automations", "campaigns", "segments", "templates", "social", "offers", "app-notifications"\]/)
 assert.doesNotMatch(marketing, /TabsTrigger value="promotions"/)
-assert.match(marketing, /if \(requestedTab === "promotions"\) \{\s*setActiveTab\("offers"\)\s*setOfferSection\("codes"\)/)
-assert.match(marketing, /<OffersHub key=\{offerSection \|\| "welcome"\} initialSection=\{offerSection\} \/>/)
-assert.match(read("src/app/(dashboard)/studio/marketing/offers/page.tsx"), /redirect\("\/studio\/marketing\?tab=offers&section=links"\)/)
-assert.match(read("src/app/(dashboard)/studio/marketing/promotions/page.tsx"), /redirect\("\/studio\/marketing\?tab=offers&section=codes"\)/)
-const hub = read("src/components/studio/offers/offers-hub.tsx")
-for (const label of ["Welcome offer", "Special offer links", "Discount codes", "Gift vouchers"]) {
-  assert.match(hub, new RegExp(`label: "${label}"`))
+assert.match(marketing, /const offersAddress = offersPathForOldMarketingLink\(window\.location\.search\)\s*if \(offersAddress\) \{\s*router\.replace\(offersAddress\)/)
+assert.match(marketing, /<TabsContent value="offers">\s*<OffersInMarketing onOpen=\{\(href\) => router\.push\(href\)\} \/>/)
+assert.doesNotMatch(marketing, /<OffersHub/, "offers are set up in one place only: the Offers page")
+assert.equal(overview.OFFERS_PATH, "/studio/offers")
+assert.equal(overview.offersPath(), "/studio/offers")
+assert.equal(overview.offersPath("codes"), "/studio/offers?section=codes")
+assert.equal(overview.offersPath("nonsense"), "/studio/offers")
+for (const key of overview.OFFER_SECTION_KEYS) {
+  assert.equal(overview.offersPathForOldMarketingLink(`?tab=offers&section=${key}`), `/studio/offers?section=${key}`)
 }
-assert.match(hub, /href="\/studio\/gifts"/)
+assert.equal(overview.offersPathForOldMarketingLink("?tab=offers"), "/studio/offers")
+assert.equal(overview.offersPathForOldMarketingLink("tab=offers&section=nonsense"), "/studio/offers")
+assert.equal(overview.offersPathForOldMarketingLink("?tab=promotions"), "/studio/offers?section=codes")
+for (const other of ["", "?tab=automations", "?tab=campaigns&section=codes", "?section=codes"]) {
+  assert.equal(overview.offersPathForOldMarketingLink(other), null, `Marketing keeps ${other || "its own address"}`)
+}
+assert.match(read("src/app/(dashboard)/studio/marketing/offers/page.tsx"), /redirect\("\/studio\/offers\?section=links"\)/)
+assert.match(read("src/app/(dashboard)/studio/marketing/promotions/page.tsx"), /redirect\("\/studio\/offers\?section=codes"\)/)
+const offersRoute = read("src/app/(dashboard)/studio/offers/page.tsx")
+assert.match(offersRoute, /<OffersPage initialSection=\{typeof section === "string" \? section : null\} \/>/)
+const offersPage = read("src/components/studio/offers/offers-page.tsx")
+assert.match(offersPage, /<OffersHub key=\{initialSection \|\| "overview"\} initialSection=\{initialSection\} \/>/)
+// balance push (29 Nov 2026): Offers is grouped by what the studio is trying to do and opens on an
+// overview. The section keys in old links are unchanged; gift vouchers are edited here now.
+const hub = read("src/components/studio/offers/offers-hub.tsx")
+assert.deepEqual(overview.OFFER_SECTION_INFO.map((entry) => [entry.key, entry.label, entry.goal]), [
+  ["welcome", "Welcome offer", "Welcome new people"],
+  ["links", "Special offers", "Win people back"],
+  ["referrals", "Refer a friend", "Get members to bring a friend"],
+  ["gifts", "Gift vouchers", "Sell classes as a gift"],
+  ["codes", "Discount codes", "Give money off with a code"],
+  ["qr", "QR codes", "Bring people in from print"],
+])
+for (const key of ["welcome", "links", "codes", "gifts", "qr", "referrals"]) assert.equal(overview.resolveOfferView(key), key)
+assert.equal(overview.resolveOfferView(null), "overview")
+assert.equal(overview.resolveOfferView("nonsense"), "overview")
+assert.match(hub, /<GiftCreditSettings \/>/)
+assert.match(read("src/app/(dashboard)/studio/gifts/page.tsx"), /redirect\("\/studio\/offers\?section=gifts"\)/)
+assert.match(read("src/app/(dashboard)/studio/settings/page.tsx"), /id="gift-credits"[\s\S]{0,700}href="\/studio\/offers\?section=gifts"/)
+// The address keeps only the section (no leftover ?tab= from the Marketing days).
+assert.doesNotMatch(hub, /searchParams\.set\("tab"/)
+assert.match(hub, /url\.searchParams\.set\("section", next\)/)
+// The status line on each overview card.
+assert.deepEqual(overview.welcomeStatus({ onSale: true, offers: [{ label: "Intro", packSize: 3, priceLabel: "€45.00" }] }), { text: "On · 3 classes for €45.00", on: true })
+assert.deepEqual(overview.welcomeStatus({ onSale: true, offers: [{ label: "Intro", packSize: 1, priceLabel: null }, { label: "Two", packSize: 2, priceLabel: null }] }), { text: "On · 1 class · +1 more", on: true })
+assert.deepEqual(overview.welcomeStatus({ onSale: false, offers: [{ label: "Intro", packSize: 3, priceLabel: "€45.00" }] }), { text: "Switched off · 3 classes for €45.00", on: false })
+assert.deepEqual(overview.welcomeStatus({ onSale: true, offers: [] }), { text: "Not set up yet", on: false })
+assert.deepEqual(overview.specialOffersStatus([]), { text: "No offers yet", on: false })
+assert.deepEqual(overview.specialOffersStatus([{ state: "LIVE", stats: { used: 2 } }, { state: "ENDED", stats: { used: 5 } }]), { text: "1 live · 7 uses so far", on: true })
+assert.deepEqual(overview.specialOffersStatus([{ state: "ENDED", stats: { used: 1 } }]), { text: "None live · 1 use so far", on: false })
+assert.deepEqual(overview.giftStatus({ enabled: true, giftsSold: 3 }), { text: "On · 3 gifts sold", on: true })
+assert.deepEqual(overview.giftStatus({ enabled: false, giftsSold: 0 }), { text: "Off", on: false })
+assert.deepEqual(overview.discountCodesStatus([{ active: true }, { active: false }]), { text: "1 active · 1 paused", on: true })
+assert.deepEqual(overview.discountCodesStatus([]), { text: "No codes yet", on: false })
+assert.deepEqual(overview.qrCodesStatus([{ paused: false }, { paused: true }]), { text: "1 working · 1 paused", on: true })
+assert.deepEqual(overview.referralStatus({ live: false }), { text: "Not switched on for members", on: false })
+
+// The welcome offer's whole set-up is in Offers now: on/off, add, remove, picked first, % off.
+// Each change is the Booking flow editor's own rule, replayed onto the latest saved settings.
+const twoLocations = flowConfig.parseStudioBookingFlowConfig({
+  normal: {
+    enabledModes: ["intro", "single", "pack"],
+    defaultSelection: { mode: "intro", offerId: "intro-1" },
+    introOffers: [intro],
+    locationOverrides: [
+      { locationId: "donegal", enabledModes: ["intro", "single", "pack"], introOffers: [{ ...intro, fixedPrice: 60 }] },
+      { locationName: "Enniskillen", introOffers: [{ ...intro, fixedPrice: 50 }] },
+    ],
+  },
+})
+const switchedOff = welcome.applyWelcomeOfferEdit(twoLocations, { kind: "onSale", value: false })
+assert.equal(welcome.welcomeOfferOnSaleAnywhere(switchedOff, reformedLocations), false)
+assert.deepEqual(switchedOff.normal.enabledModes, ["single", "pack"])
+assert.deepEqual(switchedOff.normal.defaultSelection.mode, "single", "the preselected option moves off a switched-off offer")
+assert.deepEqual(switchedOff.normal.introOffers, twoLocations.normal.introOffers, "the offer and its prices are kept while it's off")
+assert.equal(switchedOff.normal.locationOverrides?.find((entry) => entry.locationId === "donegal")?.introOffers?.[0].fixedPrice, 60)
+const switchedBackOn = welcome.applyWelcomeOfferEdit(switchedOff, { kind: "onSale", value: true })
+assert.ok(welcome.summarizeWelcomeOffers(switchedBackOn, reformedLocations).every((summary) => summary.onSale), "on means on at every location")
+// Saving parses the settings; what's on sale survives that.
+assert.equal(welcome.welcomeOfferOnSaleAnywhere(flowConfig.parseStudioBookingFlowConfig(switchedOff), reformedLocations), false)
+assert.ok(welcome.summarizeWelcomeOffers(flowConfig.parseStudioBookingFlowConfig(switchedBackOn), reformedLocations).every((summary) => summary.onSale))
+
+const added = welcome.applyWelcomeOfferEdit(twoLocations, { kind: "add", offerId: "intro-second" })
+assert.deepEqual(added.normal.introOffers.map((offer) => offer.id), ["intro-1", "intro-second"])
+assert.equal(welcome.applyWelcomeOfferEdit(added, { kind: "add", offerId: "intro-second" }).normal.introOffers.length, 2, "adding the same offer twice does nothing")
+// Adding one while the welcome offer is off leaves it off: only the switch turns it on.
+assert.equal(welcome.welcomeOfferOnSaleAnywhere(welcome.applyWelcomeOfferEdit(switchedOff, { kind: "add", offerId: "intro-second" }), reformedLocations), false)
+// A new offer can be edited and priced in the same save, and isn't reported as "removed elsewhere".
+const addedAndNamed = welcome.applyWelcomeOfferEdits(twoLocations, [
+  { kind: "add", offerId: "intro-second" },
+  { kind: "offer", offerId: "intro-second", patch: { label: "Two for one", packSize: 2, fixedPrice: 20 } },
+  { kind: "pickedFirst", offerId: "intro-second" },
+])
+assert.deepEqual(addedAndNamed.normal.introOffers.find((offer) => offer.id === "intro-second"), { id: "intro-second", label: "Two for one", description: "First-time client starter credits.", packSize: 2, discountPercent: 0, fixedPrice: 20, expiresAfterDays: null })
+assert.deepEqual(addedAndNamed.normal.defaultSelection, { mode: "intro", offerId: "intro-second" })
+assert.ok(addedAndNamed.normal.locationOverrides?.every((entry) => entry.defaultSelection?.offerId === "intro-second"))
+assert.deepEqual(
+  welcome.welcomeOfferEditsForMissingOffers(twoLocations, [
+    { kind: "add", offerId: "intro-second" },
+    { kind: "offer", offerId: "intro-second", patch: { label: "x" } },
+    { kind: "remove", offerId: "gone" },
+    { kind: "pickedFirst", offerId: "gone-too" },
+    { kind: "onSale", value: false },
+  ]).map((edit) => edit.kind),
+  ["remove", "pickedFirst"]
+)
+// The new offer is sold at every location, at its own price.
+const savedTwo = flowConfig.parseStudioBookingFlowConfig(addedAndNamed)
+for (const summary of welcome.summarizeWelcomeOffers(savedTwo, reformedLocations)) {
+  assert.deepEqual(summary.offers.map((offer) => offer.id).sort(), ["intro-1", "intro-second"])
+}
+
+// Removing: the last welcome offer stays (switch it off instead); otherwise it goes everywhere,
+// including each location's saved copy, so it can't linger on sale at one location.
+assert.deepEqual(welcome.applyWelcomeOfferEdit(twoLocations, { kind: "remove", offerId: "intro-1" }).normal.introOffers.map((offer) => offer.id), ["intro-1"])
+const withCopies = welcome.applyWelcomeOfferEdit(addedAndNamed, { kind: "locationPrice", location: { id: "donegal", name: "Donegal Town" }, offerId: "intro-second", fixedPrice: 25 })
+assert.ok(withCopies.normal.locationOverrides?.find((entry) => entry.locationId === "donegal")?.introOffers?.some((offer) => offer.id === "intro-second"))
+const removedSecond = welcome.applyWelcomeOfferEdit(withCopies, { kind: "remove", offerId: "intro-second" })
+assert.deepEqual(removedSecond.normal.introOffers.map((offer) => offer.id), ["intro-1"])
+assert.ok(removedSecond.normal.locationOverrides?.every((entry) => !entry.introOffers?.some((offer) => offer.id === "intro-second")))
+assert.deepEqual(removedSecond.normal.defaultSelection, { mode: "intro", offerId: "intro-1" }, "the pick moves to the offer that's left")
+for (const summary of welcome.summarizeWelcomeOffers(flowConfig.parseStudioBookingFlowConfig(removedSecond), reformedLocations)) {
+  assert.deepEqual(summary.offers.map((offer) => offer.id), ["intro-1"])
+}
+// A % off is only a price: it changes the studio's offer and no location's copy.
+const percentOff = welcome.applyWelcomeOfferEdit(twoLocations, { kind: "offer", offerId: "intro-1", patch: { discountPercent: 25 } })
+assert.equal(percentOff.normal.introOffers[0].discountPercent, 25)
+assert.deepEqual(percentOff.normal.locationOverrides, twoLocations.normal.locationOverrides)
+// Nothing above touches packs, memberships or single classes.
+const asSaved = (config: unknown) => flowConfig.parseStudioBookingFlowConfig(flowConfig.parseStudioBookingFlowConfig(config)).normal
+for (const next of [switchedOff, switchedBackOn, added, addedAndNamed, removedSecond, percentOff]) {
+  assert.deepEqual(asSaved(next).packOffers, asSaved(twoLocations).packOffers)
+  assert.deepEqual(asSaved(next).subscriptionOffers, asSaved(twoLocations).subscriptionOffers)
+  assert.deepEqual(asSaved(next).singleOffers, asSaved(twoLocations).singleOffers)
+}
+const welcomeScreen = read("src/components/studio/offers/welcome-offer-section.tsx")
+for (const piece of ['kind: "onSale"', 'kind: "add"', 'kind: "remove"', 'kind: "pickedFirst"', "discountPercent"]) {
+  assert.ok(welcomeScreen.includes(piece), `welcome offer screen: ${piece}`)
+}
+assert.doesNotMatch(welcomeScreen, /href="\/studio\/booking-flow"/, "nothing about the welcome offer needs the Booking flow page any more")
 // The Booking flow page points to the new place, and the welcome offer saves the same setting.
-assert.match(read("src/app/(dashboard)/studio/booking-flow/page.tsx"), /href="\/studio\/marketing\?tab=offers&section=welcome"/)
+assert.match(read("src/app/(dashboard)/studio/booking-flow/page.tsx"), /href="\/studio\/offers\?section=welcome"/)
 const section = read("src/components/studio/offers/welcome-offer-section.tsx")
 assert.match(section, /body: JSON\.stringify\(\{ appConfig: \{ bookingFlowConfig: next, bookingFlowConfigVersion:/)
 assert.match(section, /next = applyWelcomeOfferEdits\(latest\.appConfig\?\.bookingFlowConfig, edits\)/)

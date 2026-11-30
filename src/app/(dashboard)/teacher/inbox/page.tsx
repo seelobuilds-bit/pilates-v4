@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
+import { LinkifiedText, shortLinksText } from "@/components/ui/linkified-text"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -25,6 +26,7 @@ import {
   Instagram,
   ChevronLeft
 } from "lucide-react"
+import { formatLocalDate, formatLocalDateTime } from "@/lib/date-locale"
 
 interface Message {
   id: string
@@ -152,6 +154,8 @@ export default function TeacherInboxPage() {
   const deferredSearchQuery = useDeferredValue(searchQuery)
   const deferredClientSearch = useDeferredValue(clientSearch)
   const deferredSocialSearchQuery = useDeferredValue(socialSearchQuery)
+  // "Short links in the inbox" switch: web addresses show as short clickable labels.
+  const [shortLinks, setShortLinks] = useState(false)
 
   // Fetch conversations (clients with messages)
   const fetchConversations = useCallback(async () => {
@@ -160,6 +164,7 @@ export default function TeacherInboxPage() {
       if (res.ok) {
         const data = await res.json()
         setMessagingAccess(data.access === "allClients" ? "allClients" : "bookedClients")
+        setShortLinks(data.display?.shortLinks === true)
         // Transform the data to match conversation format
         const convs: Conversation[] = (data.conversations || []).map((c: {
           clientId: string
@@ -688,12 +693,12 @@ export default function TeacherInboxPage() {
                           </p>
                           <span className="text-xs text-gray-500 flex-shrink-0">
                             {conv.lastMessage?.createdAt 
-                              ? new Date(conv.lastMessage.createdAt).toLocaleDateString() 
+                              ? formatLocalDate(new Date(conv.lastMessage.createdAt)) 
                               : ''}
                           </span>
                         </div>
                         <p className={`text-sm truncate mt-0.5 ${conv.unreadCount > 0 ? 'text-gray-900 font-medium' : 'text-gray-500'}`}>
-                          {conv.lastMessage?.body || 'No messages yet'}
+                          {shortLinksText(conv.lastMessage?.body, shortLinks) || 'No messages yet'}
                         </p>
                         <div className="flex items-center gap-2 mt-1">
                           {conv.lastMessage?.channel === "CHAT" ? (
@@ -913,13 +918,17 @@ export default function TeacherInboxPage() {
                             </p>
                           )}
                           <p className={`whitespace-pre-wrap text-sm ${msg.direction === 'OUTBOUND' ? 'text-white' : 'text-gray-700'}`}>
-                            {msg.body}
+                            <LinkifiedText
+                              text={msg.body}
+                              enabled={shortLinks}
+                              linkClassName={msg.direction === 'OUTBOUND' ? 'text-white' : 'text-violet-700'}
+                            />
                           </p>
                           <div className={`flex items-center gap-2 mt-2 text-xs ${
                             msg.direction === 'OUTBOUND' ? 'text-white/70' : 'text-gray-400'
                           }`}>
                             {msg.channel === 'EMAIL' ? <Mail className="h-3 w-3" /> : <MessageSquare className="h-3 w-3" />}
-                            <span>{new Date(msg.sentAt || msg.createdAt).toLocaleString()}</span>
+                            <span>{formatLocalDateTime(new Date(msg.sentAt || msg.createdAt), { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" })}</span>
                             {msg.fromName && <span>• {msg.fromName}</span>}
                             {msg.direction === 'OUTBOUND' && msg.status === 'SENT' && <Check className="h-3 w-3" />}
                           </div>
@@ -1146,12 +1155,12 @@ export default function TeacherInboxPage() {
                             {conv.platformUsername ? `@${conv.platformUsername}` : "Instagram user"}
                           </p>
                           <span className="text-xs text-gray-500 flex-shrink-0">
-                            {conv.lastMessage?.createdAt && new Date(conv.lastMessage.createdAt).toLocaleDateString()}
+                            {conv.lastMessage?.createdAt && formatLocalDate(new Date(conv.lastMessage.createdAt))}
                           </span>
                         </div>
                         <p className={`text-sm truncate mt-0.5 ${conv.unreadCount > 0 ? 'text-gray-900 font-medium' : 'text-gray-500'}`}>
                           {conv.lastMessage?.direction === "OUTBOUND" && "You: "}
-                          {conv.lastMessage?.content}
+                          {shortLinksText(conv.lastMessage?.content, shortLinks)}
                         </p>
                         <div className="flex items-center gap-2 mt-1">
                           {conv.account?.platform === "INSTAGRAM" ? (
@@ -1365,9 +1374,15 @@ export default function TeacherInboxPage() {
                           ? 'bg-pink-600 text-white rounded-br-md' 
                           : 'bg-white shadow-sm rounded-bl-md'
                       }`}>
-                        <p className="text-sm whitespace-pre-wrap">{msg.content}</p>
+                        <p className="text-sm whitespace-pre-wrap">
+                          <LinkifiedText
+                            text={msg.content}
+                            enabled={shortLinks}
+                            linkClassName={msg.direction === 'OUTBOUND' ? 'text-white' : 'text-pink-700'}
+                          />
+                        </p>
                         <p className={`text-xs mt-1 ${msg.direction === 'OUTBOUND' ? 'text-white/70' : 'text-gray-400'}`}>
-                          {new Date(msg.createdAt).toLocaleString()}
+                          {formatLocalDateTime(new Date(msg.createdAt), { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" })}
                         </p>
                       </div>
                     </div>
@@ -1388,6 +1403,8 @@ export default function TeacherInboxPage() {
                       onClick={handleSendSocialMessage}
                       disabled={!newSocialMessage.trim() || sending}
                       className="bg-pink-600 hover:bg-pink-700"
+                      aria-label="Send"
+                      title="Send"
                     >
                       {sending ? (
                         <Loader2 className="h-4 w-4 animate-spin" />
@@ -1504,6 +1521,8 @@ const InboxMessageComposer = memo(function InboxMessageComposer({
         <Button
           onClick={handleSend}
           disabled={!message.trim() || sending || disabled}
+          aria-label="Send"
+          title="Send"
           className={`self-end shrink-0 ${
             composeType === "email"
               ? "bg-blue-600 hover:bg-blue-700"

@@ -116,6 +116,18 @@ jobs:
       - name: Studio feature switches regression
         run: pnpm test:studio-features
 
+      - name: Dashboard menu and home page regression
+        run: pnpm test:dashboard-menu
+
+      - name: Dashboard settings sections and search regression
+        run: pnpm test:dashboard-settings
+
+      - name: Dashboard polish (studio colour, shared pieces, profile menu) regression
+        run: pnpm test:dashboard-polish
+
+      - name: Signed out goes to sign-in and back regression
+        run: pnpm test:sign-in-return
+
       - name: Studio text messages regression
         run: pnpm test:studio-texts
       - name: Instagram auto stories regression
@@ -148,6 +160,8 @@ jobs:
         run: pnpm test:booking-sprint
       - name: Booking events and waiver regression
         run: pnpm test:booking-events
+      - name: Classes and events (Classes page split, event card, event links)
+        run: pnpm test:classes-events
       - name: Pre-release booking fixes regression
         run: pnpm test:prerelease-booking
       - name: Discount code pricing regression
@@ -177,6 +191,18 @@ jobs:
       - name: Welcome offer and Offers page regression
         run: pnpm test:offers:welcome
 
+      - name: Booking flow editing rules (Products, Offers, Booking page)
+        run: pnpm test:offers:booking-flow-editing
+
+      - name: Class "who can book and how" switches
+        run: pnpm test:classes:who-can-book
+
+      - name: Products page, product links and Booking page settings
+        run: pnpm test:products:overview
+
+      - name: Booking page settings (tabs, previews, website code)
+        run: pnpm test:booking-page:settings
+
       - name: Free-class voucher codes regression
         run: pnpm test:offers:free-class-vouchers
 
@@ -185,6 +211,15 @@ jobs:
 
       - name: Promo code report regression
         run: pnpm test:reporting:promo-codes
+
+      - name: Plain words logic
+        run: pnpm test:plain-words
+
+      - name: Date locale logic
+        run: pnpm test:date-locale
+
+      - name: Schedule date label logic
+        run: pnpm test:schedule:period-label
 
       - name: Currency minor-unit regression
         run: pnpm test:currency
@@ -208,6 +243,9 @@ jobs:
 
       - name: Customer page brand contrast regression
         run: pnpm test:booking-brand-contrast
+
+      - name: Studio's own look on booking pages
+        run: pnpm test:booking-studio-branding
 
       - name: Booking credit authentication regression
         run: node scripts/tests/booking-credit-auth-regression-logic.mjs
@@ -307,6 +345,8 @@ jobs:
 
       - name: Reporting fill rate by day regression
         run: pnpm test:reporting:fill-rate-by-day
+      - name: Reporting profit per class logic
+        run: pnpm test:reporting:profit-per-class
 
       - name: Reporting packs and memberships regression
         run: pnpm test:reporting:products
@@ -445,6 +485,9 @@ jobs:
       - name: Marketing upgrade (A/B tests, pack running low, intro rule, offer links, review links)
         run: pnpm test:marketing:upgrade-2026-09-29
 
+      - name: Fill quiet classes (regulars of the same class and time, who is left out, one email per class)
+        run: pnpm test:marketing:fill-quiet-classes
+
       - name: Sales after email regression
         run: pnpm test:marketing:email-sales
 
@@ -489,6 +532,12 @@ jobs:
 
       - name: Inbox follow-up regression
         run: pnpm test:inbox:follow-up
+
+      - name: Inbox short links regression
+        run: pnpm test:inbox:links
+
+      - name: Inbox waiting board regression
+        run: pnpm test:inbox:waiting-board
 
       - name: Instructor messaging access regression
         run: pnpm test:inbox:teacher-access
@@ -611,6 +660,10 @@ jobs:
       - name: Vault smaller video copies regression
         timeout-minutes: 5
         run: pnpm test:vault-video-copies
+
+      - name: Ads clip library and edit plans regression
+        timeout-minutes: 5
+        run: pnpm test:ads-content-library
 
       - name: Vault access and plan currency regression
         timeout-minutes: 5

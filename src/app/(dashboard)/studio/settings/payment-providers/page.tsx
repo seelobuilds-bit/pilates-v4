@@ -10,6 +10,8 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
+import { friendlyErrorMessage } from "@/lib/plain-words"
+import { formatLocalDateTime } from "@/lib/date-locale"
 
 type ProviderName =
   | "STRIPE" | "REVOLUT" | "MOLLIE" | "SQUARE" | "PAYPAL" | "SUMUP"
@@ -297,7 +299,7 @@ export default function PaymentProviderSettingsPage() {
             )?.id || ""
       )
     } catch (error) {
-      setNotice({ kind: "error", text: error instanceof Error ? error.message : "Unable to load payment providers" })
+      setNotice({ kind: "error", text: friendlyErrorMessage(error, "Unable to load payment providers") })
     } finally {
       setLoading(false)
     }
@@ -443,7 +445,7 @@ export default function PaymentProviderSettingsPage() {
       resetAccountForm()
       await reload()
     } catch (error) {
-      setNotice({ kind: "error", text: error instanceof Error ? error.message : "Unable to save processor account" })
+      setNotice({ kind: "error", text: friendlyErrorMessage(error, "Unable to save processor account") })
     } finally {
       setBusy(null)
     }
@@ -499,7 +501,7 @@ export default function PaymentProviderSettingsPage() {
       }
       await reload()
     } catch (error) {
-      setNotice({ kind: "error", text: error instanceof Error ? error.message : "Account action failed" })
+      setNotice({ kind: "error", text: friendlyErrorMessage(error, "Account action failed") })
     } finally {
       setBusy(null)
     }
@@ -518,7 +520,7 @@ export default function PaymentProviderSettingsPage() {
         : { kind: "error", text: "The check reached SumUp but Current could not confirm the notification yet. Try again in a minute." })
       await reload()
     } catch (error) {
-      setNotice({ kind: "error", text: error instanceof Error ? error.message : "Connection check failed" })
+      setNotice({ kind: "error", text: friendlyErrorMessage(error, "Connection check failed") })
     } finally {
       setBusy(null)
     }
@@ -536,7 +538,7 @@ export default function PaymentProviderSettingsPage() {
           : "It stays pending until Current receives and verifies the first event."
       setNotice({ kind: "ok", text: `Webhook URL copied. Add it in the processor dashboard with the required payment, refund, subscription, and saved-method events. ${readiness}` })
     } catch (error) {
-      setNotice({ kind: "error", text: error instanceof Error ? error.message : "Unable to copy webhook URL" })
+      setNotice({ kind: "error", text: friendlyErrorMessage(error, "Unable to copy webhook URL") })
     } finally {
       setBusy(null)
     }
@@ -581,7 +583,7 @@ export default function PaymentProviderSettingsPage() {
       })
       await reload()
     } catch (error) {
-      setNotice({ kind: "error", text: error instanceof Error ? error.message : "Unable to activate route" })
+      setNotice({ kind: "error", text: friendlyErrorMessage(error, "Unable to activate route") })
     } finally {
       setBusy(null)
     }
@@ -595,7 +597,7 @@ export default function PaymentProviderSettingsPage() {
       setNotice({ kind: "ok", text: "This location no longer has an active processor account for new payments." })
       await reload()
     } catch (error) {
-      setNotice({ kind: "error", text: error instanceof Error ? error.message : "Unable to retire route" })
+      setNotice({ kind: "error", text: friendlyErrorMessage(error, "Unable to retire route") })
     } finally {
       setBusy(null)
     }
@@ -690,9 +692,7 @@ export default function PaymentProviderSettingsPage() {
       setNotice({
         kind: "error",
         text:
-          error instanceof Error
-            ? error.message
-            : "Unable to finish the location switch",
+          friendlyErrorMessage(error, "Unable to finish the location switch"),
       })
     } finally {
       setBusy(null)
@@ -801,7 +801,7 @@ export default function PaymentProviderSettingsPage() {
               const credentialExpiry = account.credentialVersions[0]?.expiresAt
               const credentialExpiryTime = credentialExpiry ? Date.parse(credentialExpiry) : null
               const credentialExpiresSoon = credentialExpiryTime !== null && credentialExpiryTime <= Date.now() + 7 * 24 * 60 * 60 * 1000
-              return <div key={account.id} className="rounded-lg border bg-white p-4"><div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between"><div><div className="flex flex-wrap items-center gap-2"><p className="font-semibold text-gray-900">{account.label}</p><Badge variant="outline">{label(account.provider)}</Badge><Badge className={account.status === "ACTIVE" ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}>{label(account.status)}</Badge><Badge variant="outline">{account.environment}</Badge>{retiredProvider && <Badge className="bg-red-100 text-red-800">Retired processor</Badge>}{webhookCapability && <Badge className={webhookCapability.status === "AVAILABLE" ? "bg-emerald-100 text-emerald-800" : webhookCapability.status === "PENDING" ? "bg-amber-100 text-amber-800" : "bg-red-100 text-red-800"}>Webhook {webhookCapability.status === "AVAILABLE" ? "verified" : label(webhookCapability.status).toLowerCase()}</Badge>}{credentialExpiresSoon && <Badge className="bg-red-100 text-red-800">OAuth token {credentialExpiryTime! <= Date.now() ? "expired" : "expires soon"}</Badge>}</div><p className="mt-1 text-xs text-gray-500">{account.externalMerchantAccountId} · {available} verified capabilities · credential v{account.credentialVersions[0]?.version || "?"}</p><p className="mt-1 text-xs text-gray-500">{accountReadinessLabel(account)}{account.lastValidatedAt ? ` · checked ${new Date(account.lastValidatedAt).toLocaleString()}` : ""}{credentialExpiry ? ` · token expires ${new Date(credentialExpiry).toLocaleString()}` : ""}</p>{retiredProvider && <p className="mt-2 text-xs text-red-700">This processor is retained only so old transactions, refunds, and reports stay readable. It cannot receive new routes or credential rotations. Switch active routes to a supported processor.</p>}</div><div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => void accountAction(account, "revalidate")} disabled={retiredProvider || busy === `revalidate:${account.id}`}>Revalidate</Button><Button size="sm" variant="outline" onClick={() => beginRotation(account)} disabled={retiredProvider}>Rotate credentials</Button><Button size="sm" variant="outline" onClick={() => void copyWebhook(account)}><Copy className="mr-1 h-3.5 w-3.5" />Webhook URL</Button>{account.provider === "SUMUP" && account.status === "ACTIVE" && webhookCapability?.status === "PENDING" && <Button size="sm" onClick={() => void checkConnection(account)} disabled={busy === `connection:${account.id}`}>{busy === `connection:${account.id}` && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}Check connection</Button>}{account.acceptsNewPayments && <><Button size="sm" variant="outline" onClick={() => void accountAction(account, "transition", "PLANNED_SWITCH")}>Switch away</Button><Button size="sm" variant="outline" className="border-red-200 text-red-700" onClick={() => void accountAction(account, "transition", "ACCOUNT_LOST")}><AlertTriangle className="mr-1 h-3.5 w-3.5" />Account lost</Button></>}</div></div></div>
+              return <div key={account.id} className="rounded-lg border bg-white p-4"><div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between"><div><div className="flex flex-wrap items-center gap-2"><p className="font-semibold text-gray-900">{account.label}</p><Badge variant="outline">{label(account.provider)}</Badge><Badge className={account.status === "ACTIVE" ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}>{label(account.status)}</Badge><Badge variant="outline">{account.environment}</Badge>{retiredProvider && <Badge className="bg-red-100 text-red-800">Retired processor</Badge>}{webhookCapability && <Badge className={webhookCapability.status === "AVAILABLE" ? "bg-emerald-100 text-emerald-800" : webhookCapability.status === "PENDING" ? "bg-amber-100 text-amber-800" : "bg-red-100 text-red-800"}>Webhook {webhookCapability.status === "AVAILABLE" ? "verified" : label(webhookCapability.status).toLowerCase()}</Badge>}{credentialExpiresSoon && <Badge className="bg-red-100 text-red-800">OAuth token {credentialExpiryTime! <= Date.now() ? "expired" : "expires soon"}</Badge>}</div><p className="mt-1 text-xs text-gray-500">{account.externalMerchantAccountId} · {available} verified capabilities · credential v{account.credentialVersions[0]?.version || "?"}</p><p className="mt-1 text-xs text-gray-500">{accountReadinessLabel(account)}{account.lastValidatedAt ? ` · checked ${formatLocalDateTime(new Date(account.lastValidatedAt))}` : ""}{credentialExpiry ? ` · token expires ${formatLocalDateTime(new Date(credentialExpiry))}` : ""}</p>{retiredProvider && <p className="mt-2 text-xs text-red-700">This processor is retained only so old transactions, refunds, and reports stay readable. It cannot receive new routes or credential rotations. Switch active routes to a supported processor.</p>}</div><div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => void accountAction(account, "revalidate")} disabled={retiredProvider || busy === `revalidate:${account.id}`}>Revalidate</Button><Button size="sm" variant="outline" onClick={() => beginRotation(account)} disabled={retiredProvider}>Rotate credentials</Button><Button size="sm" variant="outline" onClick={() => void copyWebhook(account)}><Copy className="mr-1 h-3.5 w-3.5" />Webhook URL</Button>{account.provider === "SUMUP" && account.status === "ACTIVE" && webhookCapability?.status === "PENDING" && <Button size="sm" onClick={() => void checkConnection(account)} disabled={busy === `connection:${account.id}`}>{busy === `connection:${account.id}` && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}Check connection</Button>}{account.acceptsNewPayments && <><Button size="sm" variant="outline" onClick={() => void accountAction(account, "transition", "PLANNED_SWITCH")}>Switch away</Button><Button size="sm" variant="outline" className="border-red-200 text-red-700" onClick={() => void accountAction(account, "transition", "ACCOUNT_LOST")}><AlertTriangle className="mr-1 h-3.5 w-3.5" />Account lost</Button></>}</div></div></div>
             })}
           </CardContent>
         </Card>

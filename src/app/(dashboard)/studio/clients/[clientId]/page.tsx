@@ -72,6 +72,8 @@ import {
 } from "@/lib/booking-plan-status-display"
 import { buildShades, resolveStudioPrimaryColor } from "@/lib/brand-color"
 import { resolveMembershipPauseStatus } from "@/lib/membership-pause-state"
+import { describeBillingProblem, describeInterval, describePaymentProvider, describeStatus, formatFriendlyDateTime, formatShortDate, friendlyErrorMessage, humanizeCode } from "@/lib/plain-words"
+import { formatLocalDate, formatLocalDateTime } from "@/lib/date-locale"
 
 interface Client {
   id: string
@@ -572,7 +574,7 @@ export default function ClientDetailPage({
               currency: payment.currency,
               refundEligible: false,
               refundBlockedReason: null,
-              error: error instanceof Error ? error.message : "Processor status could not be verified",
+              error: friendlyErrorMessage(error, "Processor status could not be verified"),
             } satisfies PaymentProviderState,
           ] as const
         }
@@ -637,7 +639,7 @@ export default function ClientDetailPage({
         ...current,
         [payment.id]: {
           type: "error",
-          text: error instanceof Error ? error.message : "The refund could not be completed safely",
+          text: friendlyErrorMessage(error, "The refund could not be completed safely"),
         },
       }))
     } finally {
@@ -752,7 +754,7 @@ export default function ClientDetailPage({
       setShowBookClientModal(false)
       await fetchClient()
     } catch (error) {
-      setProfileBookingError(error instanceof Error ? error.message : "Failed to book client")
+      setProfileBookingError(friendlyErrorMessage(error, "Failed to book client"))
     } finally {
       setProfileBookingSubmitting(false)
     }
@@ -1086,7 +1088,7 @@ export default function ClientDetailPage({
       await fetchClient()
     } catch (error) {
       console.error("Failed to cancel booking plan:", error)
-      alert(error instanceof Error ? error.message : "Failed to cancel plan")
+      alert(friendlyErrorMessage(error, "Failed to cancel plan"))
     } finally {
       setCancellingPlanId(null)
     }
@@ -1159,7 +1161,7 @@ export default function ClientDetailPage({
     if (Number.isNaN(parsedDate.getTime())) {
       return value
     }
-    return parsedDate.toLocaleString([], {
+    return formatLocalDateTime(parsedDate, {
       month: "short",
       day: "numeric",
       hour: "numeric",
@@ -1287,7 +1289,7 @@ export default function ClientDetailPage({
                     <SelectContent>
                       {upcomingClasses.map((classOption) => (
                         <SelectItem key={classOption.id} value={classOption.id}>
-                          {new Date(classOption.startTime).toLocaleDateString()}{" "}
+                          {formatLocalDate(new Date(classOption.startTime))}{" "}
                           {new Date(classOption.startTime).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                           {" - "}
                           {classOption.classType.name} at {classOption.location.name}
@@ -1470,7 +1472,7 @@ export default function ClientDetailPage({
               <h1 className="text-xl sm:text-2xl font-bold text-gray-900">
                 {client.firstName} {client.lastName}
               </h1>
-              <p className="text-gray-500">Client since {new Date(client.createdAt).toLocaleDateString()}</p>
+              <p className="text-gray-500">Client since {formatShortDate(client.createdAt)}</p>
             </div>
           </div>
           <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto lg:justify-end">
@@ -1726,7 +1728,7 @@ export default function ClientDetailPage({
               {creditAdjustmentType === "MEMBERSHIP" ? (
                 <p className="mt-2 text-xs text-emerald-700">
                   {selectedMembershipCreditPlan
-                    ? `This credit will belong to ${selectedMembershipCreditPlan.title} and expire at the end of its current period on ${getCurrentMembershipCreditExpiry(selectedMembershipCreditPlan)?.toLocaleDateString()}.`
+                    ? `This credit will belong to ${selectedMembershipCreditPlan.title} and expire at the end of its current period on ${formatLocalDate(getCurrentMembershipCreditExpiry(selectedMembershipCreditPlan))}.`
                     : "This client has no current membership matching the selected location."}
                 </p>
               ) : null}
@@ -2139,7 +2141,7 @@ export default function ClientDetailPage({
                             <div>
                               <p className="font-medium text-gray-900">{plan.title}</p>
                               <p className="text-sm text-gray-500">
-                                {plan.kind === "MEMBERSHIP" ? "Membership" : plan.kind === "PACK" ? "Class pack" : plan.kind.replaceAll("_", " ")} • {plan.autoRenew ? "Auto-renews" : "Manual"}
+                                {plan.kind === "MEMBERSHIP" ? "Membership" : plan.kind === "PACK" ? "Class pack" : humanizeCode(plan.kind)} • {plan.autoRenew ? "Auto-renews" : "Manual"}
                               </p>
                               {(plan.classTypeName || plan.teacherName || plan.locationName) && (
                                 <p className="mt-1 text-sm text-gray-500">
@@ -2172,7 +2174,7 @@ export default function ClientDetailPage({
                                 </p>
                                 <p className="font-medium text-gray-900">
                                   {plan.currentIntervalEnd || plan.nextChargeAt
-                                    ? new Date((plan.currentIntervalEnd || plan.nextChargeAt) as string).toLocaleDateString()
+                                    ? formatFriendlyDateTime((plan.currentIntervalEnd || plan.nextChargeAt) as string, undefined, { withYear: true })
                                     : "—"}
                                 </p>
                               </div>
@@ -2182,14 +2184,14 @@ export default function ClientDetailPage({
                                   {plan.kind === "MEMBERSHIP" ? "Next rebill" : "Next charge"}
                                 </p>
                                 <p className="font-medium text-gray-900">
-                                  {plan.nextChargeAt ? new Date(plan.nextChargeAt).toLocaleString() : "Not scheduled"}
+                                  {plan.nextChargeAt ? formatFriendlyDateTime(plan.nextChargeAt, undefined, { withYear: true }) : "Not scheduled"}
                                 </p>
                               </div>
                             )}
                           </div>
                           {(plan.kind !== "MEMBERSHIP" || plan.status === "past_due") && bookingPlanNeedsAttention(plan.status) && plan.billingFailureMessage ? (
                             <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-                              {plan.billingFailureMessage}
+                              {describeBillingProblem(plan.billingFailureMessage)}
                             </p>
                           ) : null}
                           {plan.kind === "MEMBERSHIP" && !bookingPlanIsFinished(plan.status) ? (
@@ -2201,7 +2203,7 @@ export default function ClientDetailPage({
                           ) : null}
                           {plan.cancelledAt ? (
                             <p className="mt-3 text-xs text-gray-500">
-                              Cancelled {new Date(plan.cancelledAt).toLocaleString()}
+                              Cancelled {formatFriendlyDateTime(plan.cancelledAt, undefined, { withYear: true })}
                             </p>
                           ) : null}
                           {plan.autoRenew && plan.status !== "cancelled" ? (
@@ -2233,18 +2235,18 @@ export default function ClientDetailPage({
                             <div>
                               <p className="font-medium text-gray-900">{subscription.plan.name}</p>
                               <p className="text-sm text-gray-500">
-                                Vault subscription • {subscription.interval}
+                                Vault subscription • {describeInterval(subscription.interval)}
                               </p>
                             </div>
                             <Badge variant={subscription.status === "active" ? "success" : "secondary"}>
-                              {subscription.status}
+                              {describeStatus("membership", subscription.status)}
                             </Badge>
                           </div>
                           <div className="mt-3 grid gap-3 text-sm text-gray-600 sm:grid-cols-2">
                             <div>
                               <p className="text-xs uppercase tracking-wide text-gray-400">Current period ends</p>
                               <p className="font-medium text-gray-900">
-                                {new Date(subscription.currentPeriodEnd).toLocaleString()}
+                                {formatFriendlyDateTime(subscription.currentPeriodEnd, undefined, { withYear: true })}
                               </p>
                             </div>
                             <div>
@@ -2274,18 +2276,18 @@ export default function ClientDetailPage({
                             <div>
                               <p className="font-medium text-gray-900">{subscription.bundle.title}</p>
                               <p className="text-sm text-gray-500">
-                                Vault bundle • {subscription.bundle.subscriptionInterval || "subscription"}
+                                Vault bundle • {describeInterval(subscription.bundle.subscriptionInterval) || "Subscription"}
                               </p>
                             </div>
                             <Badge variant={subscription.status === "active" ? "success" : "secondary"}>
-                              {subscription.status}
+                              {describeStatus("membership", subscription.status)}
                             </Badge>
                           </div>
                           <div className="mt-3 grid gap-3 text-sm text-gray-600 sm:grid-cols-2">
                             <div>
                               <p className="text-xs uppercase tracking-wide text-gray-400">Current period ends</p>
                               <p className="font-medium text-gray-900">
-                                {new Date(subscription.currentPeriodEnd).toLocaleString()}
+                                {formatFriendlyDateTime(subscription.currentPeriodEnd, undefined, { withYear: true })}
                               </p>
                             </div>
                             <div>
@@ -2335,7 +2337,7 @@ export default function ClientDetailPage({
                               <p className="text-sm text-gray-500">Vault course purchase</p>
                             </div>
                             <Badge variant={enrollment.status === "ACTIVE" ? "success" : "secondary"}>
-                              {enrollment.status}
+                              {describeStatus("membership", enrollment.status)}
                             </Badge>
                           </div>
                           <div className="mt-3 grid gap-3 text-sm text-gray-600 sm:grid-cols-2">
@@ -2350,7 +2352,7 @@ export default function ClientDetailPage({
                             <div>
                               <p className="text-xs uppercase tracking-wide text-gray-400">Enrolled</p>
                               <p className="font-medium text-gray-900">
-                                {new Date(enrollment.enrolledAt).toLocaleString()}
+                                {formatFriendlyDateTime(enrollment.enrolledAt, undefined, { withYear: true })}
                               </p>
                             </div>
                           </div>
@@ -2380,10 +2382,10 @@ export default function ClientDetailPage({
                             </div>
                             <div className="flex flex-col items-start gap-2 sm:items-end">
                               <Badge variant={order.status === "DELIVERED" ? "success" : "secondary"}>
-                                {order.status}
+                                {describeStatus("order", order.status)}
                               </Badge>
                               <Badge variant="outline" className="bg-white text-gray-600">
-                                {order.paymentStatus}
+                                {describeStatus("payment", order.paymentStatus)}
                               </Badge>
                             </div>
                           </div>
@@ -2394,7 +2396,7 @@ export default function ClientDetailPage({
                             </div>
                             <div>
                               <p className="text-xs uppercase tracking-wide text-gray-400">Ordered</p>
-                              <p className="font-medium text-gray-900">{new Date(order.createdAt).toLocaleString()}</p>
+                              <p className="font-medium text-gray-900">{formatFriendlyDateTime(order.createdAt, undefined, { withYear: true })}</p>
                             </div>
                           </div>
                           {order.items.length > 0 ? (
@@ -2442,14 +2444,14 @@ export default function ClientDetailPage({
                     const providerState = paymentProviderStates[payment.id]
                     const displayedPaymentStatus =
                       providerState?.displayStatus ||
-                      (needsProviderReview ? "VERIFYING" : payment.status.replaceAll("_", " "))
+                      (needsProviderReview ? "VERIFYING" : payment.status)
                     const paymentFeedback = paymentActionFeedback[payment.id]
                     return (
                         <div key={payment.id} className="rounded-xl border border-gray-100 bg-white p-4">
                           <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                             <div>
                               <p className="font-medium text-gray-900">{payment.description || "Studio payment"}</p>
-                              <p className="text-sm text-gray-500">{new Date(payment.createdAt).toLocaleString()}</p>
+                              <p className="text-sm text-gray-500">{formatFriendlyDateTime(payment.createdAt, undefined, { withYear: true })}</p>
                               <div className="mt-2 flex flex-wrap gap-2 text-xs">
                                 <Badge variant="outline" className="bg-gray-50 text-gray-600">
                                   {formatPaymentOriginLabel(payment.origin)}
@@ -2464,7 +2466,7 @@ export default function ClientDetailPage({
                                 )}
                                 {payment.provider ? (
                                   <Badge variant="outline" className="bg-gray-50 text-gray-600">
-                                    {payment.providerAccount?.label || payment.provider.replaceAll("_", " ")}
+                                    {payment.providerAccount?.label || describePaymentProvider(payment.provider)}
                                   </Badge>
                                 ) : null}
                               </div>
@@ -2474,25 +2476,25 @@ export default function ClientDetailPage({
                                 {formatCurrency(toMajorCurrencyAmount(payment.amount, payment.currency || currency), payment.currency || currency)}
                               </p>
                               <Badge variant={displayedPaymentStatus === "CHARGED" ? "success" : displayedPaymentStatus === "REFUNDED" ? "secondary" : "outline"}>
-                                {displayedPaymentStatus}
+                                {describeStatus("payment", displayedPaymentStatus)}
                               </Badge>
                             </div>
                           </div>
                           {payment.refundedAmount ? (
                             <p className="mt-2 text-sm text-gray-500">
                               Refunded {formatCurrency(payment.refundedAmount, payment.currency || currency)}
-                              {payment.refundedAt ? ` on ${new Date(payment.refundedAt).toLocaleDateString()}` : ""}
+                              {payment.refundedAt ? ` on ${formatFriendlyDateTime(payment.refundedAt, undefined, { withYear: true })}` : ""}
                             </p>
                           ) : null}
                           {needsProviderReview ? (
                             <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
                               {providerState?.error
-                                ? `CURRENT is pending and Stripe could not be checked: ${providerState.error}`
+                                ? "This payment hasn't finished yet, and we couldn't check it with Stripe just now. Try again in a minute."
                                 : providerState?.displayStatus === "CHARGED"
-                                  ? "Stripe confirms this payment was charged. CURRENT did not finish creating its bookings or credits."
+                                  ? "Stripe says this payment went through, but its booking or credits weren't added yet."
                                   : providerState?.displayStatus
-                                    ? `Stripe reports this attempt as ${providerState.displayStatus.toLowerCase()}. CURRENT did not create a booking or credits.`
-                                    : "Checking the payment directly with Stripe…"}
+                                    ? `Stripe says this payment is: ${describeStatus("payment", providerState.displayStatus).toLowerCase()}. No booking or credits were added.`
+                                    : "Checking the payment with Stripe…"}
                             </div>
                           ) : null}
                           {paymentFeedback ? (
@@ -2679,7 +2681,7 @@ export default function ClientDetailPage({
                       <p className="text-sm font-medium text-gray-900">Marketing consent</p>
                       <p className="text-xs text-gray-500">
                         {client.marketingConsentUpdatedAt
-                          ? `Updated ${new Date(client.marketingConsentUpdatedAt).toLocaleDateString()}`
+                          ? `Updated ${formatShortDate(client.marketingConsentUpdatedAt)}`
                           : "No consent recorded"}
                       </p>
                     </div>
@@ -2704,7 +2706,7 @@ export default function ClientDetailPage({
                     <Calendar className="h-5 w-5 text-gray-400" />
                     <div>
                       <p className="text-sm text-gray-500">Member Since</p>
-                      <p className="font-medium text-gray-900">{new Date(client.createdAt).toLocaleDateString()}</p>
+                      <p className="font-medium text-gray-900">{formatShortDate(client.createdAt)}</p>
                     </div>
                   </div>
                 </div>
@@ -2840,7 +2842,7 @@ export default function ClientDetailPage({
                       </Select>
                       <p className="text-xs text-emerald-700">
                         {selectedMembershipCreditPlan
-                          ? `The added credit will expire with this membership period on ${getCurrentMembershipCreditExpiry(selectedMembershipCreditPlan)?.toLocaleDateString()}.`
+                          ? `The added credit will expire with this membership period on ${formatLocalDate(getCurrentMembershipCreditExpiry(selectedMembershipCreditPlan))}.`
                           : "This client has no active membership with a current billing period."}
                       </p>
                     </div>

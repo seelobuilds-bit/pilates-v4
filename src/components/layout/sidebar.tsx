@@ -1,18 +1,31 @@
 "use client"
 
 import Link from "next/link"
-import { usePathname, useRouter } from "next/navigation"
-import { useEffect, useMemo, useState } from "react"
+import { usePathname, useRouter, useSearchParams } from "next/navigation"
+import { Suspense, useEffect, useMemo, useState } from "react"
 import { signOut, useSession } from "next-auth/react"
 import { cn } from "@/lib/utils"
 import {
   NavGroup,
   NavLink,
   defaultWorkingLinkHrefs,
+  navLinkPath,
+  resolveMenuAlias,
   studioLinkGroups,
   studioLinkHrefs,
+  studioMenuFooterLinks,
+  studioMenuGroups,
 } from "@/components/layout/nav-config"
 import { prefetchDashboardApi } from "@/components/dashboard-api-cache"
+import { StudioLogo } from "@/components/layout/studio-logo"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import {
   LayoutDashboard,
   ClipboardList,
@@ -21,7 +34,9 @@ import {
   Settings,
   LogOut,
   UserCircle,
+  ChevronDown,
   ChevronLeft,
+  ChevronsUpDown,
   BarChart3,
   Inbox,
   PlayCircle,
@@ -57,6 +72,12 @@ export type ModuleAccess = {
   taskTrackerEnabled: boolean
   /** Commerce > Accounting: on only for studios with the Accounting switch (owners only). */
   accountingEnabled?: boolean
+  /** The owner's new grouped menu (the "New menu and home page" switch). Off = today's menu. */
+  simpleMenuEnabled?: boolean
+  /** Marketing > Ads: on only for studios with the Ads switch (owners only). */
+  adsEnabled?: boolean
+  /** "Events & pop-ups" in the new menu: on only where the Classes page has that tab. */
+  eventsTabEnabled?: boolean
   isTeacherEmployee: boolean
   canAccessTeacherInvoices: boolean
   studioName?: string | null
@@ -72,6 +93,8 @@ export type ModuleAccess = {
 const SIDEBAR_COLLAPSED_KEY = "sidebar-collapsed-v1"
 const SIDEBAR_MODE_KEY = "sidebar-mode-v1"
 const SIDEBAR_WORKING_LINKS_KEY = "sidebar-working-links-v1"
+// v2: groups now start folded, so choices remembered under the old "all open" menu are not carried over.
+const SIDEBAR_GROUPS_OPEN_KEY = "sidebar-menu-groups-open-v2"
 const WORKING_SLOT_COUNT = 4
 const ROUTE_PREFETCH_BATCH_DELAY_MS = 350
 const MAX_BACKGROUND_ROUTE_PREFETCHES = 4
@@ -163,6 +186,11 @@ function filterStudioLinkGroupsByModules(groups: NavGroup[], moduleAccess: Modul
     .map((group) => ({
       ...group,
       links: group.links.filter((link) => {
+        // New menu only: a link straight to a tab of Marketing follows Marketing's own switch.
+        if (link.href.startsWith("/studio/marketing?")) return moduleAccess.marketingEnabled
+        // Offers grew out of Marketing and still follows its switch.
+        if (link.href === "/studio/offers") return moduleAccess.marketingEnabled
+        if (link.href === "/studio/marketing/ads") return moduleAccess.adsEnabled === true && moduleAccess.marketingEnabled
         if (link.href === "/studio/invoices") return moduleAccess.invoicesEnabled
         if (link.href === "/studio/employees") return moduleAccess.employeesEnabled
         if (link.href === "/studio/employees/time-off") return moduleAccess.timeOffEnabled
@@ -177,7 +205,11 @@ function filterStudioLinkGroupsByModules(groups: NavGroup[], moduleAccess: Modul
         if (link.href === "/studio/task-tracker") return moduleAccess.taskTrackerEnabled
         if (link.href === "/studio/accounting") return moduleAccess.accountingEnabled === true
         return true
-      }),
+      })
+      // "Classes" reads "Classes & events" where the Classes page also lists events and pop-ups.
+      .map((link) =>
+        link.labelWithEvents && moduleAccess.eventsTabEnabled === true ? { ...link, label: link.labelWithEvents } : link
+      ),
     }))
     .filter((group) => group.links.length > 0)
 }
@@ -204,6 +236,33 @@ function isRouteMatch(pathname: string, href: string): boolean {
   return pathname.startsWith(`${href}/`)
 }
 
+/**
+ * How well a menu link fits the page being shown: 0 = not this page, higher = closer fit.
+ * A link to a tab ("/studio/marketing?tab=offers") only fits while that tab is in the address,
+ * and then beats the plain link to the same page.
+ */
+function linkMatchScore(pathname: string, search: string, href: string): number {
+  const path = navLinkPath(href)
+  if (!isRouteMatch(pathname, path)) return 0
+  if (path === href) return path.length
+  if (pathname !== path) return 0
+  const wanted = new URLSearchParams(href.slice(path.length + 1))
+  const current = new URLSearchParams(search)
+  for (const [key, value] of wanted) {
+    if (current.get(key) !== value) return 0
+  }
+  return path.length + 1000
+}
+
+/** Tells the sidebar what follows the "?" in the address, without making whole pages wait on it. */
+function SearchWatcher({ onChange }: { onChange: (search: string) => void }) {
+  const search = useSearchParams().toString()
+  useEffect(() => {
+    onChange(search)
+  }, [onChange, search])
+  return null
+}
+
 function currentWeekScheduleUrls() {
   const today = new Date()
   const start = new Date(today)
@@ -225,7 +284,7 @@ function currentWeekScheduleUrls() {
 }
 
 function apiPrefetchUrlsForHref(href: string) {
-  switch (href) {
+  switch (navLinkPath(href)) {
     case "/studio/schedule":
       return currentWeekScheduleUrls()
     case "/studio/clients":
@@ -289,13 +348,31 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
   const [isMobileOpen, setIsMobileOpen] = useState(false)
   const [moduleAccess, setModuleAccess] = useState<ModuleAccess>(initialModuleAccess ?? DEFAULT_MODULE_ACCESS)
   const [moduleAccessLoaded, setModuleAccessLoaded] = useState(Boolean(initialModuleAccess))
+  const [search, setSearch] = useState("")
+  const [groupsOpen, setGroupsOpen] = useState<Record<string, boolean>>({})
+  // The group holding the page on screen, folded by hand for now (not remembered).
+  const [foldedCurrentGroup, setFoldedCurrentGroup] = useState<string | null>(null)
   const role = previewPath ? "OWNER" : moduleAccess.isDemoSession ? "OWNER" : inferredRole
+  // The new grouped menu: owners of studios with the switch on. Everyone else keeps today's menu.
+  const useNewMenu = role === "OWNER" && moduleAccess.simpleMenuEnabled === true
 
   const filteredStudioGroups = useMemo(
-    () => filterStudioLinkGroupsByModules(studioLinkGroups, moduleAccess),
-    [moduleAccess]
+    () => filterStudioLinkGroupsByModules(useNewMenu ? studioMenuGroups : studioLinkGroups, moduleAccess),
+    [moduleAccess, useNewMenu]
   )
-  const filteredStudioLinks = useMemo(() => filteredStudioGroups.flatMap((group) => group.links), [filteredStudioGroups])
+  const footerLinks = useMemo(
+    () =>
+      useNewMenu
+        ? filterStudioLinkGroupsByModules([{ title: "Footer", links: studioMenuFooterLinks }], moduleAccess).flatMap(
+            (group) => group.links
+          )
+        : [],
+    [moduleAccess, useNewMenu]
+  )
+  const filteredStudioLinks = useMemo(
+    () => [...filteredStudioGroups.flatMap((group) => group.links), ...footerLinks],
+    [filteredStudioGroups, footerLinks]
+  )
   const filteredStudioHrefList = useMemo(() => filteredStudioLinks.map((link) => link.href), [filteredStudioLinks])
   const filteredTeacherLinks = useMemo(
     () => filterTeacherLinksByModules(teacherLinks, moduleAccess),
@@ -342,8 +419,9 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
   const workingSet = useMemo(() => new Set(workingLinkHrefs), [workingLinkHrefs])
   const extrasLinks = useMemo(() => filteredStudioLinks.filter((link) => !workingSet.has(link.href)), [filteredStudioLinks, workingSet])
 
-  const activeGroups: NavGroup[] =
-    isStudioOwner && sidebarMode === "working" ? [{ title: "Working View", links: workingPrimaryLinks }] : linkGroups
+  // The new menu has no Full / Working switch: its groups fold away instead.
+  const showWorkingView = isStudioOwner && !useNewMenu && sidebarMode === "working"
+  const activeGroups: NavGroup[] = showWorkingView ? [{ title: "Working View", links: workingPrimaryLinks }] : linkGroups
 
   useEffect(() => {
     if (!initialModuleAccess) return
@@ -381,6 +459,9 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
           formsEnabled: data?.formsEnabled !== false,
           taskTrackerEnabled: data?.taskTrackerEnabled !== false,
           accountingEnabled: data?.accountingEnabled === true,
+          simpleMenuEnabled: data?.simpleMenuEnabled === true,
+          adsEnabled: data?.adsEnabled === true,
+          eventsTabEnabled: data?.eventsTabEnabled === true,
           isTeacherEmployee: data?.isTeacherEmployee === true,
           canAccessTeacherInvoices:
             typeof data?.canAccessTeacherInvoices === "boolean"
@@ -429,6 +510,18 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
         setSidebarMode(savedMode)
       }
 
+      const savedGroupsOpen = localStorage.getItem(SIDEBAR_GROUPS_OPEN_KEY)
+      if (savedGroupsOpen) {
+        const parsedGroups = JSON.parse(savedGroupsOpen)
+        if (parsedGroups && typeof parsedGroups === "object" && !Array.isArray(parsedGroups)) {
+          setGroupsOpen(
+            Object.fromEntries(
+              Object.entries(parsedGroups).filter((entry): entry is [string, boolean] => typeof entry[1] === "boolean")
+            )
+          )
+        }
+      }
+
       if (savedWorkingLinks) {
         const parsed = JSON.parse(savedWorkingLinks)
         if (Array.isArray(parsed)) {
@@ -449,14 +542,13 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
   useEffect(() => {
     if (previewPath) return
     const prefetchCandidates = new Set<string>()
-    const primaryHref =
-      isStudioOwner && sidebarMode === "working" ? workingPrimaryLinks[0]?.href : links[0]?.href
+    const primaryHref = showWorkingView ? workingPrimaryLinks[0]?.href : links[0]?.href
 
     if (primaryHref) {
       prefetchCandidates.add(primaryHref)
     }
 
-    if (isStudioOwner && sidebarMode === "working") {
+    if (showWorkingView) {
       workingPrimaryLinks.forEach((link) => prefetchCandidates.add(link.href))
     } else {
       links.slice(0, 3).forEach((link) => prefetchCandidates.add(link.href))
@@ -466,7 +558,7 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
     if (primaryHref) {
       prefetchDashboardApi(apiPrefetchUrlsForHref(primaryHref))
     }
-  }, [isStudioOwner, links, router, sidebarMode, workingPrimaryLinks, previewPath])
+  }, [links, router, showWorkingView, workingPrimaryLinks, previewPath])
 
   // Then warm a small number of route bundles quietly. API data warms on hover/focus/click.
   useEffect(() => {
@@ -551,17 +643,62 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
 
   const isCompact = isCollapsed && !isMobileOpen
   const activeHref = useMemo(() => {
-    const matches = links
-      .map((link) => link.href)
-      .filter((href) => isRouteMatch(pathname, href))
-      .sort((a, b) => b.length - a.length)
+    let best: string | null = null
+    let bestScore = 0
+    // New menu: a page that lives under Settings by address highlights the link it belongs to.
+    // Today's menu has no Offers link, so the Offers section lights up Marketing, where it came from.
+    const classicPathname = pathname === "/studio/offers" || pathname.startsWith("/studio/offers/") ? "/studio/marketing" : pathname
+    const menuPathname = useNewMenu ? resolveMenuAlias(pathname) : classicPathname
+    for (const link of links) {
+      const score = linkMatchScore(menuPathname, search, link.href)
+      if (score > bestScore) {
+        best = link.href
+        bestScore = score
+      }
+    }
+    return best
+  }, [links, pathname, search, useNewMenu])
 
-    return matches[0] ?? null
-  }, [links, pathname])
+  // New menu: groups start folded under their headings, so the menu is short and neat when someone
+  // arrives. Only the group holding the page on screen is open. A group someone opens (or folds
+  // again) is remembered for them. Nothing here reads the browser's memory while the page is
+  // first drawn, so the server and the browser always draw the same menu.
+  const holdsCurrentPage = (group: NavGroup) => Boolean(activeHref) && group.links.some((link) => link.href === activeHref)
+
+  const isGroupOpen = (group: NavGroup) => {
+    if (holdsCurrentPage(group)) return foldedCurrentGroup !== group.title
+    return groupsOpen[group.title] ?? false
+  }
+
+  // Moving to another page opens that page's group again, even if it was folded by hand earlier.
+  useEffect(() => {
+    setFoldedCurrentGroup(null)
+  }, [activeHref])
+
+  const toggleGroup = (group: NavGroup) => {
+    if (holdsCurrentPage(group)) {
+      setFoldedCurrentGroup((prev) => (prev === group.title ? null : group.title))
+      return
+    }
+    setGroupsOpen((prev) => {
+      const next = { ...prev, [group.title]: !(prev[group.title] ?? false) }
+      if (!previewPath) {
+        try {
+          localStorage.setItem(SIDEBAR_GROUPS_OPEN_KEY, JSON.stringify(next))
+        } catch {
+          // Private browsing: the choice just lasts until the page is reloaded.
+        }
+      }
+      return next
+    })
+  }
   const headerTitle =
     role === "OWNER" || role === "TEACHER" ? moduleAccess.studioName || title : title
   const headerLogoUrl = role === "OWNER" || role === "TEACHER" ? moduleAccess.studioLogoUrl || null : null
   const headerLogoHeight = Math.round(28 + (((moduleAccess.studioLogoScale ?? 100) - 50) / 150) * 40)
+  // New look with a logo and the menu open: the logo has its own line, in line with the menu's
+  // left edge, and the fold-away button sits in the corner.
+  const logoOnOwnLine = Boolean(headerLogoUrl) && useNewMenu && !isCompact
   const sidebarFirstName = moduleAccess.currentUserFirstName ?? session?.user?.firstName ?? ""
   const sidebarLastName = moduleAccess.currentUserLastName ?? session?.user?.lastName ?? ""
   const sidebarEmail =
@@ -595,7 +732,23 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
         key={link.href}
         href={previewPath ? "#" : link.href}
         prefetch={previewPath ? false : undefined}
-        onClick={previewPath ? (event) => { event.preventDefault(); setIsMobileOpen(false) } : undefined}
+        onClick={
+          previewPath
+            ? (event) => { event.preventDefault(); setIsMobileOpen(false) }
+            : (event) => {
+                // Two menu links can open the same page on different tabs (Marketing, and Offers &
+                // codes inside it). The page only reads its tab when it loads, so moving between
+                // them is a full page load; every other link behaves exactly as before.
+                if (!useNewMenu || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return
+                const sharesPage = links.some(
+                  (other) => other.href !== link.href && navLinkPath(other.href) === navLinkPath(link.href)
+                )
+                if (sharesPage && pathname === navLinkPath(link.href)) {
+                  event.preventDefault()
+                  window.location.assign(link.href)
+                }
+              }
+        }
         title={isCompact ? link.label : undefined}
         aria-label={isCompact ? link.label : undefined}
         aria-current={isActive ? "page" : undefined}
@@ -619,7 +772,9 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
           isCompact
             ? "flex items-center justify-center px-2 py-2.5"
             : "flex items-center gap-3 px-3 py-2.5",
-          isActive ? "bg-violet-50 text-violet-700" : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+          isActive ? "bg-violet-50 text-violet-700" : "text-gray-600 hover:bg-gray-50 hover:text-gray-900",
+          // New menu: the item under the pointer grows a little, like the Mac dock (globals.css).
+          useNewMenu && "dash-dock-item"
         )}
       >
         <Icon className={cn("h-5 w-5 shrink-0", isActive ? "text-violet-600" : "text-gray-400")} />
@@ -630,6 +785,11 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
 
   return (
     <>
+      {useNewMenu && !previewPath ? (
+        <Suspense fallback={null}>
+          <SearchWatcher onChange={setSearch} />
+        </Suspense>
+      ) : null}
       {/* Top bar on phones and tablets (hidden from lg up). It is part of the page flow, not
           floating, so page content and sticky toolbars start below it instead of sliding under. */}
       <header
@@ -685,9 +845,20 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
         )}
       >
       {/* Header */}
-      <div className={cn("flex items-center justify-between", isCompact ? "p-3" : "p-4")}>
+      <div
+        className={cn(
+          "flex items-center justify-between",
+          isCompact ? "p-3" : "p-4",
+          // New look with a logo: the logo sits on its own line, at the left like the menu under it.
+          logoOnOwnLine && "relative border-b border-gray-100 py-4"
+        )}
+      >
         <div className={cn("min-w-0 flex-1", isCompact && "hidden")}>
-          {headerLogoUrl ? (
+          {headerLogoUrl && useNewMenu ? (
+            // New look: sized to the picture itself and lined up with the menu's icons. The padding
+            // on the right keeps a wide logo clear of the fold-away button.
+            <StudioLogo src={headerLogoUrl} alt={`${headerTitle} logo`} maxHeight={Math.min(headerLogoHeight, 56)} className="pl-2 pr-8" />
+          ) : headerLogoUrl ? (
             <div className="min-w-0">
               <img
                 src={headerLogoUrl}
@@ -711,7 +882,8 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
             style={{ height: `${Math.min(headerLogoHeight, 44)}px`, width: "auto" }}
           />
         )}
-        <div className="flex items-center gap-1">
+        {/* With a logo on its own line the fold-away arrow sits level with the middle of the logo, not in the top corner. */}
+        <div className={cn("flex items-center gap-1", logoOnOwnLine && "absolute right-2 top-1/2 -translate-y-1/2")}>
           <button
             type="button"
             onClick={() => setIsMobileOpen(false)}
@@ -733,7 +905,7 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
       </div>
 
       {/* Studio Mode Controls */}
-      {isStudioOwner && !isCompact && (
+      {isStudioOwner && !useNewMenu && !isCompact && (
         <div className="border-b border-gray-100 px-3 pb-3 space-y-2">
           <div className="grid grid-cols-2 gap-1 rounded-lg bg-gray-100 p-1">
             <button
@@ -797,8 +969,49 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
       )}
 
       {/* Navigation */}
-      <nav aria-label="Main" className="sidebar-scroll min-h-0 flex-1 overflow-y-auto px-3 py-2 space-y-4">
-        {activeGroups.map((group) => (
+      <nav aria-label="Main" className={cn("sidebar-scroll min-h-0 flex-1 overflow-y-auto px-3 py-2", useNewMenu ? "space-y-3" : "space-y-4")}>
+        {useNewMenu
+          ? activeGroups.map((group, groupIndex) => {
+              const open = isGroupOpen(group)
+              const groupId = `dash-menu-group-${groupIndex}`
+              return (
+                <div key={group.title} className={cn("space-y-1", isCompact && groupIndex > 0 && "border-t border-gray-100 pt-3")}>
+                  {!isCompact && (
+                    <button
+                      type="button"
+                      onClick={() => toggleGroup(group)}
+                      aria-expanded={open}
+                      aria-controls={groupId}
+                      className="flex w-full items-center gap-1.5 rounded-md px-3 py-1 text-left transition-colors hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[10px] font-semibold uppercase tracking-wide text-gray-500">{group.title}</span>
+                        {group.hint ? <span className="block truncate text-[11px] leading-tight text-gray-400">{group.hint}</span> : null}
+                      </span>
+                      <ChevronDown
+                        aria-hidden="true"
+                        className={cn("h-3.5 w-3.5 shrink-0 text-gray-400 transition-transform", !open && "-rotate-90")}
+                      />
+                    </button>
+                  )}
+                  {/* Opens and folds smoothly (the row grows from nothing); a folded group is hidden
+                      from the keyboard and screen readers too. The small side room keeps the focus
+                      ring and the hover effect from being cut off. */}
+                  <div
+                    id={groupId}
+                    className={cn(
+                      "grid transition-[grid-template-rows,visibility] duration-200 ease-out motion-reduce:transition-none",
+                      open || isCompact ? "visible grid-rows-[1fr]" : "invisible grid-rows-[0fr]"
+                    )}
+                  >
+                    <div className="-mx-1 -my-0.5 min-h-0 space-y-1 overflow-hidden px-1 py-0.5">
+                      {group.links.map(renderLink)}
+                    </div>
+                  </div>
+                </div>
+              )
+            })
+          : activeGroups.map((group) => (
           <div key={group.title} className="space-y-1">
             {!isCompact && activeGroups.length > 1 && (
               <p className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wide text-gray-400">
@@ -809,7 +1022,7 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
           </div>
         ))}
 
-        {isStudioOwner && sidebarMode === "working" && extrasLinks.length > 0 && (
+        {showWorkingView && extrasLinks.length > 0 && (
           <div className="space-y-1">
             {!isCompact && (
               <button
@@ -826,7 +1039,66 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
         )}
       </nav>
 
-      {/* User Profile */}
+      {/* New menu: nothing is pinned at the foot but your own name. Click it for Settings, the
+          Task tracker and Sign out. */}
+      {useNewMenu ? (
+        <div className={cn("flex-shrink-0 border-t border-gray-100", isCompact ? "p-2" : "p-3")}>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                aria-label={`${sidebarDisplayName}: settings, task tracker and sign out`}
+                title={isCompact ? sidebarDisplayName : undefined}
+                className={cn(
+                  "flex w-full items-center rounded-lg text-left transition-colors hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-gray-100",
+                  isCompact ? "justify-center p-1.5" : "gap-3 px-3 py-2",
+                  footerLinks.some((link) => link.href === activeHref) && "bg-violet-50"
+                )}
+              >
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-violet-100 text-sm font-medium text-violet-700">
+                  {sidebarInitials}
+                </span>
+                {!isCompact && (
+                  <>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium text-gray-900">{sidebarDisplayName}</span>
+                      <span className="block truncate text-xs text-gray-500">{sidebarEmail}</span>
+                    </span>
+                    <ChevronsUpDown className="h-4 w-4 shrink-0 text-gray-400" aria-hidden="true" />
+                  </>
+                )}
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent side="top" align="start" sideOffset={8} className="z-[90] w-60">
+              <DropdownMenuLabel className="font-normal">
+                <span className="block truncate text-sm font-medium text-gray-900">{sidebarDisplayName}</span>
+                <span className="block truncate text-xs text-gray-500">{sidebarEmail}</span>
+              </DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              {footerLinks.map((link) => {
+                const Icon = link.icon
+                return (
+                  <DropdownMenuItem key={link.href} asChild>
+                    <Link
+                      href={previewPath ? "#" : link.href}
+                      aria-current={activeHref === link.href ? "page" : undefined}
+                      className="flex cursor-pointer items-center gap-3"
+                    >
+                      <Icon className="h-4 w-4 text-gray-400" />
+                      {link.label}
+                    </Link>
+                  </DropdownMenuItem>
+                )
+              })}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => void handleSignOut()} className="flex cursor-pointer items-center gap-3">
+                <LogOut className="h-4 w-4 text-gray-400" />
+                Sign out
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      ) : (
       <div className={cn("flex-shrink-0 border-t border-gray-100", isCompact ? "p-2" : "p-3")}>
         <div className={cn("flex items-center px-3 py-2", isCompact ? "justify-center" : "gap-3")}>
           <div className="w-9 h-9 rounded-full bg-violet-100 flex items-center justify-center text-sm font-medium text-violet-700">
@@ -854,6 +1126,7 @@ export function Sidebar({ initialModuleAccess, previewPath }: { initialModuleAcc
           {!isCompact && "Sign out"}
         </button>
       </div>
+      )}
       </div>
     </>
   )

@@ -3,6 +3,7 @@ import { db } from "@/lib/db"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import { sendMobilePushNotification } from "@/lib/mobile-push"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
+import { isStudioFeatureOn } from "@/lib/studio-features/store"
 import { cancelPendingAutomationJobsForReply } from "@/lib/automation-jobs"
 import { loadStaffRecipientUserIdsForClient } from "@/lib/teacher-client-access"
 
@@ -72,6 +73,8 @@ export async function GET(
 
     return NextResponse.json({
       client,
+      // "Short links in the inbox" switch (off by default).
+      display: { shortLinks: await isStudioFeatureOn(studio.id, "staff.inboxShortLinks") },
       messages: messages.map((message) => ({
         id: message.id,
         channel: message.channel,

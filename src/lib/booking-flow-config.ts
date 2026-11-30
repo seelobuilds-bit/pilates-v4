@@ -1,4 +1,5 @@
-import { parseClassEventSettings, serializeClassEventSettings, type ClassEventSettings } from "./class-event-settings"
+import { parseClassEventSettings, serializeClassEventSettings, type StoredClassEventSettings } from "./class-event-settings"
+import { classAccessRulesFromConfig, parseClassAccessRules, serializeClassAccessRules, type StoredClassAccessRules } from "./class-access-rules"
 
 export const BOOKING_FLOW_MODES = ["intro", "single", "recurring", "pack"] as const
 
@@ -80,9 +81,32 @@ export function normalizeIntroOfferEligibility(value: unknown): IntroOfferEligib
   return value === "new_customers_only" ? "new_customers_only" : DEFAULT_INTRO_OFFER_ELIGIBILITY
 }
 
+/**
+ * Which studio photos the members' booking pages show (only while the studio's own look,
+ * `booking.studioBranding`, is on). All shown by default, as before this setting existed.
+ */
+export type BookingPhotoDisplay = {
+  events: boolean
+  locations: boolean
+  classTypes: boolean
+}
+
+export const DEFAULT_BOOKING_PHOTO_DISPLAY: BookingPhotoDisplay = { events: true, locations: true, classTypes: true }
+
+export function normalizeBookingPhotoDisplay(value: unknown): BookingPhotoDisplay {
+  const source = isRecord(value) ? value : {}
+  return {
+    events: typeof source.events === "boolean" ? source.events : DEFAULT_BOOKING_PHOTO_DISPLAY.events,
+    locations: typeof source.locations === "boolean" ? source.locations : DEFAULT_BOOKING_PHOTO_DISPLAY.locations,
+    classTypes: typeof source.classTypes === "boolean" ? source.classTypes : DEFAULT_BOOKING_PHOTO_DISPLAY.classTypes,
+  }
+}
+
 export type StudioNormalBookingFlow = {
   /** Studio-wide only (see IntroOfferEligibility); class and location flows don't carry it. */
   introOfferEligibility?: IntroOfferEligibility
+  /** Studio-wide only: which photos the members' booking pages show. */
+  photoDisplay?: BookingPhotoDisplay
   enabledModes: BookingFlowMode[]
   defaultMode: BookingFlowMode
   defaultSelection: BookingFlowDefaultSelection
@@ -144,12 +168,15 @@ export type ClassBookingFlowOverride = {
   introOffers?: BookingFlowIntroOffer[] | null
   locationOverrides?: BookingFlowLocationOverride[] | null
   /** Event ticks (see class-event-settings.ts). Not a pricing override. */
-  event?: ClassEventSettings | null
+  event?: StoredClassEventSettings | null
+  /** "Who can book and how" switches (see class-access-rules.ts). Not a pricing override. */
+  access?: StoredClassAccessRules | null
 }
 
 export const DEFAULT_STUDIO_BOOKING_FLOW_CONFIG: StudioBookingFlowConfig = {
   normal: {
     introOfferEligibility: "not_bought_before",
+    photoDisplay: { ...DEFAULT_BOOKING_PHOTO_DISPLAY },
     enabledModes: ["single", "recurring", "pack"],
     defaultMode: "single",
     defaultSelection: {
@@ -824,6 +851,7 @@ export function parseStudioBookingFlowConfig(value: unknown): StudioBookingFlowC
   return {
     normal: {
       introOfferEligibility: normalizeIntroOfferEligibility(normalSource.introOfferEligibility),
+      photoDisplay: normalizeBookingPhotoDisplay(normalSource.photoDisplay),
       enabledModes,
       defaultMode: legacy.defaultMode,
       defaultSelection,
@@ -1031,6 +1059,7 @@ export function parseClassBookingFlowOverride(value: unknown): ClassBookingFlowO
       ? normalizeLocationOverrides(parsed.locationOverrides)
       : null,
     event: serializeClassEventSettings(parseClassEventSettings(parsed.event)),
+    access: serializeClassAccessRules(parseClassAccessRules(parsed.access)),
   }
 }
 
@@ -1038,14 +1067,32 @@ export function parseClassBookingFlowOverride(value: unknown): ClassBookingFlowO
 export function classBookingFlowOverrideHasPricing(override: ClassBookingFlowOverride | null) {
   if (!override) return false
   return Object.entries(override).some(([key, entry]) => {
-    if (key === "event") return false
+    if (key === "event" || key === "access") return false
     if (Array.isArray(entry)) return entry.length > 0
     if (entry && typeof entry === "object") return Object.keys(entry).length > 0
     return entry !== null && entry !== undefined
   })
 }
 
+/**
+ * A class's "welcome offer can't be bought with this class" switch (class-access-rules.ts), applied
+ * last so no studio, class or location setting can put the offer back. It takes the offer away the
+ * same way it is taken away for a customer who can't have it. A class without the switch (every
+ * class until a studio turns it on) gets its flow back untouched.
+ */
+function applyClassAccessRules(flow: StudioNormalBookingFlow, classOverride: unknown): StudioNormalBookingFlow {
+  if (!classAccessRulesFromConfig(classOverride).noIntroOffer) return flow
+  return applyClientBookingEligibility(flow, { introEligible: false })
+}
+
 export function resolveClassBookingFlow(args: {
+  studioConfig: unknown
+  classOverride?: unknown
+}): StudioNormalBookingFlow {
+  return applyClassAccessRules(resolveClassBookingFlowBeforeAccessRules(args), args.classOverride)
+}
+
+function resolveClassBookingFlowBeforeAccessRules(args: {
   studioConfig: unknown
   classOverride?: unknown
 }): StudioNormalBookingFlow {
@@ -1289,9 +1336,11 @@ export function resolveClassBookingFlowForLocation(args: {
   if (parseClassBookingFlowOverride(args.classOverride)?.event?.isEvent) {
     return resolveEventBookingFlow(args)
   }
-  const base = resolveClassBookingFlow(args)
+  // The location's prices are merged first: a location's own copy of the intro offer would
+  // otherwise put it back after the class's switch had taken it away.
+  const base = resolveClassBookingFlowBeforeAccessRules(args)
   const override = findLocationOverride(base.locationOverrides, args)
-  return override ? mergeLocationOverride(base, override) : base
+  return applyClassAccessRules(override ? mergeLocationOverride(base, override) : base, args.classOverride)
 }
 
 export function applyClientBookingEligibility(
@@ -1327,6 +1376,23 @@ export function applyClientBookingEligibility(
     },
     introOffers: [],
   }
+}
+
+/** Which photos the members' booking pages show, from the studio's saved booking flow settings. */
+export function getBookingPhotoDisplay(config: unknown): BookingPhotoDisplay {
+  return parseStudioBookingFlowConfig(config).normal.photoDisplay || DEFAULT_BOOKING_PHOTO_DISPLAY
+}
+
+/**
+ * A class's photo, or null when the studio chose no photos for it: an event follows the
+ * "upcoming events" choice, any other class the "class types" choice.
+ */
+export function bookingClassPhoto(
+  imageUrl: string | null | undefined,
+  display: BookingPhotoDisplay,
+  isEvent: boolean
+): string | null {
+  return (isEvent ? display.events : display.classTypes) ? imageUrl ?? null : null
 }
 
 /** The studio's intro offer rule, from its saved booking flow settings. */

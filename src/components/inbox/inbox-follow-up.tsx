@@ -9,11 +9,11 @@ import {
   INBOX_FOLLOW_UP_STATUS_LABELS,
   INBOX_OUTSIDE_REPLY_METHODS,
   INBOX_OUTSIDE_REPLY_NOTE_MAX_LENGTH,
-  type InboxFollowUpFilter,
   type InboxFollowUpStatus,
   describeInboxOutsideReplyMethod,
   formatInboxWaitingTime,
 } from "@/lib/inbox-follow-up-logic"
+import { formatLocalDateTime } from "@/lib/date-locale"
 
 // Studio inbox follow-up tools (RRF-042): filters, tags, the "Following up" and state pickers,
 // "Replied outside CURRENT" notes and the quiet refresh. Shown when the studio's
@@ -43,16 +43,6 @@ export type InboxOutsideReplyNote = {
   createdByName: string | null
   createdAt: string
 }
-
-const FILTER_LABELS: Record<InboxFollowUpFilter, string> = {
-  needs_reply: "Needs a reply",
-  mine: "Mine",
-  open: "Open",
-  waiting: "Waiting on customer",
-  done: "Done",
-  all: "All",
-}
-const FILTER_ORDER: InboxFollowUpFilter[] = ["needs_reply", "mine", "open", "waiting", "done", "all"]
 
 const STATUS_TAG_CLASSES: Record<InboxFollowUpStatus, string> = {
   open: "bg-blue-50 text-blue-700",
@@ -124,54 +114,24 @@ export function useInboxPulse(enabled: boolean, onChange: () => void | Promise<v
   }
 }
 
-export function InboxFollowUpFilterChips({
-  counts,
-  value,
-  onChange,
+export function InboxFollowUpTags({
+  followUp,
+  now,
+  hideOpen = false,
 }: {
-  counts: Record<InboxFollowUpFilter, number>
-  value: InboxFollowUpFilter
-  onChange: (filter: InboxFollowUpFilter) => void
+  followUp: InboxFollowUpInfo
+  now: Date
+  /** "Open" is the normal state, so lists can leave it out. */
+  hideOpen?: boolean
 }) {
-  return (
-    <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Show conversations">
-      {FILTER_ORDER.map((filter) => {
-        const active = filter === value
-        const count = counts[filter]
-        const urgent = filter === "needs_reply" && count > 0
-        return (
-          <button
-            key={filter}
-            type="button"
-            onClick={() => onChange(filter)}
-            aria-pressed={active}
-            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
-              active
-                ? "border-violet-600 bg-violet-600 text-white"
-                : urgent
-                  ? "border-red-200 bg-red-50 text-red-700 hover:bg-red-100"
-                  : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50"
-            }`}
-          >
-            {FILTER_LABELS[filter]}
-            {filter !== "all" ? <span className="font-semibold tabular-nums">{count}</span> : null}
-          </button>
-        )
-      })}
-    </div>
-  )
-}
-
-export function InboxFollowUpTags({ followUp, now }: { followUp: InboxFollowUpInfo; now: Date }) {
   return (
     <>
       {followUp.needsReply ? (
         <span className="rounded-md bg-red-50 px-1.5 py-0.5 text-xs font-semibold text-red-700">
-          Needs a reply
-          {followUp.waitingSince ? ` · ${formatInboxWaitingTime(new Date(followUp.waitingSince), now)}` : ""}
+          {followUp.waitingSince ? `Waiting ${formatInboxWaitingTime(new Date(followUp.waitingSince), now)}` : "Waiting for a reply"}
         </span>
       ) : null}
-      {followUp.status ? (
+      {followUp.status && !(hideOpen && followUp.status === "open") ? (
         <span className={`rounded-md px-1.5 py-0.5 text-xs font-medium ${STATUS_TAG_CLASSES[followUp.status]}`}>
           {INBOX_FOLLOW_UP_STATUS_LABELS[followUp.status]}
         </span>
@@ -384,7 +344,7 @@ export function InboxOutsideReplyNoteCard({ note }: { note: InboxOutsideReplyNot
       </p>
       {note.body ? <p className="mt-1 whitespace-pre-wrap break-words">{note.body}</p> : null}
       <p className="mt-1 text-xs text-gray-500">
-        {note.createdByName || "Studio team"} · {new Date(note.createdAt).toLocaleString()}
+        {note.createdByName || "Studio team"} · {formatLocalDateTime(new Date(note.createdAt), { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" })}
       </p>
     </div>
   )

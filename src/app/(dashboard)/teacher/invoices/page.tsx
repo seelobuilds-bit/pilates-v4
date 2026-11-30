@@ -23,6 +23,8 @@ import {
   Download,
   Eye,
 } from "lucide-react"
+import { humanizeCode } from "@/lib/plain-words"
+import { formatLocalDate } from "@/lib/date-locale"
 
 interface PayRate {
   type: "PER_CLASS" | "HOURLY" | "PER_STUDENT"
@@ -139,7 +141,7 @@ export default function TeacherInvoicesPage() {
     setCreating(true)
     try {
       const lineItems = invoiceClasses.map(cls => ({
-        description: `${cls.classType} - ${new Date(cls.date).toLocaleDateString()}`,
+        description: `${cls.classType} - ${formatLocalDate(new Date(cls.date))}`,
         classId: cls.id,
         quantity: 1,
         rate: cls.earnings,
@@ -225,7 +227,7 @@ export default function TeacherInvoicesPage() {
       case "CANCELLED":
         return <Badge variant="secondary" className="bg-red-100 text-red-700">Cancelled</Badge>
       default:
-        return <Badge variant="secondary">{status}</Badge>
+        return <Badge variant="secondary">{humanizeCode(status)}</Badge>
     }
   }
 
@@ -387,7 +389,7 @@ export default function TeacherInvoicesPage() {
                       <div>
                         <h4 className="text-2xl font-bold">INVOICE</h4>
                         <p className="text-violet-200 mt-1">
-                          {new Date(periodStart).toLocaleDateString()} - {new Date(periodEnd).toLocaleDateString()}
+                          {formatLocalDate(new Date(periodStart))} - {formatLocalDate(new Date(periodEnd))}
                         </p>
                       </div>
                       <div className="text-right">
@@ -414,7 +416,7 @@ export default function TeacherInvoicesPage() {
                           <tr key={cls.id} className="border-b border-gray-100">
                             <td className="py-3 text-sm text-gray-900">{cls.classType}</td>
                             <td className="py-3 text-sm text-gray-500 text-center">
-                              {new Date(cls.date).toLocaleDateString()}
+                              {formatLocalDate(new Date(cls.date))}
                             </td>
                             <td className="py-3 text-sm text-gray-500 text-center">{cls.students}</td>
                             <td className="py-3 text-sm text-gray-900 text-right">${cls.earnings.toFixed(2)}</td>
@@ -620,7 +622,7 @@ export default function TeacherInvoicesPage() {
                   <div>
                     <h3 className="text-xl font-semibold">{selectedInvoice.invoiceNumber}</h3>
                     <p className="mt-1 text-sm text-violet-100">
-                      {new Date(selectedInvoice.periodStart).toLocaleDateString()} - {new Date(selectedInvoice.periodEnd).toLocaleDateString()}
+                      {formatLocalDate(new Date(selectedInvoice.periodStart))} - {formatLocalDate(new Date(selectedInvoice.periodEnd))}
                     </p>
                   </div>
                   <div>{getStatusBadge(selectedInvoice.status)}</div>
@@ -634,18 +636,18 @@ export default function TeacherInvoicesPage() {
                 </div>
                 <div>
                   <p className="text-gray-500">Created</p>
-                  <p className="font-medium text-gray-900">{new Date(selectedInvoice.createdAt).toLocaleDateString()}</p>
+                  <p className="font-medium text-gray-900">{formatLocalDate(new Date(selectedInvoice.createdAt))}</p>
                 </div>
                 {selectedInvoice.sentAt && (
                   <div>
                     <p className="text-gray-500">Sent</p>
-                    <p className="font-medium text-gray-900">{new Date(selectedInvoice.sentAt).toLocaleDateString()}</p>
+                    <p className="font-medium text-gray-900">{formatLocalDate(new Date(selectedInvoice.sentAt))}</p>
                   </div>
                 )}
                 {selectedInvoice.paidAt && (
                   <div>
                     <p className="text-gray-500">Paid</p>
-                    <p className="font-medium text-gray-900">{new Date(selectedInvoice.paidAt).toLocaleDateString()}</p>
+                    <p className="font-medium text-gray-900">{formatLocalDate(new Date(selectedInvoice.paidAt))}</p>
                   </div>
                 )}
               </div>
@@ -765,7 +767,7 @@ function InvoiceList({
                     {getStatusBadge(invoice.status)}
                   </div>
                   <p className="text-sm text-gray-500">
-                    {new Date(invoice.periodStart).toLocaleDateString()} - {new Date(invoice.periodEnd).toLocaleDateString()}
+                    {formatLocalDate(new Date(invoice.periodStart))} - {formatLocalDate(new Date(invoice.periodEnd))}
                   </p>
                 </div>
               </div>
@@ -832,7 +834,7 @@ function InvoiceList({
                   )}
                   {invoice.status === "PAID" && invoice.paidAt && (
                     <p className="text-xs text-green-600">
-                      Paid {new Date(invoice.paidAt).toLocaleDateString()}
+                      Paid {formatLocalDate(new Date(invoice.paidAt))}
                     </p>
                   )}
                 </div>

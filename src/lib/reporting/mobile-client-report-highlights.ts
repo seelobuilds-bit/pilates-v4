@@ -1,3 +1,5 @@
+import { formatLocalDateTime } from "../date-locale"
+
 type NextBookingLike =
   | {
       classSession: {
@@ -18,7 +20,7 @@ export function buildMobileClientHighlights(nextBooking: NextBookingLike) {
   return [
     {
       label: "Next class",
-      value: `${nextBooking.classSession.classType.name} · ${new Date(nextBooking.classSession.startTime).toLocaleString()}`,
+      value: `${nextBooking.classSession.classType.name} · ${formatLocalDateTime(new Date(nextBooking.classSession.startTime))}`,
     },
   ]
 }

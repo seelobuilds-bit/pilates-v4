@@ -130,7 +130,13 @@ async function testMiddlewareBehaviour() {
   }
   assert.ok((await callMiddleware("POST", "/api/studio/schedule", owner)).passed, "a real owner can still save")
   assert.ok((await callMiddleware("POST", "/api/studio/schedule")).passed, "signed-out writes reach the route's own auth")
-  assert.deepEqual(config.matcher, ["/api/:path*"], "the demo check still covers every API route")
+  // The matcher also lists the dashboard pages since the signed-out fix (29 Nov 2026); every API route must stay covered.
+  assert.ok(config.matcher.includes("/api/:path*"), "the demo check still covers every API route")
+  assert.deepEqual(
+    config.matcher.filter((entry: string) => entry !== "/api/:path*"),
+    ["/studio/:path*", "/teacher/:path*", "/hq/:path*", "/sales/:path*"],
+    "besides the API, only the four dashboards go through the middleware"
+  )
 }
 
 function listRouteFiles(dir: string): string[] {

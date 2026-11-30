@@ -1,6 +1,8 @@
 import { isAccountancyOn } from "@/lib/accountancy/access"
+import { isAdsOn } from "@/lib/ads/access"
 import { db } from "@/lib/db"
 import { getDemoStudioContext } from "@/lib/demo-studio"
+import { isStudioFeatureOn } from "@/lib/studio-features/store"
 import { getStudioModuleAccess } from "@/modules/employees/module-access"
 
 export type StudioScopedSessionUser = {
@@ -34,6 +36,12 @@ export type StudioShellContext = {
   taskTrackerEnabled: boolean
   /** Shows Commerce > Accounting in the owner's menu. */
   accountingEnabled: boolean
+  /** The owner's new grouped menu and simpler home page (the "New menu and home page" switch). */
+  simpleMenuEnabled: boolean
+  /** Shows Marketing > Ads in the owner's menu (the "Ads" switch). */
+  adsEnabled: boolean
+  /** Shows "Events & pop-ups" in the owner's new menu (the Classes page has that tab). */
+  eventsTabEnabled: boolean
   isTeacherEmployee: boolean
   canAccessTeacherInvoices: boolean
   studioName: string | null
@@ -44,6 +52,10 @@ export type StudioShellContext = {
   currentUserEmail: string | null
   currentUserDisplayName: string | null
   isDemoSession: boolean
+  /** The studio's country ("IE", "UK", "US"): decides which way round dates are written. */
+  studioCountry: string | null
+  /** True when the sign-in points at a studio that is no longer there: treat it as signed out. */
+  studioMissing: boolean
 }
 
 const DEFAULT_CONTEXT: StudioShellContext = {
@@ -65,6 +77,9 @@ const DEFAULT_CONTEXT: StudioShellContext = {
   formsEnabled: true,
   taskTrackerEnabled: true,
   accountingEnabled: false,
+  simpleMenuEnabled: false,
+  adsEnabled: false,
+  eventsTabEnabled: false,
   isTeacherEmployee: false,
   canAccessTeacherInvoices: true,
   studioName: null,
@@ -75,6 +90,8 @@ const DEFAULT_CONTEXT: StudioShellContext = {
   currentUserEmail: null,
   currentUserDisplayName: null,
   isDemoSession: false,
+  studioCountry: null,
+  studioMissing: false,
 }
 
 type StudioShellSnapshot = Omit<
@@ -88,12 +105,22 @@ async function getStudioShellSnapshot(
   teacherId: string | null,
   isDemoSession: boolean
 ): Promise<StudioShellSnapshot> {
-  const [modules, demoStudioContext, accountancyOn] = await Promise.all([
+  const ownerOnly = role === "OWNER" && !isDemoSession
+  const [modules, demoStudioContext, accountancyOn, simpleMenuEnabled, adsOn, eventsTabEnabled] = await Promise.all([
     getStudioModuleAccess(studioId),
     isDemoSession ? getDemoStudioContext() : Promise.resolve(null),
     // Accounting is the owner's own money page: never for teachers or the demo.
     role === "OWNER" && !isDemoSession ? isAccountancyOn(studioId).catch(() => false) : Promise.resolve(false),
+    // The new menu is the owner's only; teachers and the demo keep the menu they have.
+    role === "OWNER" && !isDemoSession
+      ? isStudioFeatureOn(studioId, "dashboard.simpleMenu").catch(() => false)
+      : Promise.resolve(false),
+    // Ads is the owner's page too, and only where CURRENT has switched it on.
+    ownerOnly ? isAdsOn(studioId).catch(() => false) : Promise.resolve(false),
+    ownerOnly ? isStudioFeatureOn(studioId, "timetable.eventsAndPopupsTab").catch(() => false) : Promise.resolve(false),
   ])
+  // The Ads page sits behind Marketing, so with Marketing off its link hides too.
+  const adsEnabled = adsOn && modules.marketingEnabled
   // Its screens read through the Reports gate, so with Reports off it stays hidden (as it was
   // when it lived on the Reports page).
   const accountingEnabled = accountancyOn && modules.reportsEnabled
@@ -108,6 +135,7 @@ async function getStudioShellSnapshot(
         logoUrl: true,
         logoScale: true,
         primaryColor: true,
+        country: true,
       },
     }),
     role === "TEACHER" && teacherId
@@ -144,6 +172,9 @@ async function getStudioShellSnapshot(
     formsEnabled: modules.formsEnabled,
     taskTrackerEnabled: modules.taskTrackerEnabled,
     accountingEnabled,
+    simpleMenuEnabled,
+    adsEnabled,
+    eventsTabEnabled,
     isTeacherEmployee,
     canAccessTeacherInvoices: modules.invoicesEnabled && !isTeacherEmployee,
     studioName: isDemoSession
@@ -151,6 +182,8 @@ async function getStudioShellSnapshot(
       : studio?.name ?? null,
     studioLogoUrl: studio?.logoUrl ?? null,
     studioLogoScale: typeof studio?.logoScale === "number" ? studio.logoScale : 100,
+    studioCountry: studio?.country ?? null,
+    studioMissing: !studio,
   }
 }
 

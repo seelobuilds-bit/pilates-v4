@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation"
 
+// Gift vouchers now live in Marketing > Offers.
 export default function StudioGiftsPage() {
-  redirect("/studio/settings#gift-credits")
+  redirect("/studio/offers?section=gifts")
 }

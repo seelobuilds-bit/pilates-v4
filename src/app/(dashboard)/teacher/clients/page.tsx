@@ -26,6 +26,7 @@ import {
   AlertCircle,
   ChevronRight
 } from "lucide-react"
+import { formatLocalDate } from "@/lib/date-locale"
 
 interface Client {
   id: string
@@ -262,14 +263,14 @@ export default function TeacherClientsPage() {
                       )}
                       <p className="mt-1 text-xs text-gray-500 sm:hidden">
                         {client.bookingsCount} classes
-                        {client.lastBooking ? ` • Last: ${new Date(client.lastBooking).toLocaleDateString()}` : ""}
+                        {client.lastBooking ? ` • Last: ${formatLocalDate(new Date(client.lastBooking))}` : ""}
                       </p>
                     </div>
                     <div className="mr-2 hidden text-right sm:block">
                       <p className="font-medium text-gray-900">{client.bookingsCount} classes</p>
                       {client.lastBooking && (
                         <p className="text-sm text-gray-500">
-                          Last: {new Date(client.lastBooking).toLocaleDateString()}
+                          Last: {formatLocalDate(new Date(client.lastBooking))}
                         </p>
                       )}
                     </div>

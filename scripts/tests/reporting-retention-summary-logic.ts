@@ -50,7 +50,7 @@ const summary = buildRetentionSummary({
 
 assert.equal(summary.atRiskClients, 2)
 assert.equal(summary.atRiskList.length, 2)
-assert.equal(summary.atRiskList[0].lastVisit, "Feb 1, 2026")
+assert.equal(summary.atRiskList[0].lastVisit, "1 Feb 2026")
 assert.equal(summary.atRiskList[1].lastVisit, "Never")
 assert.deepEqual(summary.membershipBreakdown, [
   { type: "No credits", count: 1, percent: 33.3 },
@@ -60,7 +60,7 @@ assert.deepEqual(summary.membershipBreakdown, [
 ])
 assert.deepEqual(summary.churnReasons, [
   { reason: "Sick", count: 2 },
-  { reason: "No reason provided", count: 1 },
+  { reason: "No reason recorded", count: 1 },
 ])
 assert.deepEqual(summary.cohortRetention, [
   { cohort: "0-30 days", retained: 100 },

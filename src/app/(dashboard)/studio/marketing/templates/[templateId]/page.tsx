@@ -18,6 +18,8 @@ import {
   type MarketingPreviewBranding,
 } from "@/lib/marketing-message-preview"
 import { ArrowLeft, FileText, Loader2, Save, Send, Trash2 } from "lucide-react"
+import { friendlyErrorMessage } from "@/lib/plain-words"
+import { formatLocalDateTime } from "@/lib/date-locale"
 
 type TemplateType = "EMAIL" | "SMS"
 
@@ -55,7 +57,7 @@ type StudioSettingsResponse = {
 }
 
 function formatDate(value: string) {
-  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(value))
+  return formatLocalDateTime(new Date(value), { dateStyle: "medium", timeStyle: "short", hour12: true })
 }
 
 export default function TemplateDetailPage() {
@@ -107,7 +109,7 @@ export default function TemplateDetailPage() {
           })
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load template")
+        setError(friendlyErrorMessage(err, "Failed to load template"))
       } finally {
         setLoading(false)
       }
@@ -142,7 +144,7 @@ export default function TemplateDetailPage() {
       setTemplate(data.template)
       setEmailMode(data.template.htmlBody ? (parseMarketingEmailBuilderDocument(data.template.htmlBody) ? "builder" : "html") : "plain")
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save template")
+      setError(friendlyErrorMessage(err, "Failed to save template"))
     } finally {
       setSaving(false)
     }
@@ -163,7 +165,7 @@ export default function TemplateDetailPage() {
       }
       router.push("/studio/marketing?tab=templates")
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to delete template")
+      setError(friendlyErrorMessage(err, "Failed to delete template"))
     } finally {
       setDeleting(false)
     }

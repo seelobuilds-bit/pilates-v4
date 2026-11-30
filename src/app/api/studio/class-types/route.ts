@@ -4,6 +4,7 @@ import { db } from "@/lib/db"
 import { requireOwnerStudioAccess } from "@/lib/owner-auth"
 import { fetchStudioClassTypes } from "@/lib/studio-directory-query"
 import { sanitizeClassBookingFlowOverrideInput } from "@/lib/booking-flow-config"
+import { forgetHiddenEventClassTypeIds } from "@/lib/class-event-visibility"
 
 function toJsonField(value: unknown): Prisma.InputJsonValue | Prisma.NullableJsonNullValueInput {
   return value === null || value === undefined
@@ -96,6 +97,8 @@ export async function POST(request: NextRequest) {
         bookingFlowConfig: toJsonField(sanitizeClassBookingFlowOverrideInput(bookingFlowConfig)),
       }
     })
+    // A new event (Schedule > Add pop-up / event) may need leaving off the normal timetable straight away.
+    forgetHiddenEventClassTypeIds(auth.studioId)
 
     return NextResponse.json(classType)
   } catch (error) {

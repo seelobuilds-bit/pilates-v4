@@ -22,7 +22,7 @@ export const offersFeatures = [
     type: "boolean",
     default: false,
     label: "QR codes",
-    description: "Staff make printable QR codes for leaflets, posters and events in Marketing › Offers › QR codes. Each code opens the booking page, one event, a special offer or the app, can carry a discount code, and shows its own scans, sign-ups, bookings and money.",
+    description: "Staff make printable QR codes for leaflets, posters and events in Offers & codes › QR codes. Each code opens the booking page, one event, a special offer or the app, can carry a discount code, and shows its own scans, sign-ups, bookings and money.",
     refs: ["Tommy call 15 Oct 2026"],
   },
   {
@@ -31,7 +31,7 @@ export const offersFeatures = [
     type: "boolean",
     default: false,
     label: "Refer a friend",
-    description: "The studio runs its own refer-a-friend programme in Marketing › Offers › Refer a friend: each member gets a share link, and when a friend joins and books the member gets the studio's chosen reward (a free class or a % off code) by email. The studio also turns its programme on there.",
+    description: "The studio runs its own refer-a-friend programme in Offers & codes › Refer a friend: each member gets a share link, and when a friend joins and books the member gets the studio's chosen reward (a free class or a % off code) by email. The studio also turns its programme on there.",
     refs: ["Tommy call 15 Oct 2026"],
   },
 ] as const satisfies readonly StudioFeatureDefinition[]

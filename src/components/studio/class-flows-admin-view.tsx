@@ -1,39 +1,57 @@
 "use client"
 
-import { useState, useEffect, useCallback, useRef } from "react"
-import { Card, CardContent } from "@/components/ui/card"
+import { useState, useEffect, useCallback, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Badge } from "@/components/ui/badge"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Tabs, TabsContent } from "@/components/ui/tabs"
+import { SegmentedControl } from "@/components/ui/segmented-control"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Switch } from "@/components/ui/switch"
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { getClassFlowDisplayIcon } from "@/lib/class-flows/presentation"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { EmptyState } from "@/components/ui/empty-state"
+import { CardGridSkeleton, PageHeaderSkeleton, StatGridSkeleton } from "@/components/ui/skeleton"
 import { DirectUploadError, uploadFileDirect } from "@/lib/direct-upload"
-import { UploadProgress, type UploadProgressState } from "@/components/ui/upload-progress"
-import { 
-  FileText, 
-  Video, 
+import type { UploadProgressState } from "@/components/ui/upload-progress"
+import { ClassFlowCategoryIcon } from "@/components/class-flows/category-icon"
+import { ClassFlowCategoryDialog } from "@/components/class-flows/category-dialog"
+import { ClassFlowContentFormDialog } from "@/components/class-flows/content-form-dialog"
+import { ClassFlowLibrary } from "@/components/class-flows/library"
+import { ClassFlowPlayer } from "@/components/class-flows/player"
+import {
+  CONTENT_TYPE_LABEL,
+  SERVICE_TYPE_OPTIONS,
+  TRAINING_TYPE_OPTIONS,
+  difficultyLabel,
+  formatMinutes,
+  requestStatusBadgeClass,
+  requestStatusLabel,
+  trainingTypeLabel,
+} from "@/components/class-flows/labels"
+import { cn } from "@/lib/utils"
+import {
   BookOpen,
-  Plus,
-  Loader2,
+  CalendarPlus,
+  Check,
+  CheckCircle2,
+  ChevronDown,
   Eye,
-  CheckCircle,
-  Star,
   GraduationCap,
-  X,
-  Upload,
-  Link as LinkIcon,
+  Inbox,
+  Loader2,
+  Pencil,
+  Plus,
   Trash2,
-  Edit,
-  ChevronRight,
-  File,
-  Image as ImageIcon,
-  ExternalLink
+  Video,
 } from "lucide-react"
+import { formatLocalDate, formatLocalDateTime } from "@/lib/date-locale"
 
 interface Category {
   id: string
@@ -139,7 +157,6 @@ type ClassFlowsAdminViewProps = {
 const CLASS_FLOW_REQUEST_TYPE = "class-flow-request"
 const DEFAULT_INTERNAL_START_TIME = "10:00"
 const DEFAULT_INTERNAL_END_TIME = "12:00"
-const CATEGORY_EMOJI_OPTIONS = ["📚", "🎥", "🧘", "🏃", "💪", "🎯", "🌀", "🩺", "🧠", "🪑", "🔥", "⭐"]
 
 function getRequestKind(trainingType: string): "CLASS_FLOW" | "TRAINING" {
   return trainingType === CLASS_FLOW_REQUEST_TYPE ? "CLASS_FLOW" : "TRAINING"
@@ -192,12 +209,12 @@ function createEmptyTrainingForm() {
 
 function formatCalendarDate(value: string | null | undefined) {
   if (!value) return ""
-  return new Intl.DateTimeFormat(undefined, {
+  return formatLocalDate(new Date(value), {
     year: "numeric",
     month: "short",
     day: "numeric",
     timeZone: "UTC",
-  }).format(new Date(value))
+  })
 }
 
 export default function ClassFlowsAdminView({
@@ -224,7 +241,10 @@ export default function ClassFlowsAdminView({
   const [linkedTeacherRequestId, setLinkedTeacherRequestId] = useState<string | null>(null)
   const [pendingApprovalRequest, setPendingApprovalRequest] = useState<TrainingRequest | null>(null)
   const [selectedCategory, setSelectedCategory] = useState<string>("")
-  const [previewContent, setPreviewContent] = useState<(Content & { categoryName?: string; categoryIcon?: string | null }) | null>(null)
+  const [pageTab, setPageTab] = useState<"content" | "training">("content")
+  const [previewContent, setPreviewContent] = useState<
+    (Content & { categoryId?: string; categoryName?: string; categoryIcon?: string | null; categoryColor?: string | null }) | null
+  >(null)
 
   // Form state
   const [newContent, setNewContent] = useState({
@@ -257,19 +277,9 @@ export default function ClassFlowsAdminView({
   const [uploadingThumbnail, setUploadingThumbnail] = useState(false)
   const [videoUpload, setVideoUpload] = useState<UploadProgressState | null>(null)
   const [uploadMode, setUploadMode] = useState<"upload" | "link">("upload")
-  
-  // File input refs
-  const videoInputRef = useRef<HTMLInputElement>(null)
-  const pdfInputRef = useRef<HTMLInputElement>(null)
-  const thumbnailInputRef = useRef<HTMLInputElement>(null)
 
   function showReadOnlyNotice() {
     alert("Demo mode is read-only.")
-  }
-
-  function isUploadedAsset(url: string | null | undefined): boolean {
-    if (!url) return false
-    return url.startsWith("/uploads") || url.startsWith("/api/media") || url.startsWith("http://") || url.startsWith("https://")
   }
 
   // Files go straight from the browser to storage: Vercel refuses uploads over ~4.5MB,
@@ -296,10 +306,7 @@ export default function ClassFlowsAdminView({
     }
   }
 
-  async function onVideoFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]
-    e.target.value = ""
-    if (!file) return
+  async function onVideoFile(file: File) {
 
     setUploadingVideo(true)
     const uploadState = { fileName: file.name, totalBytes: file.size, startedAt: Date.now() }
@@ -320,10 +327,7 @@ export default function ClassFlowsAdminView({
     }
   }
 
-  async function onPdfFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]
-    e.target.value = ""
-    if (!file) return
+  async function onPdfFile(file: File) {
 
     setUploadingPdf(true)
     try {
@@ -338,10 +342,7 @@ export default function ClassFlowsAdminView({
     }
   }
 
-  async function onThumbnailFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]
-    e.target.value = ""
-    if (!file) return
+  async function onThumbnailFile(file: File) {
 
     setUploadingThumbnail(true)
     try {
@@ -369,16 +370,10 @@ export default function ClassFlowsAdminView({
         setCategories(data.categories || [])
         setStats(data.stats || { totalViews: 0, completedCount: 0, pendingTrainingRequests: 0 })
         const initialCategories = data.categories || []
-        if (initialCategories.length > 0) {
-          setSelectedCategory((previous) => {
-            if (previous && initialCategories.some((category: Category) => category.id === previous)) {
-              return previous
-            }
-            return initialCategories[0].id
-          })
-        } else {
-          setSelectedCategory("")
-        }
+        // "" shows every category.
+        setSelectedCategory((previous) =>
+          previous && initialCategories.some((category: Category) => category.id === previous) ? previous : ""
+        )
       }
 
       if (requestsRes.ok) {
@@ -773,37 +768,19 @@ export default function ClassFlowsAdminView({
     }
   }
 
-  const getDifficultyColor = (difficulty: string) => {
-    switch (difficulty) {
-      case "BEGINNER": return "bg-emerald-100 text-emerald-700"
-      case "INTERMEDIATE": return "bg-blue-100 text-blue-700"
-      case "ADVANCED": return "bg-amber-100 text-amber-700"
-      case "EXPERT": return "bg-red-100 text-red-700"
-      default: return "bg-gray-100 text-gray-700"
-    }
-  }
-
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case "PENDING": return "bg-amber-100 text-amber-700"
-      case "APPROVED": return "bg-blue-100 text-blue-700"
-      case "SCHEDULED": return "bg-violet-100 text-violet-700"
-      case "COMPLETED": return "bg-emerald-100 text-emerald-700"
-      case "CANCELLED": return "bg-gray-100 text-gray-500"
-      default: return "bg-gray-100 text-gray-700"
-    }
-  }
-
   if (loading) {
     return (
-      <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen flex items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-violet-600" />
+      <div className="min-h-screen bg-gray-50/50 px-3 py-4 sm:px-4 sm:py-5 lg:p-8" role="status" aria-live="polite">
+        <span className="sr-only">Loading class flows…</span>
+        <PageHeaderSkeleton />
+        <div className="space-y-6">
+          <StatGridSkeleton />
+          <CardGridSkeleton />
+        </div>
       </div>
     )
   }
 
-  const activeCategory = categories.find((category) => category.id === selectedCategory) ?? categories[0] ?? null
-  const activeCategoryContents = activeCategory?.contents ?? []
   const teacherSubmittedRequests = trainingRequests.filter((request) => getRequestSource(request) === "TEACHER")
   const ownerSubmittedRequests = trainingRequests.filter((request) => getRequestSource(request) === "OWNER")
   const serviceRequests = ownerSubmittedRequests.filter((request) => getNormalizedRequestKind(request) === "SERVICE")
@@ -814,1564 +791,971 @@ export default function ClassFlowsAdminView({
     (request) => getNormalizedRequestKind(request) === "TRAINING" && isInternalTrainingRequest(request)
   )
   const pendingTeacherRequests = teacherSubmittedRequests.filter((request) => request.status === "PENDING").length
+  const libraryCategories = categories.map((category) => ({
+    ...category,
+    count: category._count.contents,
+  }))
+
+  function guarded(action: () => void) {
+    return () => {
+      if (readOnly) {
+        showReadOnlyNotice()
+        return
+      }
+      action()
+    }
+  }
+
+  const requestKindLabel = (kind: "CLASS_FLOW" | "TRAINING" | "SERVICE") =>
+    kind === "CLASS_FLOW" ? "Class flow request" : kind === "SERVICE" ? "Service request" : "Training request"
+  const personName = (request: TrainingRequest) =>
+    `${request.requestedBy.user.firstName} ${request.requestedBy.user.lastName}`.trim()
+  const busySpinner = (busy: boolean) => (busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null)
+  const preferredDates = (request: TrainingRequest): [string, ReactNode][] =>
+    (
+      [
+        ["Preferred date 1", request.preferredDate1],
+        ["Preferred date 2", request.preferredDate2],
+        ["Preferred date 3", request.preferredDate3],
+      ] as const
+    )
+      .filter(([, value]) => Boolean(value))
+      .map(([label, value]) => [label, formatCalendarDate(value)])
+  const scheduledText = (request: TrainingRequest) =>
+    request.scheduledDate
+      ? `${formatLocalDateTime(new Date(request.scheduledDate))}${request.scheduledTime ? ` (${request.scheduledTime})` : ""}`
+      : null
+  const moduleText = (request: TrainingRequest) =>
+    request.moduleContent
+      ? `${request.moduleContent.categoryName ? `${request.moduleContent.categoryName} • ` : ""}${request.moduleContent.title}`
+      : null
 
   return (
-    <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen">
+    <div className="min-h-screen bg-gray-50/50 px-3 py-4 sm:px-4 sm:py-5 lg:p-8">
       {/* Header */}
-      <div className="mb-8 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Class Flows</h1>
-          <p className="text-gray-500">Manage your training content and teacher development</p>
+          <h1 className="text-2xl font-bold text-gray-900">Class flows</h1>
+          <p className="mt-1 text-gray-500">Videos, PDFs and guides for your instructors, and their training requests.</p>
         </div>
-        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:gap-3">
-          <Button
-            variant="outline"
-            className="w-full sm:w-auto"
-            onClick={() => {
-              if (readOnly) {
-                showReadOnlyNotice()
-                return
-              }
-              openHqTrainingModal()
-            }}
-          >
-            <GraduationCap className="h-4 w-4 mr-2" />
-            Request Training / Support
-          </Button>
-          <Button
-            variant="outline"
-            className="w-full sm:w-auto"
-            onClick={() => {
-              if (readOnly) {
-                showReadOnlyNotice()
-                return
-              }
-              openInternalTrainingModal()
-            }}
-          >
-            <Plus className="h-4 w-4 mr-2" />
-            Schedule In-House Training
-          </Button>
-          <Button
-            onClick={() => {
-              if (readOnly) {
-                showReadOnlyNotice()
-                return
-              }
-              startAddContent()
-            }}
-            className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto"
-          >
-            <Plus className="h-4 w-4 mr-2" />
-            Add Content
+        <div className="flex w-full gap-2 sm:w-auto">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" className="flex-1 bg-white sm:flex-none">
+                <GraduationCap className="mr-2 h-4 w-4" />
+                Training
+                <ChevronDown className="ml-2 h-4 w-4 text-gray-400" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-64">
+              <DropdownMenuItem className="items-start gap-3 py-2" onSelect={guarded(openHqTrainingModal)}>
+                <GraduationCap className="mt-0.5 h-4 w-4 shrink-0 text-gray-500" />
+                <span>
+                  <span className="block font-medium text-gray-900">Request training or support</span>
+                  <span className="block text-xs text-gray-500">Ask HQ for training, physio or software help</span>
+                </span>
+              </DropdownMenuItem>
+              <DropdownMenuItem className="items-start gap-3 py-2" onSelect={guarded(() => openInternalTrainingModal())}>
+                <CalendarPlus className="mt-0.5 h-4 w-4 shrink-0 text-gray-500" />
+                <span>
+                  <span className="block font-medium text-gray-900">Schedule in-house training</span>
+                  <span className="block text-xs text-gray-500">Book a session for your own team</span>
+                </span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <Button onClick={guarded(() => startAddContent())} className="flex-1 bg-violet-600 hover:bg-violet-700 sm:flex-none">
+            <Plus className="mr-2 h-4 w-4" />
+            Add class flow
           </Button>
         </div>
       </div>
 
       {/* Stats */}
-      <div className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Card className="border-0 shadow-sm">
-          <CardContent className="p-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-violet-100 flex items-center justify-center">
-                <BookOpen className="h-5 w-5 text-violet-600" />
-              </div>
-              <div>
-                <p className="text-2xl font-bold text-gray-900">{categories.length}</p>
-                <p className="text-sm text-gray-500">Categories</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border-0 shadow-sm">
-          <CardContent className="p-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-blue-100 flex items-center justify-center">
-                <Eye className="h-5 w-5 text-blue-600" />
-              </div>
-              <div>
-                <p className="text-2xl font-bold text-gray-900">{stats.totalViews}</p>
-                <p className="text-sm text-gray-500">Total Views</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border-0 shadow-sm">
-          <CardContent className="p-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-emerald-100 flex items-center justify-center">
-                <CheckCircle className="h-5 w-5 text-emerald-600" />
-              </div>
-              <div>
-                <p className="text-2xl font-bold text-gray-900">{stats.completedCount}</p>
-                <p className="text-sm text-gray-500">Completions</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border-0 shadow-sm">
-          <CardContent className="p-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-amber-100 flex items-center justify-center">
-                <GraduationCap className="h-5 w-5 text-amber-600" />
-              </div>
-              <div>
-                <p className="text-2xl font-bold text-gray-900">{pendingTeacherRequests}</p>
-                <p className="text-sm text-gray-500">Pending Requests</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+      <div className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+        <StatTile label="Categories" value={categories.length} icon={<BookOpen />} />
+        <StatTile label="Total views" value={stats.totalViews} icon={<Eye />} />
+        <StatTile label="Completions" value={stats.completedCount} icon={<CheckCircle2 />} />
+        <StatTile label="Requests waiting" value={pendingTeacherRequests} icon={<Inbox />} highlight={pendingTeacherRequests > 0} />
       </div>
 
-      <Tabs defaultValue="content" className="space-y-6">
-        <TabsList className="h-auto w-fit max-w-full justify-start gap-1 overflow-x-auto p-1">
-          <TabsTrigger value="content" className="shrink-0">Content Library</TabsTrigger>
-          <TabsTrigger value="training" className="shrink-0">Training Requests</TabsTrigger>
-        </TabsList>
+      <Tabs value={pageTab} onValueChange={(value) => setPageTab(value as "content" | "training")} className="space-y-5">
+        <SegmentedControl
+          look="tabs"
+          label="Class flows section"
+          value={pageTab}
+          onChange={setPageTab}
+          options={[
+            { value: "content", label: "Library" },
+            { value: "training", label: "Requests", count: pendingTeacherRequests > 0 ? pendingTeacherRequests : undefined },
+          ]}
+        />
 
-        {/* Content Library Tab */}
-        <TabsContent value="content" className="space-y-6">
+        {/* Library */}
+        <TabsContent value="content" className="mt-0">
           {categories.length === 0 ? (
-            <Card className="border-0 shadow-sm">
-              <CardContent className="p-12 text-center">
-                <BookOpen className="h-12 w-12 text-gray-300 mx-auto mb-4" />
-                <h3 className="text-lg font-semibold text-gray-900 mb-2">No content yet</h3>
-                <p className="text-gray-500 mb-4">Start by creating a category, then add videos and PDFs</p>
-                <Button
-                  onClick={() => {
-                    if (readOnly) {
-                      showReadOnlyNotice()
-                      return
-                    }
-                    setShowAddCategory(true)
-                  }}
-                  className="bg-violet-600 hover:bg-violet-700"
-                >
-                  <Plus className="h-4 w-4 mr-2" />
-                  {readOnly ? "Read-only demo" : "Create First Category"}
+            <EmptyState
+              variant="card"
+              icon={<Video />}
+              title="Start your class flow library"
+              description="Make a category first, for example Reformer basics. Then add videos, PDFs and articles to it."
+              action={
+                <Button onClick={guarded(() => setShowAddCategory(true))} className="bg-violet-600 hover:bg-violet-700">
+                  <Plus className="mr-2 h-4 w-4" />
+                  {readOnly ? "Read-only demo" : "Create first category"}
                 </Button>
-              </CardContent>
-            </Card>
+              }
+            />
           ) : (
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              <Card className="lg:col-span-1 border-0 shadow-sm">
-                <CardContent className="p-4">
-                  <div className="mb-4 flex items-center justify-between">
-                    <h3 className="font-semibold">Categories</h3>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => {
-                        if (readOnly) {
-                          showReadOnlyNotice()
-                          return
-                        }
-                        setShowAddCategory(true)
-                      }}
-                    >
-                      <Plus className="h-4 w-4" />
-                    </Button>
-                  </div>
-                  <div className="space-y-2">
-                    {categories.map((category) => (
-                      <button
-                        key={category.id}
-                        onClick={() => setSelectedCategory(category.id)}
-                        className={`w-full p-3 rounded-lg text-left transition-colors ${
-                          activeCategory?.id === category.id
-                            ? "bg-violet-50 border-2 border-violet-200"
-                            : "bg-gray-50 hover:bg-gray-100"
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="flex items-center gap-3">
-                            <span className="text-2xl">{getClassFlowDisplayIcon(category.icon)}</span>
-                            <div>
-                              <p className="font-medium text-gray-900">{category.name}</p>
-                              <p className="text-xs text-gray-500">{category._count.contents} items</p>
-                            </div>
-                          </div>
-                          <ChevronRight className="h-4 w-4 shrink-0 text-gray-400" />
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                </CardContent>
-              </Card>
-
-              <Card className="lg:col-span-2 border-0 shadow-sm">
-                <CardContent className="p-4">
-                  <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <h3 className="font-semibold">
-                      {activeCategory?.name || "Select a category"}
-                    </h3>
-                    <Button
-                      size="sm"
-                      className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto"
-                      onClick={() => {
-                        if (readOnly) {
-                          showReadOnlyNotice()
-                          return
-                        }
-                        if (activeCategory?.id) startAddContent(activeCategory.id)
-                      }}
-                    >
-                      <Plus className="h-4 w-4 mr-2" />
-                      Add Content
-                    </Button>
-                  </div>
-                  {activeCategoryContents.length === 0 ? (
-                    <div className="text-center py-8 bg-gray-50 rounded-lg">
-                      <p className="text-gray-500">No content in this category yet</p>
-                    </div>
-                  ) : (
-                    <div className="space-y-3">
-                      {activeCategoryContents.map((content) => (
-                        <div key={content.id} className="p-4 bg-gray-50 rounded-lg hover:bg-gray-100 transition-colors">
-                          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                            <div className="flex items-start gap-4 sm:items-center">
-                              <div className={`p-2 rounded-lg ${content.type === "VIDEO" ? "bg-blue-100" : "bg-amber-100"}`}>
-                                {content.type === "VIDEO" ? (
-                                  <Video className="h-5 w-5 text-blue-600" />
-                                ) : (
-                                  <FileText className="h-5 w-5 text-amber-600" />
-                                )}
-                              </div>
-                                <div>
-                                  <div className="flex items-center gap-2">
-                                    <p className="font-medium text-gray-900">{content.title}</p>
-                                    {content.isFeatured && <Star className="h-4 w-4 text-amber-500 fill-amber-500" />}
-                                    {!content.isPublished && <Badge variant="secondary">Draft</Badge>}
-                                    {content.createdByTeacher ? (
-                                      <Badge variant="outline" className="text-xs">
-                                        Teacher: {content.createdByTeacher.user.firstName} {content.createdByTeacher.user.lastName}
-                                      </Badge>
-                                    ) : null}
-                                  </div>
-                                <div className="mt-1 flex flex-wrap items-center gap-2 sm:gap-3">
-                                  <Badge variant="outline" className={`text-xs ${getDifficultyColor(content.difficulty)}`}>
-                                    {content.difficulty}
-                                  </Badge>
-                                  {content.duration && (
-                                    <span className="text-xs text-gray-500">
-                                      {content.duration} min
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-1">
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                className="h-8 w-8 p-0"
-                                onClick={() =>
-                                  setPreviewContent({
-                                    ...content,
-                                    categoryName: activeCategory?.name,
-                                    categoryIcon: activeCategory?.icon,
-                                  })
-                                }
-                              >
-                                <Eye className="h-4 w-4" />
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                className="h-8 w-8 p-0"
-                                onClick={() => startEditContent(content, activeCategory?.id ?? "")}
-                              >
-                                <Edit className="h-4 w-4" />
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                className="h-8 w-8 p-0 text-red-500 hover:text-red-600"
-                                onClick={() => deleteContent(content.id)}
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </Button>
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-            </div>
+            <ClassFlowLibrary
+              categories={libraryCategories}
+              selectedCategoryId={selectedCategory}
+              onSelectCategory={setSelectedCategory}
+              onNewCategory={guarded(() => setShowAddCategory(true))}
+              onAddToCategory={(categoryId) => guarded(() => startAddContent(categoryId))()}
+              onOpen={(content, category) =>
+                setPreviewContent({
+                  ...content,
+                  categoryId: category.id,
+                  categoryName: category.name,
+                  categoryIcon: category.icon,
+                  categoryColor: category.color,
+                })
+              }
+              cardMenu={(content, category) => [
+                {
+                  label: "Preview",
+                  icon: <Eye className="h-4 w-4" />,
+                  onSelect: () =>
+                    setPreviewContent({
+                      ...content,
+                      categoryId: category.id,
+                      categoryName: category.name,
+                      categoryIcon: category.icon,
+                      categoryColor: category.color,
+                    }),
+                },
+                { label: "Edit", icon: <Pencil className="h-4 w-4" />, onSelect: () => startEditContent(content, category.id) },
+                {
+                  label: "Delete",
+                  icon: <Trash2 className="h-4 w-4" />,
+                  destructive: true,
+                  onSelect: () => void deleteContent(content.id),
+                },
+              ]}
+            />
           )}
         </TabsContent>
 
-        {/* Training Requests Tab */}
-        <TabsContent value="training" className="space-y-6">
-          <Card className="border-0 shadow-sm">
-            <CardContent className="p-6">
-              <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-center gap-2">
-                  <GraduationCap className="h-5 w-5 text-gray-400" />
-                  <h3 className="font-semibold text-gray-900">Team Requests</h3>
-                </div>
-              </div>
-
-              <div className="space-y-6">
-                <div>
-                  <div className="mb-3 flex items-center justify-between">
-                    <h4 className="font-medium text-gray-900">Teacher Requests</h4>
-                    <Badge className="bg-violet-100 text-violet-700">{pendingTeacherRequests} pending</Badge>
-                  </div>
-                  {teacherSubmittedRequests.length === 0 ? (
-                    <div className="rounded-lg bg-gray-50 p-6 text-sm text-gray-500">No teacher requests yet.</div>
-                  ) : (
-                    <div className="space-y-3">
-                      {teacherSubmittedRequests.map((request) => {
-                        const requestKind = getNormalizedRequestKind(request)
-                        const isExpanded = expandedRequestId === request.id
-                        const isBusy = approvingRequestId === request.id || updatingRequestId === request.id
-                        return (
-                          <div key={request.id} className="rounded-lg bg-gray-50 p-4">
-                            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                              <div className="flex items-start gap-4 sm:items-center">
-                                <div className="w-12 h-12 rounded-lg bg-violet-100 flex items-center justify-center">
-                                  <GraduationCap className="h-6 w-6 text-violet-600" />
-                                </div>
-                                <div>
-                                  <div className="mb-1 flex flex-wrap items-center gap-2">
-                                    <h4 className="font-medium text-gray-900">{request.title}</h4>
-                                    <Badge className={getStatusColor(request.status)}>{request.status}</Badge>
-                                    <Badge variant="outline">
-                                      {requestKind === "CLASS_FLOW"
-                                        ? "Class Flow Request"
-                                        : requestKind === "SERVICE"
-                                          ? "Service Request"
-                                          : "Training Request"}
-                                    </Badge>
-                                  </div>
-                                  <p className="text-sm text-gray-500">
-                                    Requested by {request.requestedBy.user.firstName} {request.requestedBy.user.lastName}
-                                  </p>
-                                </div>
-                              </div>
-                              <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-                                {request.status === "PENDING" && !readOnly && (
-                                  <>
-                                    {requestKind === "CLASS_FLOW" ? (
-                                      <Button
-                                        size="sm"
-                                        className="bg-violet-600 hover:bg-violet-700"
-                                        onClick={() => void approveRequestAndContinue(request)}
-                                        disabled={isBusy}
-                                      >
-                                        {isBusy ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}
-                                        Approve & Add Content
-                                      </Button>
-                                    ) : (
-                                      <>
-                                        <Button
-                                          size="sm"
-                                          variant="outline"
-                                          onClick={() => void updateRequestStatus(request, "APPROVED")}
-                                          disabled={isBusy}
-                                        >
-                                          {isBusy ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}
-                                          Approve
-                                        </Button>
-                                        {requestKind === "TRAINING" ? (
-                                          <>
-                                            <Button
-                                              size="sm"
-                                              className="bg-violet-600 hover:bg-violet-700"
-                                              onClick={() => void updateRequestStatus(request, "APPROVED", { sendToHQ: true })}
-                                              disabled={isBusy}
-                                            >
-                                              {isBusy ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}
-                                              Send to HQ
-                                            </Button>
-                                            <Button
-                                              size="sm"
-                                              variant="outline"
-                                              onClick={() => openInternalTrainingModal(request)}
-                                              disabled={isBusy}
-                                            >
-                                              Create In-House Session
-                                            </Button>
-                                          </>
-                                        ) : requestKind === "SERVICE" ? (
-                                          <Button
-                                            size="sm"
-                                            className="bg-violet-600 hover:bg-violet-700"
-                                            onClick={() => void updateRequestStatus(request, "SCHEDULED")}
-                                            disabled={isBusy}
-                                          >
-                                            {isBusy ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}
-                                            Mark Scheduled
-                                          </Button>
-                                        ) : null}
-                                      </>
-                                    )}
-                                    <Button
-                                      size="sm"
-                                      variant="outline"
-                                      onClick={() => void updateRequestStatus(request, "CANCELLED")}
-                                      disabled={isBusy}
-                                    >
-                                      Deny
-                                    </Button>
-                                  </>
-                                )}
-                                {requestKind === "CLASS_FLOW" && request.status === "APPROVED" && !readOnly && (
+        {/* Requests */}
+        <TabsContent value="training" className="mt-0 space-y-6">
+          <RequestSection
+            title="From your instructors"
+            description="Class flows and training your team has asked for."
+            count={pendingTeacherRequests > 0 ? `${pendingTeacherRequests} waiting` : null}
+            empty="No requests from instructors yet."
+          >
+            {teacherSubmittedRequests.map((request) => {
+              const requestKind = getNormalizedRequestKind(request)
+              const isBusy = approvingRequestId === request.id || updatingRequestId === request.id
+              return (
+                <RequestRow
+                  key={request.id}
+                  request={request}
+                  kindLabel={requestKindLabel(requestKind)}
+                  subtitle={`From ${personName(request)} · ${formatLocalDate(new Date(request.createdAt))}`}
+                  expanded={expandedRequestId === request.id}
+                  onToggle={() => setExpandedRequestId(expandedRequestId === request.id ? null : request.id)}
+                  actions={
+                    <>
+                      {request.status === "PENDING" && !readOnly ? (
+                        <>
+                          {requestKind === "CLASS_FLOW" ? (
+                            <Button
+                              size="sm"
+                              className="bg-violet-600 hover:bg-violet-700"
+                              onClick={() => void approveRequestAndContinue(request)}
+                              disabled={isBusy}
+                            >
+                              {busySpinner(isBusy)}
+                              Approve and add
+                            </Button>
+                          ) : (
+                            <>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => void updateRequestStatus(request, "APPROVED")}
+                                disabled={isBusy}
+                              >
+                                {busySpinner(isBusy)}
+                                Approve
+                              </Button>
+                              {requestKind === "TRAINING" ? (
+                                <>
+                                  <Button
+                                    size="sm"
+                                    className="bg-violet-600 hover:bg-violet-700"
+                                    onClick={() => void updateRequestStatus(request, "APPROVED", { sendToHQ: true })}
+                                    disabled={isBusy}
+                                  >
+                                    {busySpinner(isBusy)}
+                                    Send to HQ
+                                  </Button>
                                   <Button
                                     size="sm"
                                     variant="outline"
-                                    onClick={() => void updateRequestStatus(request, "COMPLETED")}
+                                    onClick={() => openInternalTrainingModal(request)}
                                     disabled={isBusy}
                                   >
-                                    Mark Completed
+                                    Run it in-house
                                   </Button>
-                                )}
+                                </>
+                              ) : requestKind === "SERVICE" ? (
                                 <Button
                                   size="sm"
-                                  variant="outline"
-                                  onClick={() => setExpandedRequestId(isExpanded ? null : request.id)}
+                                  className="bg-violet-600 hover:bg-violet-700"
+                                  onClick={() => void updateRequestStatus(request, "SCHEDULED")}
+                                  disabled={isBusy}
                                 >
-                                  {isExpanded ? "Hide Details" : "View Details"}
-                                  <ChevronRight className={`h-4 w-4 ml-2 transition-transform ${isExpanded ? "rotate-90" : ""}`} />
+                                  {busySpinner(isBusy)}
+                                  Mark scheduled
                                 </Button>
-                              </div>
-                            </div>
-                            {isExpanded && (
-                              <div className="mt-3 rounded-lg border border-gray-200 bg-white p-3 text-sm text-gray-600 space-y-2">
-                                <p><span className="font-medium text-gray-900">Type:</span> {requestKind === "CLASS_FLOW" ? "Class Flow Request" : requestKind === "SERVICE" ? "Service Request" : "Training Request"}</p>
-                                {requestKind !== "CLASS_FLOW" ? <p><span className="font-medium text-gray-900">Subtype:</span> {getTrainingSubtype(request)}</p> : null}
-                                <p><span className="font-medium text-gray-900">Description:</span> {request.description}</p>
-                                <p><span className="font-medium text-gray-900">Submitted:</span> {new Date(request.createdAt).toLocaleString()}</p>
-                                <p><span className="font-medium text-gray-900">Requested by:</span> {request.requestedBy.user.firstName} {request.requestedBy.user.lastName}</p>
-                                <p><span className="font-medium text-gray-900">Contact:</span> {request.contactName} ({request.contactEmail})</p>
-                                {request.contactPhone ? <p><span className="font-medium text-gray-900">Phone:</span> {request.contactPhone}</p> : null}
-                                {request.location ? <p><span className="font-medium text-gray-900">Location:</span> {request.location}</p> : null}
-                                {request.address ? <p><span className="font-medium text-gray-900">Address:</span> {request.address}</p> : null}
-                                <p><span className="font-medium text-gray-900">Attendees:</span> {request.attendeeCount}</p>
-                                {request.preferredDate1 ? <p><span className="font-medium text-gray-900">Preferred Date 1:</span> {formatCalendarDate(request.preferredDate1)}</p> : null}
-                                {request.preferredDate2 ? <p><span className="font-medium text-gray-900">Preferred Date 2:</span> {formatCalendarDate(request.preferredDate2)}</p> : null}
-                                {request.preferredDate3 ? <p><span className="font-medium text-gray-900">Preferred Date 3:</span> {formatCalendarDate(request.preferredDate3)}</p> : null}
-                                {request.scheduledDate ? <p><span className="font-medium text-gray-900">Scheduled:</span> {new Date(request.scheduledDate).toLocaleString()}{request.scheduledTime ? ` (${request.scheduledTime})` : ""}</p> : null}
-                                {request.moduleContent ? <p><span className="font-medium text-gray-900">Module:</span> {request.moduleContent.categoryName ? `${request.moduleContent.categoryName} • ` : ""}{request.moduleContent.title}</p> : null}
-                                {request.metadata?.internalTeacherIds?.length ? (
-                                  <p><span className="font-medium text-gray-900">Internal Teachers:</span> {request.metadata.internalTeacherIds.map(getTeacherName).join(", ")}</p>
-                                ) : null}
-                                {wasSentToHq(request) ? (
-                                  <p><span className="font-medium text-gray-900">HQ Status:</span> Sent to HQ for fulfilment</p>
-                                ) : null}
-                                {request.notes ? <p><span className="font-medium text-gray-900">Teacher notes:</span> {request.notes}</p> : null}
-                                {request.adminNotes ? <p><span className="font-medium text-gray-900">Admin notes:</span> {request.adminNotes}</p> : null}
-                              </div>
-                            )}
-                          </div>
-                        )
-                      })}
-                    </div>
-                  )}
-                </div>
+                              ) : null}
+                            </>
+                          )}
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="text-gray-600"
+                            onClick={() => void updateRequestStatus(request, "CANCELLED")}
+                            disabled={isBusy}
+                          >
+                            Decline
+                          </Button>
+                        </>
+                      ) : null}
+                      {requestKind === "CLASS_FLOW" && request.status === "APPROVED" && !readOnly ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => void updateRequestStatus(request, "COMPLETED")}
+                          disabled={isBusy}
+                        >
+                          Mark done
+                        </Button>
+                      ) : null}
+                    </>
+                  }
+                  details={[
+                    ["Type", requestKindLabel(requestKind)],
+                    ...(requestKind !== "CLASS_FLOW" ? ([["Subtype", trainingTypeLabel(getTrainingSubtype(request))]] as [string, ReactNode][]) : []),
+                    ["Description", request.description],
+                    ["Submitted", formatLocalDateTime(new Date(request.createdAt))],
+                    ["Requested by", personName(request)],
+                    ["Contact", `${request.contactName} (${request.contactEmail})`],
+                    ["Phone", request.contactPhone],
+                    ["Location", request.location],
+                    ["Address", request.address],
+                    ["Attendees", request.attendeeCount],
+                    ...preferredDates(request),
+                    ["Scheduled", scheduledText(request)],
+                    ["Module", moduleText(request)],
+                    [
+                      "Instructors in the session",
+                      request.metadata?.internalTeacherIds?.length
+                        ? request.metadata.internalTeacherIds.map(getTeacherName).join(", ")
+                        : null,
+                    ],
+                    ["HQ", wasSentToHq(request) ? "Sent to HQ to arrange" : null],
+                    ["Instructor notes", request.notes],
+                    ["Admin notes", request.adminNotes],
+                  ]}
+                />
+              )
+            })}
+          </RequestSection>
 
-                <div>
-                  <h4 className="mb-3 font-medium text-gray-900">Service & Software Requests</h4>
-                  {serviceRequests.length === 0 ? (
-                    <div className="rounded-lg bg-gray-50 p-6 text-sm text-gray-500">No physio, service, or software requests yet.</div>
-                  ) : (
-                    <div className="space-y-3">
-                      {serviceRequests.map((request) => {
-                        const isExpanded = expandedRequestId === request.id
-                        const isBusy = updatingRequestId === request.id
-                        return (
-                          <div key={request.id} className="rounded-lg bg-gray-50 p-4">
-                            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                              <div>
-                                <div className="mb-1 flex flex-wrap items-center gap-2">
-                                  <h4 className="font-medium text-gray-900">{request.title}</h4>
-                                  <Badge className={getStatusColor(request.status)}>{request.status}</Badge>
-                                  <Badge variant="outline">{getTrainingSubtype(request)}</Badge>
-                                </div>
-                                <p className="text-sm text-gray-500">
-                                  Requested by {request.requestedBy.user.firstName} {request.requestedBy.user.lastName}
-                                </p>
-                              </div>
-                              <div className="flex flex-wrap gap-2">
-                                {request.status === "PENDING" && !readOnly ? (
-                                  <>
-                                    <Button size="sm" variant="outline" onClick={() => void updateRequestStatus(request, "APPROVED")} disabled={isBusy}>
-                                      {isBusy ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}
-                                      Approve
-                                    </Button>
-                                    <Button size="sm" className="bg-violet-600 hover:bg-violet-700" onClick={() => void updateRequestStatus(request, "SCHEDULED")} disabled={isBusy}>
-                                      {isBusy ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}
-                                      Mark Scheduled
-                                    </Button>
-                                    <Button size="sm" variant="outline" onClick={() => void updateRequestStatus(request, "CANCELLED")} disabled={isBusy}>
-                                      Deny
-                                    </Button>
-                                  </>
-                                ) : null}
-                                {["APPROVED", "SCHEDULED"].includes(request.status) && !readOnly ? (
-                                  <Button size="sm" variant="outline" onClick={() => void updateRequestStatus(request, "COMPLETED")} disabled={isBusy}>
-                                    Mark Completed
-                                  </Button>
-                                ) : null}
-                                <Button size="sm" variant="outline" onClick={() => setExpandedRequestId(isExpanded ? null : request.id)}>
-                                  {isExpanded ? "Hide Details" : "View Details"}
-                                  <ChevronRight className={`h-4 w-4 ml-2 transition-transform ${isExpanded ? "rotate-90" : ""}`} />
-                                </Button>
-                              </div>
-                            </div>
-                            {isExpanded ? (
-                              <div className="mt-3 rounded-lg border border-gray-200 bg-white p-3 text-sm text-gray-600 space-y-2">
-                                <p><span className="font-medium text-gray-900">Description:</span> {request.description}</p>
-                                <p><span className="font-medium text-gray-900">Requested by:</span> {request.requestedBy.user.firstName} {request.requestedBy.user.lastName}</p>
-                                <p><span className="font-medium text-gray-900">Contact:</span> {request.contactName} ({request.contactEmail})</p>
-                                {request.preferredDate1 ? <p><span className="font-medium text-gray-900">Preferred Date 1:</span> {formatCalendarDate(request.preferredDate1)}</p> : null}
-                                {request.preferredDate2 ? <p><span className="font-medium text-gray-900">Preferred Date 2:</span> {formatCalendarDate(request.preferredDate2)}</p> : null}
-                                {request.preferredDate3 ? <p><span className="font-medium text-gray-900">Preferred Date 3:</span> {formatCalendarDate(request.preferredDate3)}</p> : null}
-                                {request.moduleContent ? <p><span className="font-medium text-gray-900">Module:</span> {request.moduleContent.categoryName ? `${request.moduleContent.categoryName} • ` : ""}{request.moduleContent.title}</p> : null}
-                                {request.notes ? <p><span className="font-medium text-gray-900">Notes:</span> {request.notes}</p> : null}
-                                {request.adminNotes ? <p><span className="font-medium text-gray-900">Admin notes:</span> {request.adminNotes}</p> : null}
-                              </div>
-                            ) : null}
-                          </div>
-                        )
-                      })}
-                    </div>
-                  )}
-                </div>
+          <RequestSection
+            title="Service and software requests"
+            description="Physio, services and software training you asked HQ for."
+            empty="No physio, service or software requests yet."
+          >
+            {serviceRequests.map((request) => {
+              const isBusy = updatingRequestId === request.id
+              return (
+                <RequestRow
+                  key={request.id}
+                  request={request}
+                  kindLabel={trainingTypeLabel(getTrainingSubtype(request))}
+                  subtitle={`From ${personName(request)}`}
+                  expanded={expandedRequestId === request.id}
+                  onToggle={() => setExpandedRequestId(expandedRequestId === request.id ? null : request.id)}
+                  actions={
+                    <>
+                      {request.status === "PENDING" && !readOnly ? (
+                        <>
+                          <Button size="sm" variant="outline" onClick={() => void updateRequestStatus(request, "APPROVED")} disabled={isBusy}>
+                            {busySpinner(isBusy)}
+                            Approve
+                          </Button>
+                          <Button
+                            size="sm"
+                            className="bg-violet-600 hover:bg-violet-700"
+                            onClick={() => void updateRequestStatus(request, "SCHEDULED")}
+                            disabled={isBusy}
+                          >
+                            {busySpinner(isBusy)}
+                            Mark scheduled
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="text-gray-600"
+                            onClick={() => void updateRequestStatus(request, "CANCELLED")}
+                            disabled={isBusy}
+                          >
+                            Decline
+                          </Button>
+                        </>
+                      ) : null}
+                      {["APPROVED", "SCHEDULED"].includes(request.status) && !readOnly ? (
+                        <Button size="sm" variant="outline" onClick={() => void updateRequestStatus(request, "COMPLETED")} disabled={isBusy}>
+                          Mark done
+                        </Button>
+                      ) : null}
+                    </>
+                  }
+                  details={[
+                    ["Description", request.description],
+                    ["Requested by", personName(request)],
+                    ["Contact", `${request.contactName} (${request.contactEmail})`],
+                    ...preferredDates(request),
+                    ["Module", moduleText(request)],
+                    ["Notes", request.notes],
+                    ["Admin notes", request.adminNotes],
+                  ]}
+                />
+              )
+            })}
+          </RequestSection>
 
-                <div>
-                  <h4 className="mb-3 font-medium text-gray-900">HQ Training Requests</h4>
-                  {hqTrainingRequests.length === 0 ? (
-                    <div className="rounded-lg bg-gray-50 p-6 text-sm text-gray-500">No HQ training requests yet.</div>
-                  ) : (
-                    <div className="space-y-3">
-                      {hqTrainingRequests.map((request) => {
-                        const isExpanded = expandedRequestId === request.id
-                        return (
-                          <div key={request.id} className="rounded-lg bg-gray-50 p-4">
-                            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                              <div>
-                                <div className="mb-1 flex flex-wrap items-center gap-2">
-                                  <h4 className="font-medium text-gray-900">{request.title}</h4>
-                                  <Badge className={getStatusColor(request.status)}>{request.status}</Badge>
-                                  <Badge variant="outline">HQ Request</Badge>
-                                </div>
-                                <p className="text-sm text-gray-500">
-                                  Type: {getTrainingSubtype(request)} • {request.attendeeCount} attendee{request.attendeeCount > 1 ? "s" : ""}
-                                </p>
-                              </div>
-                              <div className="flex flex-wrap gap-2">
-                                <Button size="sm" variant="outline" onClick={() => setExpandedRequestId(isExpanded ? null : request.id)}>
-                                  {isExpanded ? "Hide Details" : "View Details"}
-                                  <ChevronRight className={`h-4 w-4 ml-2 transition-transform ${isExpanded ? "rotate-90" : ""}`} />
-                                </Button>
-                              </div>
-                            </div>
-                            {isExpanded && (
-                              <div className="mt-3 rounded-lg border border-gray-200 bg-white p-3 text-sm text-gray-600 space-y-2">
-                                <p><span className="font-medium text-gray-900">Description:</span> {request.description}</p>
-                                <p><span className="font-medium text-gray-900">Training Type:</span> {getTrainingSubtype(request)}</p>
-                                <p><span className="font-medium text-gray-900">Submitted:</span> {new Date(request.createdAt).toLocaleString()}</p>
-                                <p><span className="font-medium text-gray-900">Requested by:</span> {request.requestedBy.user.firstName} {request.requestedBy.user.lastName}</p>
-                                <p><span className="font-medium text-gray-900">Contact:</span> {request.contactName} ({request.contactEmail})</p>
-                                {request.contactPhone ? <p><span className="font-medium text-gray-900">Phone:</span> {request.contactPhone}</p> : null}
-                                {request.location ? <p><span className="font-medium text-gray-900">Location:</span> {request.location}</p> : null}
-                                {request.address ? <p><span className="font-medium text-gray-900">Address:</span> {request.address}</p> : null}
-                                <p><span className="font-medium text-gray-900">Attendees:</span> {request.attendeeCount}</p>
-                                {request.preferredDate1 ? <p><span className="font-medium text-gray-900">Preferred Date 1:</span> {formatCalendarDate(request.preferredDate1)}</p> : null}
-                                {request.preferredDate2 ? <p><span className="font-medium text-gray-900">Preferred Date 2:</span> {formatCalendarDate(request.preferredDate2)}</p> : null}
-                                {request.preferredDate3 ? <p><span className="font-medium text-gray-900">Preferred Date 3:</span> {formatCalendarDate(request.preferredDate3)}</p> : null}
-                                {request.scheduledDate ? <p><span className="font-medium text-gray-900">Scheduled:</span> {new Date(request.scheduledDate).toLocaleString()}{request.scheduledTime ? ` (${request.scheduledTime})` : ""}</p> : null}
-                                {request.notes ? <p><span className="font-medium text-gray-900">Notes:</span> {request.notes}</p> : null}
-                                {request.adminNotes ? <p><span className="font-medium text-gray-900">Admin notes:</span> {request.adminNotes}</p> : null}
-                              </div>
-                            )}
-                          </div>
-                        )
-                      })}
-                    </div>
-                  )}
-                </div>
+          <RequestSection
+            title="Training from HQ"
+            description="Training sessions you asked HQ to run."
+            empty="No HQ training requests yet."
+          >
+            {hqTrainingRequests.map((request) => (
+              <RequestRow
+                key={request.id}
+                request={request}
+                kindLabel="HQ request"
+                subtitle={`${trainingTypeLabel(getTrainingSubtype(request))} · ${request.attendeeCount} attendee${request.attendeeCount > 1 ? "s" : ""}`}
+                expanded={expandedRequestId === request.id}
+                onToggle={() => setExpandedRequestId(expandedRequestId === request.id ? null : request.id)}
+                details={[
+                  ["Description", request.description],
+                  ["Training type", trainingTypeLabel(getTrainingSubtype(request))],
+                  ["Submitted", formatLocalDateTime(new Date(request.createdAt))],
+                  ["Requested by", personName(request)],
+                  ["Contact", `${request.contactName} (${request.contactEmail})`],
+                  ["Phone", request.contactPhone],
+                  ["Location", request.location],
+                  ["Address", request.address],
+                  ["Attendees", request.attendeeCount],
+                  ...preferredDates(request),
+                  ["Scheduled", scheduledText(request)],
+                  ["Notes", request.notes],
+                  ["Admin notes", request.adminNotes],
+                ]}
+              />
+            ))}
+          </RequestSection>
 
-                <div>
-                  <h4 className="mb-3 font-medium text-gray-900">In-House Training Sessions</h4>
-                  {internalTrainingRequests.length === 0 ? (
-                    <div className="rounded-lg bg-gray-50 p-6 text-sm text-gray-500">No in-house training sessions scheduled yet.</div>
-                  ) : (
-                    <div className="space-y-3">
-                      {internalTrainingRequests.map((request) => {
-                        const isExpanded = expandedRequestId === request.id
-                        return (
-                          <div key={request.id} className="rounded-lg bg-gray-50 p-4">
-                            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                              <div>
-                                <div className="mb-1 flex flex-wrap items-center gap-2">
-                                  <h4 className="font-medium text-gray-900">{request.title}</h4>
-                                  <Badge className={getStatusColor(request.status)}>{request.status}</Badge>
-                                  <Badge variant="outline">In-House</Badge>
-                                </div>
-                                <p className="text-sm text-gray-500">
-                                  {request.metadata?.internalTeacherIds?.length
-                                    ? `${request.metadata.internalTeacherIds.map(getTeacherName).join(", ")}`
-                                    : `${request.attendeeCount} attendee${request.attendeeCount > 1 ? "s" : ""}`}
-                                </p>
-                              </div>
-                              <div className="flex flex-wrap gap-2">
-                                <Button size="sm" variant="outline" onClick={() => setExpandedRequestId(isExpanded ? null : request.id)}>
-                                  {isExpanded ? "Hide Details" : "View Details"}
-                                  <ChevronRight className={`h-4 w-4 ml-2 transition-transform ${isExpanded ? "rotate-90" : ""}`} />
-                                </Button>
-                              </div>
-                            </div>
-                            {isExpanded && (
-                              <div className="mt-3 rounded-lg border border-gray-200 bg-white p-3 text-sm text-gray-600 space-y-2">
-                                <p><span className="font-medium text-gray-900">Training Type:</span> {getTrainingSubtype(request)}</p>
-                                <p><span className="font-medium text-gray-900">Description:</span> {request.description}</p>
-                                <p><span className="font-medium text-gray-900">Scheduled:</span> {request.scheduledDate ? new Date(request.scheduledDate).toLocaleString() : "Not set"}{request.scheduledTime ? ` (${request.scheduledTime})` : ""}</p>
-                                {request.metadata?.internalTeacherIds?.length ? (
-                                  <p><span className="font-medium text-gray-900">Teachers:</span> {request.metadata.internalTeacherIds.map(getTeacherName).join(", ")}</p>
-                                ) : null}
-                                <p><span className="font-medium text-gray-900">Contact:</span> {request.contactName} ({request.contactEmail})</p>
-                                {request.notes ? <p><span className="font-medium text-gray-900">Notes:</span> {request.notes}</p> : null}
-                                {request.adminNotes ? <p><span className="font-medium text-gray-900">Admin notes:</span> {request.adminNotes}</p> : null}
-                              </div>
-                            )}
-                          </div>
-                        )
-                      })}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </CardContent>
-          </Card>
+          <RequestSection
+            title="In-house training"
+            description="Sessions you run for your own team."
+            empty="No in-house training booked yet."
+            action={
+              <Button size="sm" variant="outline" className="bg-white" onClick={guarded(() => openInternalTrainingModal())}>
+                <CalendarPlus className="mr-2 h-4 w-4" />
+                Schedule
+              </Button>
+            }
+          >
+            {internalTrainingRequests.map((request) => (
+              <RequestRow
+                key={request.id}
+                request={request}
+                kindLabel="In-house"
+                subtitle={
+                  request.metadata?.internalTeacherIds?.length
+                    ? request.metadata.internalTeacherIds.map(getTeacherName).join(", ")
+                    : `${request.attendeeCount} attendee${request.attendeeCount > 1 ? "s" : ""}`
+                }
+                expanded={expandedRequestId === request.id}
+                onToggle={() => setExpandedRequestId(expandedRequestId === request.id ? null : request.id)}
+                details={[
+                  ["Training type", trainingTypeLabel(getTrainingSubtype(request))],
+                  ["Description", request.description],
+                  ["Scheduled", scheduledText(request) ?? "Not set"],
+                  [
+                    "Instructors",
+                    request.metadata?.internalTeacherIds?.length
+                      ? request.metadata.internalTeacherIds.map(getTeacherName).join(", ")
+                      : null,
+                  ],
+                  ["Contact", `${request.contactName} (${request.contactEmail})`],
+                  ["Notes", request.notes],
+                  ["Admin notes", request.adminNotes],
+                ]}
+              />
+            ))}
+          </RequestSection>
         </TabsContent>
       </Tabs>
 
-      {/* Training Request Modal */}
-      {showTrainingRequest && (
-        <>
-          <div className="fixed inset-0 bg-black/50 z-50" onClick={resetTrainingRequestModal} />
-          <div className="fixed top-1/2 left-1/2 z-50 w-full max-h-[88vh] max-w-2xl -translate-x-1/2 -translate-y-1/2 overflow-y-auto px-4">
-            <Card className="border-0 shadow-xl">
-              <CardContent className="p-6">
-                <div className="mb-6 flex items-start justify-between gap-3 sm:items-center">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-lg bg-violet-100 flex items-center justify-center">
-                      <GraduationCap className="h-5 w-5 text-violet-600" />
-                    </div>
-                    <div>
-                      <h3 className="font-semibold text-gray-900">
-                        {trainingModalMode === "internal"
-                          ? "Schedule In-House Training"
-                          : trainingForm.requestKind === "SERVICE"
-                            ? "Create Service Request"
-                            : "Create HQ Training Request"}
-                      </h3>
-                      <p className="text-sm text-gray-500">
-                        {trainingModalMode === "internal"
-                          ? "Set the date, start time, and length for an internal team training session."
-                          : trainingForm.requestKind === "SERVICE"
-                            ? "Book physio, service, or module-specific software support through the same request flow."
-                            : "Send a training request to HQ with the exact outcome you need."}
-                      </p>
-                    </div>
-                  </div>
-                  <Button variant="ghost" size="sm" onClick={resetTrainingRequestModal}>
-                    <X className="h-4 w-4" />
-                  </Button>
+      {/* Training request */}
+      <Dialog open={showTrainingRequest} onOpenChange={(open) => (!open ? resetTrainingRequestModal() : null)}>
+        <DialogContent className="app-ui-scope gap-0 p-0 sm:max-w-2xl">
+          <DialogHeader className="border-b border-gray-100 px-5 py-4 pr-12 sm:px-6">
+            <DialogTitle>
+              {trainingModalMode === "internal"
+                ? "Schedule in-house training"
+                : trainingForm.requestKind === "SERVICE"
+                  ? "Request a service"
+                  : "Request training from HQ"}
+            </DialogTitle>
+            <DialogDescription>
+              {trainingModalMode === "internal"
+                ? "Pick the day, the times and who should come."
+                : trainingForm.requestKind === "SERVICE"
+                  ? "Book physio, a service, or software help on one of your class flows."
+                  : "Tell HQ what the training should cover."}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 px-5 py-5 sm:px-6">
+            {trainingModalMode === "hq" ? (
+              <div className="space-y-2">
+                <Label>What do you need?</Label>
+                <div className="grid grid-cols-2 gap-2">
+                  {(
+                    [
+                      { value: "TRAINING", label: "Training", hint: "A training session" },
+                      { value: "SERVICE", label: "Support", hint: "Physio, service or software" },
+                    ] as const
+                  ).map((option) => {
+                    const selected = trainingForm.requestKind === option.value
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => setTrainingForm({ ...trainingForm, requestKind: option.value })}
+                        className={cn(
+                          "rounded-xl border px-3 py-2.5 text-left transition",
+                          selected ? "border-gray-900 bg-gray-900 text-white" : "border-gray-200 bg-white hover:border-gray-300"
+                        )}
+                      >
+                        <span className="block text-sm font-medium">{option.label}</span>
+                        <span className={cn("block text-xs", selected ? "text-white/70" : "text-gray-500")}>{option.hint}</span>
+                      </button>
+                    )
+                  })}
                 </div>
+              </div>
+            ) : null}
 
-                <div className="space-y-4">
-                  {trainingModalMode === "hq" ? (
-                    <div className="space-y-2">
-                      <Label>Request Type</Label>
-                      <Select
-                        value={trainingForm.requestKind}
-                        onValueChange={(value) =>
-                          setTrainingForm({
-                            ...trainingForm,
-                            requestKind: value as "TRAINING" | "SERVICE",
-                          })
-                        }
-                      >
-                        <SelectTrigger>
-                          <SelectValue placeholder="Select request type" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="TRAINING">Training Request</SelectItem>
-                          <SelectItem value="SERVICE">Physio / Service / Software Support</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  ) : null}
+            <div className="space-y-2">
+              <Label htmlFor="training-title">{trainingForm.requestKind === "SERVICE" ? "Request title" : "Training title"}</Label>
+              <Input
+                id="training-title"
+                value={trainingForm.title}
+                onChange={(e) => setTrainingForm({ ...trainingForm, title: e.target.value })}
+                placeholder={
+                  trainingForm.requestKind === "SERVICE"
+                    ? "e.g. Software walkthrough for new instructors"
+                    : "e.g. Advanced Reformer certification"
+                }
+              />
+            </div>
 
-                  <div className="space-y-2">
-                    <Label>{trainingForm.requestKind === "SERVICE" ? "Request Title" : "Training Title"}</Label>
-                    <Input
-                      value={trainingForm.title}
-                      onChange={(e) => setTrainingForm({ ...trainingForm, title: e.target.value })}
-                      placeholder={
-                        trainingForm.requestKind === "SERVICE"
-                          ? "e.g., Mat software walkthrough for new teachers"
-                          : "e.g., Advanced Reformer Certification"
-                      }
-                    />
-                  </div>
+            {trainingModalMode === "internal" || trainingForm.requestKind === "TRAINING" ? (
+              <div className="space-y-2">
+                <Label>Training type</Label>
+                <Select value={trainingForm.trainingType} onValueChange={(value) => setTrainingForm({ ...trainingForm, trainingType: value })}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Choose a training type" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {TRAINING_TYPE_OPTIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <Label>Service type</Label>
+                <Select
+                  value={trainingForm.serviceRequestType}
+                  onValueChange={(value) =>
+                    setTrainingForm({
+                      ...trainingForm,
+                      serviceRequestType: value as "PHYSIO" | "SERVICE" | "SOFTWARE_TRAINING",
+                    })
+                  }
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Choose a service type" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {SERVICE_TYPE_OPTIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
 
-                  {trainingModalMode === "internal" || trainingForm.requestKind === "TRAINING" ? (
-                    <div className="space-y-2">
-                      <Label>Training Type</Label>
-                      <Select
-                        value={trainingForm.trainingType}
-                        onValueChange={(value) => setTrainingForm({ ...trainingForm, trainingType: value })}
-                      >
-                        <SelectTrigger>
-                          <SelectValue placeholder="Select training type" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="reformer-basics">Reformer Basics</SelectItem>
-                          <SelectItem value="reformer-advanced">Reformer Advanced</SelectItem>
-                          <SelectItem value="mat-certification">Mat Certification</SelectItem>
-                          <SelectItem value="tower-training">Tower Training</SelectItem>
-                          <SelectItem value="prenatal">Prenatal Pilates</SelectItem>
-                          <SelectItem value="rehabilitation">Rehabilitation Focus</SelectItem>
-                          <SelectItem value="custom">Custom Training</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  ) : (
-                    <div className="space-y-2">
-                      <Label>Service Type</Label>
-                      <Select
-                        value={trainingForm.serviceRequestType}
-                        onValueChange={(value) =>
-                          setTrainingForm({
-                            ...trainingForm,
-                            serviceRequestType: value as "PHYSIO" | "SERVICE" | "SOFTWARE_TRAINING",
-                          })
-                        }
-                      >
-                        <SelectTrigger>
-                          <SelectValue placeholder="Select service type" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="PHYSIO">Physio Session</SelectItem>
-                          <SelectItem value="SERVICE">General Service Session</SelectItem>
-                          <SelectItem value="SOFTWARE_TRAINING">Software Training on a Module</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  )}
+            {trainingModalMode === "hq" && trainingForm.requestKind === "SERVICE" && trainingForm.serviceRequestType === "SERVICE" ? (
+              <div className="space-y-2">
+                <Label htmlFor="service-label">What service?</Label>
+                <Input
+                  id="service-label"
+                  value={trainingForm.serviceLabel}
+                  onChange={(e) => setTrainingForm({ ...trainingForm, serviceLabel: e.target.value })}
+                  placeholder="e.g. equipment servicing, biomechanics consult"
+                />
+              </div>
+            ) : null}
 
-                  {trainingModalMode === "hq" &&
-                  trainingForm.requestKind === "SERVICE" &&
-                  trainingForm.serviceRequestType === "SERVICE" ? (
-                    <div className="space-y-2">
-                      <Label>Service Label</Label>
-                      <Input
-                        value={trainingForm.serviceLabel}
-                        onChange={(e) => setTrainingForm({ ...trainingForm, serviceLabel: e.target.value })}
-                        placeholder="e.g., equipment servicing, biomechanics consult"
-                      />
-                    </div>
-                  ) : null}
-
-                  {trainingModalMode === "hq" &&
-                  trainingForm.requestKind === "SERVICE" &&
-                  trainingForm.serviceRequestType === "SOFTWARE_TRAINING" ? (
-                    <div className="space-y-2">
-                      <Label>Linked Module</Label>
-                      <Select
-                        value={trainingForm.moduleContentId}
-                        onValueChange={(value) => setTrainingForm({ ...trainingForm, moduleContentId: value })}
-                      >
-                        <SelectTrigger>
-                          <SelectValue placeholder="Select class flow module" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {categories.flatMap((category) =>
-                            category.contents.map((content) => (
-                              <SelectItem key={content.id} value={content.id}>
-                                {category.name} • {content.title}
-                              </SelectItem>
-                            ))
-                          )}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  ) : null}
-
-                  <div className="space-y-2">
-                    <Label>
-                      {trainingForm.requestKind === "SERVICE"
-                        ? "What should this request cover?"
-                        : "What should this training cover?"}
-                    </Label>
-                    <Textarea
-                      value={trainingForm.description}
-                      onChange={(e) => setTrainingForm({ ...trainingForm, description: e.target.value })}
-                      placeholder={
-                        trainingForm.requestKind === "SERVICE"
-                          ? "Describe what needs to be booked, supported, or reviewed."
-                          : "Describe the exact skills, corrections, or outcomes this training should cover..."
-                      }
-                      rows={3}
-                    />
-                  </div>
-
-                  {trainingModalMode === "hq" ? (
-                    <>
-                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                        <div className="space-y-2">
-                          <Label>Preferred Date 1</Label>
-                          <Input
-                            type="date"
-                            value={trainingForm.preferredDate1}
-                            onChange={(e) => setTrainingForm({ ...trainingForm, preferredDate1: e.target.value })}
-                          />
-                        </div>
-                        <div className="space-y-2">
-                          <Label>Preferred Date 2</Label>
-                          <Input
-                            type="date"
-                            value={trainingForm.preferredDate2}
-                            onChange={(e) => setTrainingForm({ ...trainingForm, preferredDate2: e.target.value })}
-                          />
-                        </div>
-                        <div className="space-y-2">
-                          <Label>Preferred Date 3</Label>
-                          <Input
-                            type="date"
-                            value={trainingForm.preferredDate3}
-                            onChange={(e) => setTrainingForm({ ...trainingForm, preferredDate3: e.target.value })}
-                          />
-                        </div>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <div className="space-y-2">
-                        <Label>Teachers in this session</Label>
-                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                          {teachers.map((teacher) => {
-                            const selected = trainingForm.assignedTeacherIds.includes(teacher.id)
-                            return (
-                              <button
-                                key={teacher.id}
-                                type="button"
-                                onClick={() =>
-                                  setTrainingForm((prev) => {
-                                    const nextIds = selected
-                                      ? prev.assignedTeacherIds.filter((id) => id !== teacher.id)
-                                      : [...prev.assignedTeacherIds, teacher.id]
-                                    return {
-                                      ...prev,
-                                      assignedTeacherIds: nextIds,
-                                      attendeeCount: Math.max(nextIds.length, 1),
-                                      requestedById: nextIds[0] || prev.requestedById,
-                                    }
-                                  })
-                                }
-                                className={`rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
-                                  selected
-                                    ? "border-violet-300 bg-violet-50 text-violet-700"
-                                    : "border-gray-200 bg-white text-gray-700 hover:border-violet-200"
-                                }`}
-                              >
-                                {teacher.user.firstName} {teacher.user.lastName}
-                              </button>
-                            )
-                          })}
-                        </div>
-                        <p className="text-xs text-gray-500">Select every teacher who should be blocked into this internal training session.</p>
-                      </div>
-
-                      <div className="rounded-lg border border-gray-200 bg-gray-50 p-4 space-y-4">
-                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                          <div className="space-y-2 sm:col-span-3">
-                            <Label>Training Date</Label>
-                            <Input
-                              type="date"
-                              value={trainingForm.scheduledDate}
-                              onChange={(e) => setTrainingForm({ ...trainingForm, scheduledDate: e.target.value })}
-                            />
-                          </div>
-                          <div className="space-y-2">
-                            <Label>Start Time</Label>
-                            <Input
-                              type="time"
-                              step={900}
-                              value={trainingForm.scheduledStartTime}
-                              onChange={(e) => setTrainingForm({ ...trainingForm, scheduledStartTime: e.target.value })}
-                            />
-                          </div>
-                          <div className="space-y-2">
-                            <Label>End Time</Label>
-                            <Input
-                              type="time"
-                              step={900}
-                              value={trainingForm.scheduledEndTime}
-                              onChange={(e) => setTrainingForm({ ...trainingForm, scheduledEndTime: e.target.value })}
-                            />
-                          </div>
-                          <div className="space-y-2">
-                            <Label>Session Window</Label>
-                            <div className="rounded-md border bg-white px-3 py-2 text-sm text-gray-600">
-                              {trainingForm.scheduledStartTime && trainingForm.scheduledEndTime
-                                ? `${trainingForm.scheduledStartTime} - ${trainingForm.scheduledEndTime}`
-                                : "Pick a start and end time"}
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    </>
-                  )}
-
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <div className="space-y-2">
-                      <Label>{trainingModalMode === "internal" ? "Participants" : "Number of Attendees"}</Label>
-                      <Input
-                        type="number"
-                        value={trainingModalMode === "internal" ? Math.max(trainingForm.assignedTeacherIds.length, 1) : trainingForm.attendeeCount}
-                        onChange={(e) => setTrainingForm({ ...trainingForm, attendeeCount: parseInt(e.target.value, 10) || 1 })}
-                        min={1}
-                        disabled={trainingModalMode === "internal"}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label>{trainingForm.requestKind === "SERVICE" ? "Specific Support Notes (optional)" : "Specific Training Goals (optional)"}</Label>
-                    <Textarea
-                      value={trainingForm.notes}
-                      onChange={(e) => setTrainingForm({ ...trainingForm, notes: e.target.value })}
-                      placeholder={
-                        trainingModalMode === "internal"
-                          ? "Add extra context for the teachers attending this internal session."
-                          : trainingForm.requestKind === "SERVICE"
-                            ? "Add extra detail on the service outcome, context, or booking constraints."
-                            : "Add extra detail on what the teacher is struggling with or what you want covered."
-                      }
-                      rows={2}
-                    />
-                  </div>
-                </div>
-
-                <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-                  <Button variant="outline" onClick={resetTrainingRequestModal} className="w-full sm:w-auto">
-                    Cancel
-                  </Button>
-                  <Button
-                    onClick={submitTrainingRequest}
-                    disabled={
-                      submittingTrainingRequest ||
-                      !trainingForm.title ||
-                      !trainingForm.description ||
-                                            (trainingModalMode === "hq" &&
-                        trainingForm.requestKind === "SERVICE" &&
-                        trainingForm.serviceRequestType === "SOFTWARE_TRAINING" &&
-                        !trainingForm.moduleContentId) ||
-                      (trainingModalMode === "internal" &&
-                        (!trainingForm.scheduledDate ||
-                          !trainingForm.scheduledStartTime ||
-                          !trainingForm.scheduledEndTime ||
-                          trainingForm.assignedTeacherIds.length === 0))
-                    }
-                    className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto"
-                  >
-                    {submittingTrainingRequest ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : trainingModalMode === "internal" ? (
-                      "Schedule Session"
-                    ) : (
-                      "Submit Request"
+            {trainingModalMode === "hq" &&
+            trainingForm.requestKind === "SERVICE" &&
+            trainingForm.serviceRequestType === "SOFTWARE_TRAINING" ? (
+              <div className="space-y-2">
+                <Label>Which class flow?</Label>
+                <Select value={trainingForm.moduleContentId} onValueChange={(value) => setTrainingForm({ ...trainingForm, moduleContentId: value })}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Choose a class flow" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {categories.flatMap((category) =>
+                      category.contents.map((content) => (
+                        <SelectItem key={content.id} value={content.id}>
+                          {category.name} • {content.title}
+                        </SelectItem>
+                      ))
                     )}
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-        </>
-      )}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : null}
 
-      {/* Add Category Modal */}
-      {showAddCategory && (
-        <>
-          <div
-            className="fixed inset-0 bg-black/50 z-50"
-            onClick={() => {
-              setShowAddCategory(false)
-              setPendingApprovalRequest(null)
-            }}
-          />
-          <div className="fixed top-1/2 left-1/2 z-50 w-full max-h-[88vh] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto px-4">
-            <Card className="border-0 shadow-xl">
-              <CardContent className="p-6">
-                <div className="flex items-center justify-between mb-6">
-                  <h3 className="font-semibold text-gray-900">New Category</h3>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      setShowAddCategory(false)
-                      setPendingApprovalRequest(null)
-                    }}
-                  >
-                    <X className="h-4 w-4" />
-                  </Button>
-                </div>
+            <div className="space-y-2">
+              <Label htmlFor="training-description">
+                {trainingForm.requestKind === "SERVICE" ? "What should this request cover?" : "What should this training cover?"}
+              </Label>
+              <Textarea
+                id="training-description"
+                value={trainingForm.description}
+                onChange={(e) => setTrainingForm({ ...trainingForm, description: e.target.value })}
+                placeholder={
+                  trainingForm.requestKind === "SERVICE"
+                    ? "What needs to be booked, supported or reviewed."
+                    : "The skills, corrections or results this training should cover."
+                }
+                rows={3}
+              />
+            </div>
 
-                <div className="space-y-4">
-                  <div className="space-y-2">
-                    <Label>Name</Label>
+            {trainingModalMode === "hq" ? (
+              <div className="space-y-2">
+                <Label>Dates that suit you</Label>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  {(["preferredDate1", "preferredDate2", "preferredDate3"] as const).map((field, index) => (
                     <Input
-                      value={newCategory.name}
-                      onChange={(e) => setNewCategory({ ...newCategory, name: e.target.value })}
-                      placeholder="e.g., Reformer Basics"
+                      key={field}
+                      type="date"
+                      aria-label={`Preferred date ${index + 1}`}
+                      value={trainingForm[field]}
+                      onChange={(e) => setTrainingForm({ ...trainingForm, [field]: e.target.value })}
                     />
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Description</Label>
-                    <Textarea
-                      value={newCategory.description}
-                      onChange={(e) => setNewCategory({ ...newCategory, description: e.target.value })}
-                      placeholder="Brief description of this category..."
-                    />
-                  </div>
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <div className="space-y-2">
-                      <Label>Icon</Label>
-                      <Select
-                        value={newCategory.icon}
-                        onValueChange={(value) => setNewCategory({ ...newCategory, icon: value })}
-                      >
-                        <SelectTrigger>
-                          <SelectValue placeholder="Choose an icon" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {CATEGORY_EMOJI_OPTIONS.map((emoji) => (
-                            <SelectItem key={emoji} value={emoji}>
-                              {emoji}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="space-y-2">
-                      <Label>Color</Label>
-                      <Input
-                        type="color"
-                        value={newCategory.color}
-                        onChange={(e) => setNewCategory({ ...newCategory, color: e.target.value })}
-                      />
-                    </div>
-                  </div>
+                  ))}
                 </div>
-
-                <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-                  <Button
-                    variant="outline"
-                    onClick={() => {
-                      setShowAddCategory(false)
-                      setPendingApprovalRequest(null)
-                    }}
-                    className="w-full sm:w-auto"
-                  >
-                    Cancel
-                  </Button>
-                  <Button 
-                    onClick={createCategory} 
-                    disabled={saving || !newCategory.name}
-                    className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto"
-                  >
-                    {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : "Create Category"}
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-        </>
-      )}
-
-      {/* Add Content Modal */}
-      {showAddContent && (
-        <>
-          <div className="fixed inset-0 bg-black/50 z-50" onClick={closeContentModal} />
-          <div className="fixed top-1/2 left-1/2 z-50 w-full max-h-[88vh] max-w-2xl -translate-x-1/2 -translate-y-1/2 overflow-y-auto px-4">
-            <Card className="border-0 shadow-xl">
-              <CardContent className="p-6">
-                <div className="flex items-center justify-between mb-6">
-                  <h3 className="font-semibold text-gray-900">{editingContentId ? "Edit Content" : "Add Content"}</h3>
-                  <Button variant="ghost" size="sm" onClick={closeContentModal}>
-                    <X className="h-4 w-4" />
-                  </Button>
-                </div>
-
-                <div className="space-y-4">
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <div className="space-y-2">
-                      <Label>Category</Label>
-                      <Select
-                        value={newContent.categoryId}
-                        onValueChange={(value) => setNewContent({ ...newContent, categoryId: value })}
-                      >
-                        <SelectTrigger>
-                          <SelectValue placeholder="Select category" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {categories.map(cat => (
-                            <SelectItem key={cat.id} value={cat.id}>
-                              {cat.icon} {cat.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="space-y-2">
-                      <Label>Content Type</Label>
-                      <Select
-                        value={newContent.type}
-                        onValueChange={(value) => setNewContent({ ...newContent, type: value as "VIDEO" | "PDF" | "ARTICLE" | "QUIZ" })}
-                      >
-                        <SelectTrigger>
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="VIDEO">Video</SelectItem>
-                          <SelectItem value="PDF">PDF Document</SelectItem>
-                          <SelectItem value="ARTICLE">Article</SelectItem>
-                          <SelectItem value="QUIZ">Quiz</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label>Title</Label>
-                    <Input
-                      value={newContent.title}
-                      onChange={(e) => setNewContent({ ...newContent, title: e.target.value })}
-                      placeholder="e.g., Introduction to Reformer Pilates"
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label>Description</Label>
-                    <Textarea
-                      value={newContent.description}
-                      onChange={(e) => setNewContent({ ...newContent, description: e.target.value })}
-                      placeholder="Describe what this content covers..."
-                      rows={3}
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <div className="space-y-2">
-                      <Label>Difficulty</Label>
-                      <Select
-                        value={newContent.difficulty}
-                        onValueChange={(value) => setNewContent({ ...newContent, difficulty: value as "BEGINNER" | "INTERMEDIATE" | "ADVANCED" | "EXPERT" })}
-                      >
-                        <SelectTrigger>
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="BEGINNER">Beginner</SelectItem>
-                          <SelectItem value="INTERMEDIATE">Intermediate</SelectItem>
-                          <SelectItem value="ADVANCED">Advanced</SelectItem>
-                          <SelectItem value="EXPERT">Expert</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    {newContent.type === "VIDEO" && (
-                      <div className="space-y-2">
-                        <Label>Duration (minutes)</Label>
-                        <Input
-                          type="number"
-                          value={newContent.duration}
-                          onChange={(e) => setNewContent({ ...newContent, duration: parseInt(e.target.value) || 0 })}
-                          placeholder="30"
-                        />
-                      </div>
-                    )}
-                  </div>
-
-                  {newContent.type === "VIDEO" && (
-                    <div className="space-y-3">
-                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                        <Label>Video</Label>
-                        <div className="flex gap-2">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant={uploadMode === "upload" ? "default" : "outline"}
-                            onClick={() => setUploadMode("upload")}
-                            className={uploadMode === "upload" ? "bg-violet-600" : ""}
-                          >
-                            <Upload className="h-3 w-3 mr-1" />
-                            Upload
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant={uploadMode === "link" ? "default" : "outline"}
-                            onClick={() => setUploadMode("link")}
-                            className={uploadMode === "link" ? "bg-violet-600" : ""}
-                          >
-                            <LinkIcon className="h-3 w-3 mr-1" />
-                            Link
-                          </Button>
-                        </div>
-                      </div>
-                      
-                      {uploadMode === "upload" ? (
-                        <div>
-                          <input
-                            ref={videoInputRef}
-                            type="file"
-                            accept="video/*"
-                            onChange={onVideoFileChange}
-                            className="hidden"
-                          />
-                          {isUploadedAsset(newContent.videoUrl) ? (
-                            <div className="flex items-center gap-3 p-3 bg-emerald-50 rounded-lg">
-                              <Video className="h-5 w-5 text-emerald-600" />
-                              <div className="flex-1 min-w-0">
-                                <p className="text-sm font-medium text-emerald-700">Video uploaded</p>
-                                <p className="text-xs text-emerald-600 truncate">{newContent.videoUrl}</p>
-                              </div>
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="ghost"
-                                onClick={() => setNewContent({ ...newContent, videoUrl: "" })}
-                              >
-                                <X className="h-4 w-4" />
-                              </Button>
-                            </div>
-                          ) : (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              className="w-full h-24 border-dashed"
-                              onClick={() => videoInputRef.current?.click()}
-                              disabled={uploadingVideo}
-                            >
-                              {uploadingVideo ? (
-                                <div className="flex flex-col items-center">
-                                  <Loader2 className="h-6 w-6 animate-spin mb-2" />
-                                  <span>Uploading...</span>
-                                </div>
-                              ) : (
-                                <div className="flex flex-col items-center">
-                                  <Upload className="h-6 w-6 mb-2" />
-                                  <span>Record or choose a video</span>
-                                  <span className="text-xs text-gray-400">MP4, MOV or WebM. On a phone you can film it now.</span>
-                                </div>
-                              )}
-                            </Button>
+              </div>
+            ) : (
+              <>
+                <div className="space-y-2">
+                  <Label>Who&apos;s coming</Label>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {teachers.map((teacher) => {
+                      const selected = trainingForm.assignedTeacherIds.includes(teacher.id)
+                      return (
+                        <button
+                          key={teacher.id}
+                          type="button"
+                          aria-pressed={selected}
+                          onClick={() =>
+                            setTrainingForm((prev) => {
+                              const nextIds = selected
+                                ? prev.assignedTeacherIds.filter((id) => id !== teacher.id)
+                                : [...prev.assignedTeacherIds, teacher.id]
+                              return {
+                                ...prev,
+                                assignedTeacherIds: nextIds,
+                                attendeeCount: Math.max(nextIds.length, 1),
+                                requestedById: nextIds[0] || prev.requestedById,
+                              }
+                            })
+                          }
+                          className={cn(
+                            "flex items-center gap-2.5 rounded-lg border px-3 py-2 text-left text-sm transition",
+                            selected ? "border-gray-900 bg-gray-50 text-gray-900" : "border-gray-200 bg-white text-gray-700 hover:border-gray-300"
                           )}
-                          {videoUpload ? (
-                            <div className="mt-3">
-                              <UploadProgress {...videoUpload} />
-                            </div>
-                          ) : null}
-                        </div>
-                      ) : (
-                        <Input
-                          value={newContent.videoUrl}
-                          onChange={(e) => setNewContent({ ...newContent, videoUrl: e.target.value })}
-                          placeholder="https://youtube.com/watch?v=... or Vimeo URL"
-                        />
-                      )}
-                    </div>
-                  )}
-
-                  {newContent.type === "PDF" && (
-                    <div className="space-y-3">
-                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                        <Label>PDF Document</Label>
-                        <div className="flex gap-2">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant={uploadMode === "upload" ? "default" : "outline"}
-                            onClick={() => setUploadMode("upload")}
-                            className={uploadMode === "upload" ? "bg-violet-600" : ""}
-                          >
-                            <Upload className="h-3 w-3 mr-1" />
-                            Upload
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant={uploadMode === "link" ? "default" : "outline"}
-                            onClick={() => setUploadMode("link")}
-                            className={uploadMode === "link" ? "bg-violet-600" : ""}
-                          >
-                            <LinkIcon className="h-3 w-3 mr-1" />
-                            Link
-                          </Button>
-                        </div>
-                      </div>
-                      
-                      {uploadMode === "upload" ? (
-                        <div>
-                          <input
-                            ref={pdfInputRef}
-                            type="file"
-                            accept="application/pdf"
-                            onChange={onPdfFileChange}
-                            className="hidden"
-                          />
-                          {isUploadedAsset(newContent.pdfUrl) ? (
-                            <div className="flex items-center gap-3 p-3 bg-red-50 rounded-lg">
-                              <FileText className="h-5 w-5 text-red-600" />
-                              <div className="flex-1 min-w-0">
-                                <p className="text-sm font-medium text-red-700">PDF uploaded</p>
-                                <p className="text-xs text-red-600 truncate">{newContent.pdfUrl}</p>
-                              </div>
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="ghost"
-                                onClick={() => setNewContent({ ...newContent, pdfUrl: "" })}
-                              >
-                                <X className="h-4 w-4" />
-                              </Button>
-                            </div>
-                          ) : (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              className="w-full h-24 border-dashed"
-                              onClick={() => pdfInputRef.current?.click()}
-                              disabled={uploadingPdf}
-                            >
-                              {uploadingPdf ? (
-                                <div className="flex flex-col items-center">
-                                  <Loader2 className="h-6 w-6 animate-spin mb-2" />
-                                  <span>Uploading...</span>
-                                </div>
-                              ) : (
-                                <div className="flex flex-col items-center">
-                                  <File className="h-6 w-6 mb-2" />
-                                  <span>Click to upload PDF</span>
-                                  <span className="text-xs text-gray-400">PDF files (max 10MB)</span>
-                                </div>
-                              )}
-                            </Button>
-                          )}
-                        </div>
-                      ) : (
-                        <Input
-                          value={newContent.pdfUrl}
-                          onChange={(e) => setNewContent({ ...newContent, pdfUrl: e.target.value })}
-                          placeholder="https://... (link to PDF file)"
-                        />
-                      )}
-                    </div>
-                  )}
-
-                  {/* Thumbnail Upload */}
-                  <div className="space-y-3">
-                    <Label>Thumbnail (optional)</Label>
-                    <div>
-                      <input
-                        ref={thumbnailInputRef}
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp,image/gif"
-                        onChange={onThumbnailFileChange}
-                        className="hidden"
-                      />
-                      {newContent.thumbnailUrl ? (
-                        <div className="flex items-center gap-3 p-3 bg-blue-50 rounded-lg">
-                          {isUploadedAsset(newContent.thumbnailUrl) ? (
-                            <img
-                              src={newContent.thumbnailUrl}
-                              alt="Thumbnail"
-                              className="w-16 h-10 object-cover rounded"
-                            />
-                          ) : (
-                            <ImageIcon className="h-5 w-5 text-blue-600" />
-                          )}
-                          <div className="flex-1 min-w-0">
-                            <p className="text-sm font-medium text-blue-700">
-                              {isUploadedAsset(newContent.thumbnailUrl) ? "Thumbnail uploaded" : "Thumbnail URL set"}
-                            </p>
-                            <p className="text-xs text-blue-600 truncate">{newContent.thumbnailUrl}</p>
-                          </div>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => setNewContent({ ...newContent, thumbnailUrl: "" })}
-                          >
-                            <X className="h-4 w-4" />
-                          </Button>
-                        </div>
-                      ) : (
-                        <div className="flex flex-col gap-2 sm:flex-row">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            className="flex-1"
-                            onClick={() => thumbnailInputRef.current?.click()}
-                            disabled={uploadingThumbnail}
-                          >
-                            {uploadingThumbnail ? (
-                              <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                            ) : (
-                              <Upload className="h-4 w-4 mr-2" />
+                        >
+                          <span
+                            className={cn(
+                              "flex h-4 w-4 shrink-0 items-center justify-center rounded border",
+                              selected ? "border-gray-900 bg-gray-900 text-white" : "border-gray-300 bg-white"
                             )}
-                            Upload Image
-                          </Button>
-                          <Input
-                            className="flex-1"
-                            value={newContent.thumbnailUrl}
-                            onChange={(e) => setNewContent({ ...newContent, thumbnailUrl: e.target.value })}
-                            placeholder="Or paste URL..."
-                          />
-                        </div>
-                      )}
-                    </div>
+                          >
+                            {selected ? <Check className="h-3 w-3" /> : null}
+                          </span>
+                          {teacher.user.firstName} {teacher.user.lastName}
+                        </button>
+                      )
+                    })}
                   </div>
+                  <p className="text-xs text-gray-500">
+                    {trainingForm.assignedTeacherIds.length > 0
+                      ? `${trainingForm.assignedTeacherIds.length} selected. Their time is blocked for the session.`
+                      : "Pick everyone who should be blocked for this session."}
+                  </p>
+                </div>
 
+                <div className="grid grid-cols-1 gap-3 rounded-xl border border-gray-200 bg-gray-50/60 p-4 sm:grid-cols-3">
                   <div className="space-y-2">
-                    <Label>Tags (comma separated)</Label>
+                    <Label htmlFor="training-date">Date</Label>
                     <Input
-                      value={newContent.tags}
-                      onChange={(e) => setNewContent({ ...newContent, tags: e.target.value })}
-                      placeholder="reformer, beginner, core"
+                      id="training-date"
+                      type="date"
+                      value={trainingForm.scheduledDate}
+                      onChange={(e) => setTrainingForm({ ...trainingForm, scheduledDate: e.target.value })}
                     />
                   </div>
-
-                  <div className="flex flex-col gap-3 pt-2 sm:flex-row sm:items-center sm:gap-6">
-                    <div className="flex items-center gap-2">
-                      <Switch
-                        checked={newContent.isPublished}
-                        onCheckedChange={(checked) => setNewContent({ ...newContent, isPublished: checked })}
-                      />
-                      <Label>Published</Label>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Switch
-                        checked={newContent.isFeatured}
-                        onCheckedChange={(checked) => setNewContent({ ...newContent, isFeatured: checked })}
-                      />
-                      <Label>Featured</Label>
-                    </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="training-start">Starts</Label>
+                    <Input
+                      id="training-start"
+                      type="time"
+                      step={900}
+                      value={trainingForm.scheduledStartTime}
+                      onChange={(e) => setTrainingForm({ ...trainingForm, scheduledStartTime: e.target.value })}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="training-end">Ends</Label>
+                    <Input
+                      id="training-end"
+                      type="time"
+                      step={900}
+                      value={trainingForm.scheduledEndTime}
+                      onChange={(e) => setTrainingForm({ ...trainingForm, scheduledEndTime: e.target.value })}
+                    />
                   </div>
                 </div>
+              </>
+            )}
 
-                <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-                  <Button variant="outline" onClick={closeContentModal} className="w-full sm:w-auto">Cancel</Button>
-                  <Button 
-                    onClick={createContent} 
-                    disabled={saving || uploadingVideo || uploadingPdf || uploadingThumbnail || !newContent.title || !newContent.categoryId}
-                    className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto"
-                  >
-                    {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : editingContentId ? "Save Changes" : "Add Content"}
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
+            {trainingModalMode === "hq" ? (
+              <div className="space-y-2 sm:w-1/2">
+                <Label htmlFor="training-attendees">How many people</Label>
+                <Input
+                  id="training-attendees"
+                  type="number"
+                  value={trainingForm.attendeeCount}
+                  onChange={(e) => setTrainingForm({ ...trainingForm, attendeeCount: parseInt(e.target.value, 10) || 1 })}
+                  min={1}
+                />
+              </div>
+            ) : null}
+
+            <div className="space-y-2">
+              <Label htmlFor="training-notes">
+                {trainingForm.requestKind === "SERVICE" ? "Anything else (optional)" : "Training goals (optional)"}
+              </Label>
+              <Textarea
+                id="training-notes"
+                value={trainingForm.notes}
+                onChange={(e) => setTrainingForm({ ...trainingForm, notes: e.target.value })}
+                placeholder={
+                  trainingModalMode === "internal"
+                    ? "Anything the team should know before the session."
+                    : trainingForm.requestKind === "SERVICE"
+                      ? "Any detail on the result you want, or times that don't work."
+                      : "What the instructor is finding hard, or what you want covered."
+                }
+                rows={2}
+              />
+            </div>
           </div>
-        </>
-      )}
+
+          <DialogFooter className="border-t border-gray-100 px-5 py-4 sm:px-6">
+            <Button variant="outline" onClick={resetTrainingRequestModal} className="w-full sm:w-auto">
+              Cancel
+            </Button>
+            <Button
+              onClick={submitTrainingRequest}
+              disabled={
+                submittingTrainingRequest ||
+                !trainingForm.title ||
+                !trainingForm.description ||
+                (trainingModalMode === "hq" &&
+                  trainingForm.requestKind === "SERVICE" &&
+                  trainingForm.serviceRequestType === "SOFTWARE_TRAINING" &&
+                  !trainingForm.moduleContentId) ||
+                (trainingModalMode === "internal" &&
+                  (!trainingForm.scheduledDate ||
+                    !trainingForm.scheduledStartTime ||
+                    !trainingForm.scheduledEndTime ||
+                    trainingForm.assignedTeacherIds.length === 0))
+              }
+              className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto"
+            >
+              {submittingTrainingRequest ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : trainingModalMode === "internal" ? (
+                "Schedule session"
+              ) : (
+                "Send request"
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <ClassFlowCategoryDialog
+        open={showAddCategory}
+        onClose={() => {
+          setShowAddCategory(false)
+          setPendingApprovalRequest(null)
+        }}
+        values={newCategory}
+        onChange={setNewCategory}
+        onSubmit={() => void createCategory()}
+        saving={saving}
+      />
+
+      <ClassFlowContentFormDialog
+        open={showAddContent}
+        onClose={closeContentModal}
+        editing={Boolean(editingContentId)}
+        categories={categories}
+        values={newContent}
+        onChange={(patch) => setNewContent((previous) => ({ ...previous, ...patch }))}
+        uploads={{
+          mode: uploadMode,
+          onModeChange: setUploadMode,
+          uploadingVideo,
+          uploadingPdf,
+          uploadingThumbnail,
+          videoProgress: videoUpload,
+          onVideoFile: (file) => void onVideoFile(file),
+          onPdfFile: (file) => void onPdfFile(file),
+          onThumbnailFile: (file) => void onThumbnailFile(file),
+        }}
+        onSubmit={() => void createContent()}
+        saving={saving}
+        canSubmit={Boolean(newContent.title && newContent.categoryId)}
+        notice={
+          pendingApprovalRequest && !editingContentId ? (
+            <div className="flex items-start gap-3 rounded-xl border border-violet-200 bg-violet-50 p-3 text-sm text-gray-700">
+              <Inbox className="mt-0.5 h-4 w-4 shrink-0 text-violet-600" />
+              <p>
+                For {personName(pendingApprovalRequest)}&apos;s request. When you add this class flow, the request is
+                approved.
+              </p>
+            </div>
+          ) : null
+        }
+      />
 
       <Dialog open={Boolean(previewContent)} onOpenChange={(open) => !open && setPreviewContent(null)}>
-        <DialogContent className="max-h-[88dvh] overflow-y-auto sm:max-w-4xl">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <span className="text-xl">{getClassFlowDisplayIcon(previewContent?.categoryIcon)}</span>
-              <span>{previewContent?.title || "Class flow preview"}</span>
-            </DialogTitle>
+        <DialogContent className="app-ui-scope max-h-[88dvh] overflow-y-auto sm:max-w-3xl">
+          <DialogHeader className="pr-8">
+            <DialogTitle className="text-left leading-snug">{previewContent?.title || "Class flow preview"}</DialogTitle>
+            {previewContent ? (
+              <div className="flex flex-wrap items-center gap-2 pt-1 text-sm text-gray-500">
+                {previewContent.categoryName ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    <ClassFlowCategoryIcon icon={previewContent.categoryIcon} color={previewContent.categoryColor} size="sm" />
+                    {previewContent.categoryName}
+                  </span>
+                ) : null}
+                <Badge variant="outline" className="font-medium">{difficultyLabel(previewContent.difficulty)}</Badge>
+                <Badge variant="outline" className="font-medium">{CONTENT_TYPE_LABEL[previewContent.type]}</Badge>
+                {formatMinutes(previewContent.duration) ? (
+                  <Badge variant="outline" className="font-medium">{formatMinutes(previewContent.duration)}</Badge>
+                ) : null}
+                {!previewContent.isPublished ? <Badge variant="secondary">Draft</Badge> : null}
+              </div>
+            ) : null}
           </DialogHeader>
 
           {previewContent ? (
             <div className="space-y-4">
-              <div className="flex flex-wrap items-center gap-2">
-                {previewContent.categoryName ? (
-                  <Badge variant="outline">
-                    {getClassFlowDisplayIcon(previewContent.categoryIcon)} {previewContent.categoryName}
-                  </Badge>
-                ) : null}
-                <Badge className={getDifficultyColor(previewContent.difficulty)}>{previewContent.difficulty}</Badge>
-                <Badge variant="secondary">{previewContent.type}</Badge>
-                {previewContent.duration ? <Badge variant="outline">{previewContent.duration} min</Badge> : null}
+              <ClassFlowPlayer content={previewContent} showOpenLink />
+              {previewContent.description && previewContent.type !== "ARTICLE" ? (
+                <p className="whitespace-pre-line text-sm leading-6 text-gray-600">{previewContent.description}</p>
+              ) : null}
+              {previewContent.tags.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {previewContent.tags.map((tag) => (
+                    <span key={tag} className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600">
+                      {tag}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+              <div className="flex justify-end border-t border-gray-100 pt-4">
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    const content = previewContent
+                    setPreviewContent(null)
+                    startEditContent(content, content.categoryId ?? "")
+                  }}
+                >
+                  <Pencil className="mr-2 h-4 w-4" />
+                  Edit
+                </Button>
               </div>
-
-              {previewContent.description ? (
-                <p className="text-sm leading-6 text-gray-600">{previewContent.description}</p>
-              ) : null}
-
-              {previewContent.type === "VIDEO" && previewContent.videoUrl ? (
-                <div className="space-y-3">
-                  <div className="aspect-video overflow-hidden rounded-xl bg-black">
-                    {previewContent.videoUrl.includes("youtube") ? (
-                      <iframe
-                        src={previewContent.videoUrl.replace("watch?v=", "embed/")}
-                        className="h-full w-full"
-                        allowFullScreen
-                      />
-                    ) : previewContent.videoUrl.includes("vimeo") ? (
-                      <iframe
-                        src={`https://player.vimeo.com/video/${previewContent.videoUrl.split("/").pop()}`}
-                        className="h-full w-full"
-                        allowFullScreen
-                      />
-                    ) : (
-                      <video
-                        src={previewContent.playbackVideoUrl || previewContent.videoUrl}
-                        controls
-                        playsInline
-                        preload="metadata"
-                        className="h-full w-full"
-                      />
-                    )}
-                  </div>
-                  <Button asChild variant="outline">
-                    <a href={previewContent.playbackVideoUrl || previewContent.videoUrl} target="_blank" rel="noopener noreferrer">
-                      <ExternalLink className="mr-2 h-4 w-4" />
-                      Open video
-                    </a>
-                  </Button>
-                </div>
-              ) : null}
-
-              {previewContent.type === "PDF" && previewContent.pdfUrl ? (
-                <div className="space-y-3">
-                  <div className="rounded-xl border border-gray-200 bg-gray-50 p-6 text-center">
-                    <FileText className="mx-auto mb-3 h-10 w-10 text-amber-600" />
-                    <p className="text-sm text-gray-600">PDF preview opens in a new tab.</p>
-                  </div>
-                  <Button asChild variant="outline">
-                    <a href={previewContent.playbackPdfUrl || previewContent.pdfUrl} target="_blank" rel="noopener noreferrer">
-                      <ExternalLink className="mr-2 h-4 w-4" />
-                      Open PDF
-                    </a>
-                  </Button>
-                </div>
-              ) : null}
-
-              {previewContent.type === "ARTICLE" ? (
-                <div className="rounded-xl border border-gray-200 bg-gray-50 p-5 text-sm leading-7 text-gray-700">
-                  {previewContent.description || "Article preview is not available for this item yet."}
-                </div>
-              ) : null}
             </div>
           ) : null}
         </DialogContent>
       </Dialog>
+    </div>
+  )
+}
+
+function StatTile({
+  label,
+  value,
+  icon,
+  highlight = false,
+}: {
+  label: string
+  value: number
+  icon: ReactNode
+  highlight?: boolean
+}) {
+  return (
+    <div className="rounded-xl border border-gray-200 bg-white px-3.5 py-3 sm:p-4">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs text-gray-500 sm:text-sm">{label}</p>
+        <span className={cn("[&_svg]:h-4 [&_svg]:w-4", highlight ? "text-violet-600" : "text-gray-300")} aria-hidden="true">
+          {icon}
+        </span>
+      </div>
+      <p className="mt-1 text-xl font-semibold tabular-nums text-gray-900 sm:mt-2 sm:text-2xl">{value.toLocaleString()}</p>
+    </div>
+  )
+}
+
+function RequestSection({
+  title,
+  description,
+  count,
+  empty,
+  action,
+  children,
+}: {
+  title: string
+  description: string
+  count?: string | null
+  empty: string
+  action?: ReactNode
+  children: ReactNode[]
+}) {
+  return (
+    <section>
+      <div className="mb-3 flex items-end justify-between gap-3">
+        <div>
+          <h2 className="flex items-center gap-2 text-base font-semibold text-gray-900">
+            {title}
+            {count ? (
+              <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-amber-200">{count}</span>
+            ) : null}
+          </h2>
+          <p className="text-sm text-gray-500">{description}</p>
+        </div>
+        {action}
+      </div>
+      {children.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-gray-300 bg-white px-4 py-6 text-center text-sm text-gray-500">{empty}</div>
+      ) : (
+        <div className="divide-y divide-gray-100 overflow-hidden rounded-xl border border-gray-200 bg-white">{children}</div>
+      )}
+    </section>
+  )
+}
+
+function RequestRow({
+  request,
+  kindLabel,
+  subtitle,
+  actions,
+  details,
+  expanded,
+  onToggle,
+}: {
+  request: TrainingRequest
+  kindLabel: string
+  subtitle: string
+  actions?: ReactNode
+  details: [string, ReactNode][]
+  expanded: boolean
+  onToggle: () => void
+}) {
+  const shown = details.filter(([, value]) => value !== null && value !== undefined && value !== "")
+  return (
+    <div className="p-4">
+      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="font-medium text-gray-900">{request.title}</h3>
+            <span className={cn("rounded-full border px-2 py-0.5 text-xs font-medium", requestStatusBadgeClass(request.status))}>
+              {requestStatusLabel(request.status)}
+            </span>
+          </div>
+          <p className="mt-0.5 text-sm text-gray-500">
+            {kindLabel} · {subtitle}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 md:justify-end">
+          {actions}
+          <Button size="sm" variant="ghost" className="text-gray-600" onClick={onToggle} aria-expanded={expanded}>
+            {expanded ? "Hide details" : "Details"}
+            <ChevronDown className={cn("ml-1.5 h-4 w-4 transition-transform", expanded && "rotate-180")} />
+          </Button>
+        </div>
+      </div>
+      {expanded ? (
+        <dl className="mt-3 grid grid-cols-1 gap-x-6 gap-y-2 rounded-lg bg-gray-50 p-3 text-sm sm:grid-cols-[10rem_1fr]">
+          {shown.map(([label, value]) => (
+            <div key={label} className="contents">
+              <dt className="font-medium text-gray-500">{label}</dt>
+              <dd className="whitespace-pre-line break-words text-gray-900 max-sm:mb-1">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
     </div>
   )
 }

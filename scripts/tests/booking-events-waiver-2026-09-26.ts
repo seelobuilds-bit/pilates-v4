@@ -369,7 +369,7 @@ for (const page of ["src/app/(dashboard)/studio/schedule/[classId]/page.tsx", "s
   assert.match(source, /Copy website code/, `${page} has Copy website code`)
   assert.match(source, /buildEventsEmbedCode\(/)
 }
-assert.match(read("src/app/(dashboard)/studio/booking-flow/page.tsx"), /Events box \(all events, for your website's events page\)/)
+assert.match(read("src/app/(dashboard)/studio/booking-flow/page.tsx"), /title: "Events box", about: "All your events, for your website's events page\."/)
 assert.match(read("src/app/(dashboard)/studio/settings/page.tsx"), /Events Box Embed Code/)
 
 // ---------------------------------------------------------------------------------------------

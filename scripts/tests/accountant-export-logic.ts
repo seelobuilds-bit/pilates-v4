@@ -280,7 +280,8 @@ assert.match(readFileSync("src/app/demo/reports/page.tsx", "utf8"), /href="\/dem
   assert.match(page, /if \(!accountancyOn \|\| !modules\.reportsEnabled\)/, "and only with Accounting and Reports both on")
   // What actually keeps teachers and the demo out of every /studio page, this one included.
   const studioLayout = readFileSync("src/app/(dashboard)/studio/layout.tsx", "utf8")
-  assert.match(studioLayout, /session\.user\.role !== "OWNER"\) \{\s*redirect\("\/login"\)/, "non-owners are sent to sign in")
+  // The sign-in page, now carrying the page they asked for so they come back to it (polish round 2).
+  assert.match(studioLayout, /session\.user\.role !== "OWNER"\) \{\s*redirect\(await signInPathForCurrentPage\(\)\)/, "non-owners are sent to sign in")
   assert.match(studioLayout, /if \(session\.user\.isDemoSession\) \{\s*redirect\("\/demo"\)/, "demo sessions are sent to the demo")
   assert.match(
     readFileSync("next.config.ts", "utf8"),

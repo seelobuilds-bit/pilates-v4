@@ -2,8 +2,12 @@
 
 import { useCallback, useDeferredValue, useEffect, useMemo, useState, useTransition } from "react"
 import Link from "next/link"
-import { useSearchParams } from "next/navigation"
+import { SettingsShortcuts } from "@/components/settings/settings-shortcut"
+import { useRouter, useSearchParams } from "next/navigation"
 import { Card, CardContent } from "@/components/ui/card"
+import { DashCard } from "@/components/ui/dash-card"
+import { SegmentedControl, type SegmentedOption } from "@/components/ui/segmented-control"
+import { formatLocalDate } from "@/lib/date-locale"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
@@ -13,8 +17,6 @@ import type { ClientCreditSnapshot } from "@/lib/client-credit-snapshot"
 import { 
   Plus, 
   Search, 
-  Mail, 
-  Calendar, 
   CreditCard, 
   Filter, 
   X,
@@ -27,7 +29,6 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  MapPin
 } from "lucide-react"
 
 interface Client {
@@ -109,6 +110,44 @@ function getClientCreditTotal(client: Client) {
   return client.creditSnapshot.totalUsableCredits
 }
 
+// Quick views above the list. "Birthday this month" is left out: there is no birthday to check.
+const QUICK_VIEWS = [
+  { id: "all", label: "Everyone" },
+  { id: "new", label: "New this month" },
+  { id: "vip", label: "Regulars" },
+  { id: "at-risk", label: `Not been in ${AT_RISK_DAYS / 7} weeks` },
+  { id: "inactive", label: "Never booked or inactive" },
+] as const
+
+const NEXT_CLASS_BOOKED = "Next class booked"
+const LIVE_PLAN_STATUSES = ["active", "ending", "pending_payment"]
+
+/** "Today", "3 days ago", "5 weeks ago"; older than a year shows the date. */
+function describeLastClass(value: string | null | undefined, now: number) {
+  if (!value) return null
+  const date = new Date(value)
+  const days = Math.floor((now - date.getTime()) / 86_400_000)
+  // The latest booking can be a class still to come.
+  if (days < 0) return NEXT_CLASS_BOOKED
+  if (days === 0) return "Today"
+  if (days === 1) return "Yesterday"
+  if (days < 14) return `${days} days ago`
+  if (days < 60) return `${Math.floor(days / 7)} weeks ago`
+  if (days < 365) return `${Math.floor(days / 30)} months ago`
+  return formatLocalDate(date, { day: "numeric", month: "short", year: "numeric" })
+}
+
+function ClientPlan({ client }: { client: Client }) {
+  const live = (client.bookingPlans || []).filter((plan) => LIVE_PLAN_STATUSES.includes(plan.status))
+  if (live.length === 0) return <span className="text-gray-400">None</span>
+  return (
+    <span className="flex min-w-0 items-center gap-1">
+      <span className="truncate text-gray-700">{live[0].title}</span>
+      {live.length > 1 ? <span className="shrink-0 text-xs text-gray-400">+{live.length - 1}</span> : null}
+    </span>
+  )
+}
+
 function ClientCredits({ client, compact = false }: { client: Client; compact?: boolean }) {
   const totalCredits = getClientCreditTotal(client)
   const balances = getClientCreditBalances(client)
@@ -160,7 +199,7 @@ function ClientLocations({ client, compact = false }: { client: Client; compact?
   const locations = client.locations || []
 
   if (locations.length === 0) {
-    return <span className="text-gray-400">No location</span>
+    return <span className="text-gray-400">None yet</span>
   }
 
   if (compact) {
@@ -195,6 +234,7 @@ function ClientLocations({ client, compact = false }: { client: Client; compact?
 
 export default function ClientsPage() {
   const searchParams = useSearchParams()
+  const router = useRouter()
   const initialFilter = searchParams.get('filter')
   
   const [clients, setClients] = useState<Client[]>([])
@@ -462,7 +502,18 @@ export default function ClientsPage() {
     })
   }
 
-  const hasActiveFilters = statusFilter !== "all" || bookingsFilter !== "all" || locationFilter !== "all" || packageFilter !== "all" || segmentFilter !== "all"
+  const quickViewOptions: SegmentedOption<string>[] = useMemo(
+    () => QUICK_VIEWS.map((view) => ({
+      value: view.id,
+      label: view.label,
+      count: view.id === "all" ? clients.length : clients.filter((client) => clientInSegment(client, view.id)).length,
+    })),
+    [clientInSegment, clients]
+  )
+
+  const moreFilterCount = [statusFilter, bookingsFilter, locationFilter, packageFilter].filter((value) => value !== "all").length
+  const hasMoreFilters = moreFilterCount > 0
+  const hasActiveFilters = hasMoreFilters || segmentFilter !== "all"
 
   const selectedVisibleCount = visibleClients.filter((client) => selectedClients.has(client.id)).length
   const isAllSelected = visibleClients.length > 0 && selectedVisibleCount === visibleClients.length
@@ -479,168 +530,166 @@ export default function ClientsPage() {
   return (
     <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen">
       {/* Header */}
-      <div className="mb-8 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+      <div className="mb-6 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Clients</h1>
-            <p className="text-gray-500 mt-1">
-              {filteredClients.length} of {clients.length} clients
-              {hasActiveFilters && " (filtered)"}
-              {isFilteringPending && " · updating..."}
-            </p>
+          <p className="mt-1 text-sm text-gray-500">
+            {hasActiveFilters || normalizedSearchQuery
+              ? `Showing ${filteredClients.length.toLocaleString()} of ${clients.length.toLocaleString()}`
+              : `${clients.length.toLocaleString()} people`}
+            {isFilteringPending && " · updating..."}
+          </p>
         </div>
-        <Link href="/studio/clients/new" className="w-full sm:w-auto">
-          <Button className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto">
-            <Plus className="h-4 w-4 mr-2" />
-            Add Client
-          </Button>
-        </Link>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <SettingsShortcuts
+            links={[
+              { href: "/studio/settings/forms", label: "Forms & waivers" },
+              { href: "/studio/clients/account-access", label: "Client logins" },
+            ]}
+            className="[&_a]:h-10"
+          />
+          <Link href="/studio/clients/new" className="w-full sm:w-auto">
+            <Button className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto">
+              <Plus className="h-4 w-4 mr-2" />
+              Add client
+            </Button>
+          </Link>
+        </div>
       </div>
 
-      {/* Search and Filters */}
-      <Card className="border-0 shadow-sm mb-6">
-        <CardContent className="p-4">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-            {/* Search */}
-            <div className="relative w-full flex-1">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
-              <Input 
-                placeholder="Search clients by name or email..." 
-                className="pl-10 border-gray-200"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-              />
-            </div>
-            
-            {/* Filter Toggle */}
-            <Button 
-              variant={showFilters ? "default" : "outline"} 
+      {/* Quick views, then search, filters and sort on one line */}
+      <div className="mb-4 space-y-3">
+        <div className="-mx-3 overflow-x-auto px-3 sm:mx-0 sm:px-0">
+          <SegmentedControl
+            label="Quick views"
+            look="chips"
+            size="sm"
+            className="flex-nowrap sm:flex-wrap"
+            value={segmentFilter}
+            onChange={updateSegmentFilter}
+            options={quickViewOptions}
+          />
+        </div>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="relative w-full flex-1">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+            <Input
+              placeholder="Search by name or email"
+              className="h-10 border-gray-200 bg-white pl-10"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+          </div>
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
               onClick={() => setShowFilters(!showFilters)}
-              className={`w-full sm:w-auto ${showFilters ? "bg-violet-600 hover:bg-violet-700" : ""}`}
+              aria-expanded={showFilters}
+              className={`h-10 flex-1 bg-white sm:flex-none ${showFilters || hasMoreFilters ? "border-violet-300 text-violet-700" : ""}`}
             >
               <Filter className="h-4 w-4 mr-2" />
               Filters
-              {hasActiveFilters && (
-                <Badge className="ml-2 bg-white text-violet-600 h-5 w-5 p-0 flex items-center justify-center">
-                  !
-                </Badge>
-              )}
+              {moreFilterCount > 0 ? (
+                <span className="ml-2 rounded-full bg-violet-600 px-1.5 text-xs font-semibold text-white">{moreFilterCount}</span>
+              ) : null}
             </Button>
-
-            {/* Sort */}
             <Select value={sortBy} onValueChange={(v) => updateSortBy(v as typeof sortBy)}>
-              <SelectTrigger className="w-full sm:w-40">
+              <SelectTrigger className="h-10 flex-1 bg-white sm:w-44 sm:flex-none" aria-label="Sort">
                 <SelectValue placeholder="Sort by" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="newest">Newest First</SelectItem>
-                <SelectItem value="oldest">Oldest First</SelectItem>
+                <SelectItem value="newest">Newest first</SelectItem>
+                <SelectItem value="oldest">Oldest first</SelectItem>
                 <SelectItem value="name">Name A-Z</SelectItem>
-                <SelectItem value="bookings">Most Bookings</SelectItem>
+                <SelectItem value="bookings">Most bookings</SelectItem>
               </SelectContent>
             </Select>
           </div>
+        </div>
 
-          {/* Filter Panel */}
-          {showFilters && (
-            <div className="mt-4 pt-4 border-t border-gray-100">
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-6 md:items-end">
-                <div>
-                  <Label className="text-sm text-gray-500 mb-1.5 block">Status</Label>
-                  <Select value={statusFilter} onValueChange={(v) => updateStatusFilter(v as typeof statusFilter)}>
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all">All Statuses</SelectItem>
-                      <SelectItem value="active">Active</SelectItem>
-                      <SelectItem value="inactive">Inactive</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div>
-                  <Label className="text-sm text-gray-500 mb-1.5 block">Bookings</Label>
-                  <Select value={bookingsFilter} onValueChange={(v) => updateBookingsFilter(v as typeof bookingsFilter)}>
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all">Any Bookings</SelectItem>
-                      <SelectItem value="0">No Bookings</SelectItem>
-                      <SelectItem value="1-5">1-5 Bookings</SelectItem>
-                      <SelectItem value="5-10">5-10 Bookings</SelectItem>
-                      <SelectItem value="10+">10+ Bookings</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div>
-                  <Label className="text-sm text-gray-500 mb-1.5 block">Location</Label>
-                  <Select value={locationFilter} onValueChange={updateLocationFilter}>
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all">All Locations</SelectItem>
-                      {locations.map((location) => (
-                        <SelectItem key={location.id} value={location.id}>
-                          {location.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div>
-                  <Label className="text-sm text-gray-500 mb-1.5 block">Segment</Label>
-                  <Select value={segmentFilter} onValueChange={updateSegmentFilter}>
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {availableSegments.map(segment => (
-                        <SelectItem key={segment.id} value={segment.id}>
-                          {segment.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div>
-                  <Label className="text-sm text-gray-500 mb-1.5 block">Membership / package</Label>
-                  <Select value={packageFilter} onValueChange={updatePackageFilter}>
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all">All Plans</SelectItem>
-                      <SelectItem value="memberships">Any Membership</SelectItem>
-                      <SelectItem value="packs">Any Pack</SelectItem>
-                      {packageFilterOptions.map((option) => (
-                        <SelectItem key={option.value} value={option.value}>
-                          {option.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                {hasActiveFilters && (
-                  <Button variant="ghost" onClick={clearFilters} className="w-full text-gray-500 md:w-auto">
-                    <X className="h-4 w-4 mr-2" />
-                    Clear
-                  </Button>
-                )}
+        {showFilters && (
+          <DashCard padded={false} className="p-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5 lg:items-end">
+              <div>
+                <Label className="mb-1.5 block text-sm text-gray-500">Location</Label>
+                <Select value={locationFilter} onValueChange={updateLocationFilter}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All locations</SelectItem>
+                    {locations.map((location) => (
+                      <SelectItem key={location.id} value={location.id}>
+                        {location.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
+
+              <div>
+                <Label className="mb-1.5 block text-sm text-gray-500">Membership or pack</Label>
+                <Select value={packageFilter} onValueChange={updatePackageFilter}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Any or none</SelectItem>
+                    <SelectItem value="memberships">Any membership</SelectItem>
+                    <SelectItem value="packs">Any pack</SelectItem>
+                    {packageFilterOptions.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div>
+                <Label className="mb-1.5 block text-sm text-gray-500">Bookings</Label>
+                <Select value={bookingsFilter} onValueChange={(v) => updateBookingsFilter(v as typeof bookingsFilter)}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Any number</SelectItem>
+                    <SelectItem value="0">None yet</SelectItem>
+                    <SelectItem value="1-5">1 to 5</SelectItem>
+                    <SelectItem value="5-10">6 to 10</SelectItem>
+                    <SelectItem value="10+">More than 10</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div>
+                <Label className="mb-1.5 block text-sm text-gray-500">Status</Label>
+                <Select value={statusFilter} onValueChange={(v) => updateStatusFilter(v as typeof statusFilter)}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All statuses</SelectItem>
+                    <SelectItem value="active">Active</SelectItem>
+                    <SelectItem value="inactive">Inactive</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {hasActiveFilters && (
+                <Button variant="ghost" onClick={clearFilters} className="w-full text-gray-500 lg:w-auto">
+                  <X className="h-4 w-4 mr-2" />
+                  Clear all
+                </Button>
+              )}
             </div>
-          )}
-        </CardContent>
-      </Card>
+          </DashCard>
+        )}
+      </div>
 
       {/* Selection Actions */}
       {selectedClients.size > 0 && (
-        <Card className="border-0 shadow-sm mb-4 bg-violet-50 border-l-4 border-l-violet-500">
+        <Card className="mb-4 border-0 bg-violet-50 shadow-none ring-1 ring-violet-200">
           <CardContent className="p-4">
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
               <div className="flex items-center gap-3">
@@ -713,258 +762,228 @@ export default function ClientsPage() {
         </Card>
       )}
 
-      {/* Clients Table */}
+      {/* Clients list */}
       {filteredClients.length > 0 ? (
-        <Card className="border-0 shadow-sm">
-          <CardContent className="p-0">
-            <div className="border-b border-gray-100 p-3 md:hidden">
-              <button 
-                onClick={handleSelectAll}
-                className="flex items-center gap-2 text-sm font-medium text-gray-600 hover:text-violet-600 transition-colors"
-              >
-                {isAllSelected ? (
-                  <CheckSquare className="h-5 w-5 text-violet-600" />
-                ) : isPartialSelected ? (
-                  <div className="relative">
-                    <Square className="h-5 w-5" />
-                    <Minus className="h-3 w-3 absolute top-1 left-1" />
-                  </div>
-                ) : (
+        <DashCard padded={false} className="overflow-hidden">
+          <div className="flex items-center justify-between border-b border-gray-100 px-4 py-2.5 md:hidden">
+            <button
+              type="button"
+              onClick={handleSelectAll}
+              className="flex items-center gap-2 text-sm font-medium text-gray-600 transition-colors hover:text-violet-700"
+            >
+              {isAllSelected ? (
+                <CheckSquare className="h-5 w-5 text-violet-600" />
+              ) : isPartialSelected ? (
+                <span className="relative">
                   <Square className="h-5 w-5" />
-                )}
-                Select all visible
-              </button>
-            </div>
+                  <Minus className="absolute left-1 top-1 h-3 w-3" />
+                </span>
+              ) : (
+                <Square className="h-5 w-5" />
+              )}
+              Select this page
+            </button>
+          </div>
 
-            <div className="divide-y divide-gray-100 md:hidden">
-              {visibleClients.map((client) => (
-                <div 
-                  key={client.id}
-                  className={`p-4 ${
-                    selectedClients.has(client.id) ? "bg-violet-50/50" : ""
-                  }`}
-                >
-                  <div className="mb-3 flex items-start justify-between gap-3">
-                    <Link href={`/studio/clients/${client.id}`} className="flex items-center gap-3 min-w-0">
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-violet-100 text-sm font-medium text-violet-700">
-                        {client.firstName[0]}{client.lastName[0]}
-                      </div>
-                      <div className="min-w-0">
-                        <p className="truncate font-medium text-gray-900">
-                          {client.firstName} {client.lastName}
-                        </p>
-                        <p className="mt-0.5 flex items-center gap-1 truncate text-sm text-gray-600">
-                          <Mail className="h-3.5 w-3.5 shrink-0 text-gray-400" />
-                          {client.email}
-                        </p>
-                      </div>
-                    </Link>
-                    <button 
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        handleSelectClient(client.id)
-                      }}
-                      className="flex items-center justify-center text-gray-400 hover:text-violet-600 transition-colors"
+          {/* Phones: one card per person */}
+          <ul className="divide-y divide-gray-100 md:hidden">
+            {visibleClients.map((client) => {
+              const lastClass = describeLastClass(client.lastBookingAt, now)
+              return (
+                <li key={client.id} className={`flex items-start gap-3 px-4 py-3 ${selectedClients.has(client.id) ? "bg-violet-50/60" : ""}`}>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectClient(client.id)}
+                    aria-label={`Select ${client.firstName} ${client.lastName}`}
+                    className="mt-2.5 text-gray-400 transition-colors hover:text-violet-600"
+                  >
+                    {selectedClients.has(client.id) ? <CheckSquare className="h-5 w-5 text-violet-600" /> : <Square className="h-5 w-5" />}
+                  </button>
+                  <Link href={`/studio/clients/${client.id}`} className="flex min-w-0 flex-1 items-start gap-3">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-violet-100 text-sm font-semibold text-violet-700">
+                      {client.firstName[0]}{client.lastName[0]}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-2">
+                        <span className="truncate font-medium text-gray-900">{client.firstName} {client.lastName}</span>
+                        {!client.isActive ? <Badge variant="secondary" className="shrink-0">Inactive</Badge> : null}
+                      </span>
+                      <span className="block truncate text-sm text-gray-500">{client.email}</span>
+                      <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-gray-500">
+                        <span>{client._count.bookings} booking{client._count.bookings === 1 ? "" : "s"}</span>
+                        <span>{!lastClass ? "No classes yet" : lastClass === NEXT_CLASS_BOOKED ? lastClass : `Last class ${lastClass.toLowerCase()}`}</span>
+                        <span className="flex items-center gap-1"><CreditCard className="h-3.5 w-3.5 text-gray-400" /><ClientCredits client={client} compact /></span>
+                      </span>
+                    </span>
+                    <ChevronRight className="mt-2.5 h-4 w-4 shrink-0 text-gray-300" />
+                  </Link>
+                </li>
+              )
+            })}
+          </ul>
+
+          {/* Larger screens: a slim table, the whole row opens the client */}
+          <div className="hidden overflow-x-auto md:block">
+            <table className="w-full min-w-[880px] text-sm">
+              <thead className="border-b border-gray-100 bg-gray-50/70 text-xs font-medium uppercase tracking-wide text-gray-500">
+                <tr>
+                  <th className="w-12 px-4 py-3 text-left">
+                    <button
+                      type="button"
+                      onClick={handleSelectAll}
+                      aria-label="Select this page"
+                      className="flex items-center justify-center text-gray-400 transition-colors hover:text-violet-600"
                     >
-                      {selectedClients.has(client.id) ? (
+                      {isAllSelected ? (
                         <CheckSquare className="h-5 w-5 text-violet-600" />
+                      ) : isPartialSelected ? (
+                        <span className="relative">
+                          <Square className="h-5 w-5" />
+                          <Minus className="absolute left-1 top-1 h-3 w-3" />
+                        </span>
                       ) : (
                         <Square className="h-5 w-5" />
                       )}
                     </button>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2 text-sm">
-                    <div className="flex items-center gap-1 text-gray-600">
-                      <Calendar className="h-4 w-4 text-gray-400" />
-                      {client._count.bookings} bookings
-                    </div>
-                    <div className="flex min-w-0 items-center gap-1 text-gray-600">
-                      <MapPin className="h-4 w-4 shrink-0 text-gray-400" />
-                      <ClientLocations client={client} compact />
-                    </div>
-                    <div className="flex items-center gap-1 text-gray-600">
-                      <CreditCard className="h-4 w-4 text-gray-400" />
-                      <ClientCredits client={client} compact />
-                    </div>
-                  </div>
-
-                  <div className="mt-3 flex items-center justify-between">
-                    <Badge variant={client.isActive ? "success" : "secondary"}>
-                      {client.isActive ? "Active" : "Inactive"}
-                    </Badge>
-                    <Link href={`/studio/clients/${client.id}`}>
-                      <span className="text-sm font-medium text-violet-600 hover:underline">View →</span>
-                    </Link>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <div className="hidden overflow-x-auto md:block">
-              <table className="w-full min-w-[900px]">
-                <thead className="bg-gray-50 border-b border-gray-100">
-                  <tr>
-                    <th className="text-left text-sm font-medium text-gray-500 px-6 py-4 w-12">
-                      <button 
-                        onClick={handleSelectAll}
-                        className="flex items-center justify-center text-gray-400 hover:text-violet-600 transition-colors"
-                      >
-                        {isAllSelected ? (
-                          <CheckSquare className="h-5 w-5 text-violet-600" />
-                        ) : isPartialSelected ? (
-                          <div className="relative">
-                            <Square className="h-5 w-5" />
-                            <Minus className="h-3 w-3 absolute top-1 left-1" />
-                          </div>
-                        ) : (
-                          <Square className="h-5 w-5" />
-                        )}
-                      </button>
-                    </th>
-                    <th className="text-left text-sm font-medium text-gray-500 px-6 py-4">Client</th>
-                    <th className="text-left text-sm font-medium text-gray-500 px-6 py-4">Email</th>
-                    <th className="text-left text-sm font-medium text-gray-500 px-6 py-4">Location</th>
-                    <th className="text-left text-sm font-medium text-gray-500 px-6 py-4">Bookings</th>
-                    <th className="text-left text-sm font-medium text-gray-500 px-6 py-4">Credits</th>
-                    <th className="text-left text-sm font-medium text-gray-500 px-6 py-4">Status</th>
-                    <th className="text-left text-sm font-medium text-gray-500 px-6 py-4"></th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100">
-                  {visibleClients.map((client) => (
-                    <tr 
-                      key={client.id} 
-                      className={`hover:bg-violet-50 transition-colors ${
-                        selectedClients.has(client.id) ? 'bg-violet-50/50' : ''
-                      }`}
+                  </th>
+                  <th className="px-4 py-3 text-left">Client</th>
+                  <th className="px-4 py-3 text-left">Location</th>
+                  <th className="px-4 py-3 text-left">Plan</th>
+                  <th className="px-4 py-3 text-right">Bookings</th>
+                  <th className="px-4 py-3 text-left">Last class</th>
+                  <th className="px-4 py-3 text-left">Credits</th>
+                  <th className="w-8 px-2 py-3" aria-hidden />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {visibleClients.map((client) => {
+                  const lastClass = describeLastClass(client.lastBookingAt, now)
+                  return (
+                    <tr
+                      key={client.id}
+                      onClick={() => router.push(`/studio/clients/${client.id}`)}
+                      className={`group cursor-pointer transition-colors hover:bg-gray-50 ${selectedClients.has(client.id) ? "bg-violet-50/60" : ""}`}
                     >
-                      <td className="px-6 py-4">
-                        <button 
+                      <td className="px-4 py-2.5">
+                        <button
+                          type="button"
                           onClick={(e) => {
                             e.stopPropagation()
                             handleSelectClient(client.id)
                           }}
-                          className="flex items-center justify-center text-gray-400 hover:text-violet-600 transition-colors"
+                          aria-label={`Select ${client.firstName} ${client.lastName}`}
+                          className="flex items-center justify-center text-gray-400 transition-colors hover:text-violet-600"
                         >
-                          {selectedClients.has(client.id) ? (
-                            <CheckSquare className="h-5 w-5 text-violet-600" />
-                          ) : (
-                            <Square className="h-5 w-5" />
-                          )}
+                          {selectedClients.has(client.id) ? <CheckSquare className="h-5 w-5 text-violet-600" /> : <Square className="h-5 w-5" />}
                         </button>
                       </td>
-                      <td className="px-6 py-4">
-                        <Link href={`/studio/clients/${client.id}`} className="flex items-center gap-3 hover:opacity-70">
-                          <div className="w-10 h-10 bg-violet-100 rounded-full flex items-center justify-center text-sm font-medium text-violet-700">
+                      <td className="max-w-[18rem] px-4 py-2.5">
+                        <Link
+                          href={`/studio/clients/${client.id}`}
+                          onClick={(e) => e.stopPropagation()}
+                          className="flex min-w-0 items-center gap-3"
+                        >
+                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-violet-100 text-xs font-semibold text-violet-700">
                             {client.firstName[0]}{client.lastName[0]}
-                          </div>
-                          <span className="font-medium text-gray-900">
-                            {client.firstName} {client.lastName}
+                          </span>
+                          <span className="min-w-0">
+                            <span className="flex items-center gap-2">
+                              <span className="truncate font-medium text-gray-900 group-hover:text-violet-700">
+                                {client.firstName} {client.lastName}
+                              </span>
+                              {!client.isActive ? <Badge variant="secondary" className="shrink-0">Inactive</Badge> : null}
+                            </span>
+                            <span className="block truncate text-xs text-gray-500">{client.email}</span>
                           </span>
                         </Link>
                       </td>
-                      <td className="px-6 py-4">
-                        <span className="text-gray-600 flex items-center gap-1">
-                          <Mail className="h-4 w-4 text-gray-400" />
-                          {client.email}
-                        </span>
+                      <td className="px-4 py-2.5 text-gray-700">
+                        <ClientLocations client={client} compact />
                       </td>
-                      <td className="px-6 py-4">
-                        <ClientLocations client={client} />
+                      <td className="max-w-[12rem] px-4 py-2.5">
+                        <ClientPlan client={client} />
                       </td>
-                      <td className="px-6 py-4">
-                        <span className="text-gray-600 flex items-center gap-1">
-                          <Calendar className="h-4 w-4 text-gray-400" />
-                          {client._count.bookings}
-                        </span>
+                      <td className="px-4 py-2.5 text-right tabular-nums text-gray-700">{client._count.bookings}</td>
+                      <td className="whitespace-nowrap px-4 py-2.5 text-gray-700">
+                        {lastClass ?? <span className="text-gray-400">None yet</span>}
                       </td>
-                      <td className="px-6 py-4">
-                        <ClientCredits client={client} />
+                      <td className="px-4 py-2.5 text-gray-700">
+                        <ClientCredits client={client} compact />
                       </td>
-                      <td className="px-6 py-4">
-                        <Badge variant={client.isActive ? "success" : "secondary"}>
-                          {client.isActive ? "Active" : "Inactive"}
-                        </Badge>
-                      </td>
-                      <td className="px-6 py-4 text-right">
-                        <Link href={`/studio/clients/${client.id}`}>
-                          <span className="text-violet-600 text-sm font-medium hover:underline">View →</span>
-                        </Link>
+                      <td className="px-2 py-2.5">
+                        <ChevronRight className="h-4 w-4 text-gray-300 group-hover:text-violet-600" />
                       </td>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
 
-            {filteredClients.length > CLIENTS_PAGE_SIZE ? (
-              <div className="flex flex-col gap-3 border-t border-gray-100 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-                <p className="text-sm text-gray-500">
-                  Showing {visibleStart}-{visibleEnd} of {filteredClients.length}
-                </p>
-                <div className="flex items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
-                    disabled={safeCurrentPage <= 1}
-                  >
-                    <ChevronLeft className="mr-1 h-4 w-4" />
-                    Previous
-                  </Button>
-                  <span className="min-w-20 text-center text-sm text-gray-600">
-                    {safeCurrentPage} / {totalPages}
-                  </span>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))}
-                    disabled={safeCurrentPage >= totalPages}
-                  >
-                    Next
-                    <ChevronRight className="ml-1 h-4 w-4" />
-                  </Button>
-                </div>
-              </div>
-            ) : null}
-          </CardContent>
-        </Card>
-      ) : (
-        <Card className="border-0 shadow-sm">
-          <CardContent className="p-12 text-center">
-            <div className="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-4">
-              {hasActiveFilters ? (
-                <Filter className="h-8 w-8 text-gray-400" />
-              ) : (
-                <Users className="h-8 w-8 text-gray-400" />
-              )}
-            </div>
-            <h3 className="text-lg font-medium text-gray-900 mb-2">
-              {hasActiveFilters ? "No clients match your filters" : "No clients yet"}
-            </h3>
-            <p className="text-gray-500 mb-6">
-              {hasActiveFilters 
-                ? "Try adjusting your filters to see more results" 
-                : "Clients will appear here when they book classes"}
-            </p>
-            {hasActiveFilters ? (
-              <Button variant="outline" onClick={clearFilters}>
-                <X className="h-4 w-4 mr-2" />
-                Clear Filters
-              </Button>
-            ) : (
-              <Link href="/studio/clients/new">
-                <Button className="bg-violet-600 hover:bg-violet-700">
-                  <Plus className="h-4 w-4 mr-2" />
-                  Add Client
+          {filteredClients.length > CLIENTS_PAGE_SIZE ? (
+            <div className="flex flex-col gap-3 border-t border-gray-100 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-sm text-gray-500">
+                {visibleStart}-{visibleEnd} of {filteredClients.length.toLocaleString()}
+              </p>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
+                  disabled={safeCurrentPage <= 1}
+                >
+                  <ChevronLeft className="mr-1 h-4 w-4" />
+                  Previous
                 </Button>
-              </Link>
+                <span className="min-w-20 text-center text-sm text-gray-600">
+                  Page {safeCurrentPage} of {totalPages}
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))}
+                  disabled={safeCurrentPage >= totalPages}
+                >
+                  Next
+                  <ChevronRight className="ml-1 h-4 w-4" />
+                </Button>
+              </div>
+            </div>
+          ) : null}
+        </DashCard>
+      ) : (
+        <DashCard className="px-6 py-12 text-center">
+          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-gray-100">
+            {hasActiveFilters || normalizedSearchQuery ? (
+              <Filter className="h-7 w-7 text-gray-400" />
+            ) : (
+              <Users className="h-7 w-7 text-gray-400" />
             )}
-          </CardContent>
-        </Card>
+          </div>
+          <h3 className="mb-1 text-lg font-medium text-gray-900">
+            {hasActiveFilters || normalizedSearchQuery ? "Nobody matches" : "No clients yet"}
+          </h3>
+          <p className="mb-6 text-gray-500">
+            {hasActiveFilters || normalizedSearchQuery
+              ? "Try another search or clear the filters."
+              : "Clients appear here when they book a class, or you can add one."}
+          </p>
+          {hasActiveFilters || normalizedSearchQuery ? (
+            <Button variant="outline" onClick={clearFilters}>
+              <X className="h-4 w-4 mr-2" />
+              Clear search and filters
+            </Button>
+          ) : (
+            <Link href="/studio/clients/new">
+              <Button className="bg-violet-600 hover:bg-violet-700">
+                <Plus className="h-4 w-4 mr-2" />
+                Add client
+              </Button>
+            </Link>
+          )}
+        </DashCard>
       )}
     </div>
   )

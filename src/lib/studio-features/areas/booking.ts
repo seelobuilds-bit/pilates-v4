@@ -11,6 +11,14 @@ export const bookingFeatures = [
     refs: ["TASK-8E7E52C1"],
   },
   {
+    key: "booking.studioBranding",
+    area: "booking",
+    type: "boolean",
+    default: false,
+    label: "Studio's own look on booking pages",
+    description: "Booking, account and checkout pages on the website wear the studio's full branding: its logo at the top, its background and second colour, its heading and body fonts, and photos for classes and studios. Text stays readable whatever the colours. The studio sets these under Settings > Branding. Off: the pages look as they always have (studio colour only).",
+  },
+  {
     key: "booking.scrollToConfirm",
     area: "booking",
     type: "boolean",

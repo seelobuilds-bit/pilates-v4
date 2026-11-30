@@ -6,6 +6,7 @@ import {
 } from "./non-refundable-cancellations"
 import { resolveBookingRevenue } from "./revenue"
 import { buildStudioReportSeries, type StudioReportSeriesPoint } from "./studio-report-series"
+import { describeCancellationReason, describeStatus } from "../plain-words"
 import {
   type RevenueRefundMode,
   resolveStoreOrderRevenue,
@@ -42,6 +43,8 @@ export type StudioReportMetricDrilldownRow = {
   date: string | null
   value: number
   status?: string | null
+  /** The status in plain words, for the table ("Didn't show up", "Paid"). */
+  statusLabel?: string | null
   metadata?: Record<string, string | number | boolean | null>
 }
 
@@ -142,8 +145,13 @@ export function isStudioReportMetricDrilldownId(value: string): value is StudioR
   return Object.prototype.hasOwnProperty.call(METRIC_META, value)
 }
 
-function dateKey(value: Date) {
-  return value.toISOString().slice(0, 10)
+// The studio's own calendar day (an 11pm class is not shown on the next day).
+function dateKey(value: Date, timeZone = "UTC") {
+  try {
+    return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(value)
+  } catch {
+    return value.toISOString().slice(0, 10)
+  }
 }
 
 function teacherName(session: DrilldownClassSession) {
@@ -192,7 +200,9 @@ function buildRows(args: {
   refundMode?: RevenueRefundMode
   displayCurrency?: string
   locationId?: string
+  timeZone?: string
 }) {
+  const day = (value: Date) => dateKey(value, args.timeZone)
   const { metricId, data, startDate, reportEndDate, refundMode = "net", displayCurrency, locationId } = args
 
   if (metricId === "revenue" || metricId === "bookings") {
@@ -209,7 +219,7 @@ function buildRows(args: {
         id: `${metricId}-${booking.clientId}-${booking.classSession.startTime.toISOString()}-${index}`,
         label: booking.classSession.classType.name || "Class booking",
         secondaryLabel: booking.classSession.location?.name || null,
-        date: dateKey(booking.classSession.startTime),
+        date: day(booking.classSession.startTime),
         value,
         status: booking.status,
         metadata: {
@@ -229,7 +239,7 @@ function buildRows(args: {
         id: `revenue-store-${order.id}-${index}`,
         label: storeOrderLabel(order),
         secondaryLabel: storeSourceName(order),
-        date: dateKey(storeRevenueDate(order)),
+        date: day(storeRevenueDate(order)),
         value: resolveDisplayRevenue(value, order.payment?.currency, displayCurrency),
         status: order.paymentStatus,
         metadata: {
@@ -252,7 +262,7 @@ function buildRows(args: {
         id: `revenue-payment-${payment.id}`,
         label: standalonePaymentLabel(payment),
         secondaryLabel: "Imported payment",
-        date: dateKey(standalonePaymentDate(payment)),
+        date: day(standalonePaymentDate(payment)),
         value: resolveDisplayRevenue(value, payment.currency, displayCurrency),
         status: payment.status,
         metadata: {
@@ -276,7 +286,7 @@ function buildRows(args: {
         id: `unique-client-${booking.clientId}`,
         label: `Client ${booking.clientId}`,
         secondaryLabel: booking.classSession.classType.name || "Booked class",
-        date: dateKey(booking.classSession.startTime),
+        date: day(booking.classSession.startTime),
         value: 1,
         status: booking.status,
         metadata: {
@@ -296,7 +306,7 @@ function buildRows(args: {
           id: `new-client-${client.id}`,
           label: `Client ${client.id}`,
           secondaryLabel: client.isActive === false ? "Inactive" : "Active",
-          date: dateKey(client.createdAt),
+          date: day(client.createdAt),
           value: 1,
           metadata: {
             clientId: client.id,
@@ -320,7 +330,7 @@ function buildRows(args: {
           id: `class-${session.id}`,
           label: session.classType.name,
           secondaryLabel: session.location.name,
-          date: dateKey(session.startTime),
+          date: day(session.startTime),
           value,
           metadata: {
             capacity: session.capacity,
@@ -337,8 +347,8 @@ function buildRows(args: {
     lateCancellationRows(data).map((booking, index) => ({
       id: `${metricId}-${booking.clientId}-${booking.classSession.startTime.toISOString()}-${index}`,
       label: `Client ${booking.clientId}`,
-      secondaryLabel: booking.cancellationReason || "Non-refundable cancellation",
-      date: dateKey(booking.classSession.startTime),
+      secondaryLabel: describeCancellationReason(booking.cancellationReason) || "Cancelled too late for a refund",
+      date: day(booking.classSession.startTime),
       value:
         metricId === "lateCancellationRevenueKept"
           ? roundCurrency(nonRefundableCancellationRevenueKept(booking))
@@ -382,7 +392,10 @@ export function buildStudioReportMetricDrilldown(args: {
   timeZone?: string
 }) {
   const { metricId, data, startDate, reportEndDate, locationId, rowLimit = 100, refundMode = "net", displayCurrency, timeZone = "UTC" } = args
-  const rows = buildRows({ metricId, data, startDate, reportEndDate, refundMode, displayCurrency, locationId })
+  const rows = buildRows({ metricId, data, startDate, reportEndDate, refundMode, displayCurrency, locationId, timeZone }).map((row) => ({
+    ...row,
+    statusLabel: row.status ? describeStatus(row.id.startsWith("revenue-store-") || row.id.startsWith("revenue-payment-") ? "payment" : "booking", row.status) : null,
+  }))
   const series = buildStudioReportSeries({
     bookings: data.bookings,
     storeOrders: data.storeOrders,

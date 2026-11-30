@@ -1,6 +1,7 @@
 "use client"
 
 import Link from "next/link"
+import { SettingsShortcuts } from "@/components/settings/settings-shortcut"
 import { useEffect, useMemo, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -10,6 +11,8 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { CalendarDays, CheckCircle2, Clock3, Loader2, RefreshCcw, XCircle } from "lucide-react"
+import { describeStatus, friendlyErrorMessage, humanizeCode } from "@/lib/plain-words"
+import { formatLocalDate, formatLocalDateTime } from "@/lib/date-locale"
 
 type RequestStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED"
 type RequestType = "HOLIDAY" | "SICK" | "UNPAID" | "OTHER"
@@ -81,13 +84,13 @@ function getMonthRange(month: string) {
 function formatDate(value: string) {
   const parsed = new Date(value)
   if (Number.isNaN(parsed.getTime())) return "—"
-  return parsed.toLocaleDateString()
+  return formatLocalDate(parsed)
 }
 
 function formatDateTime(value: string) {
   const parsed = new Date(value)
   if (Number.isNaN(parsed.getTime())) return "—"
-  return parsed.toLocaleString(undefined, {
+  return formatLocalDateTime(parsed, {
     month: "short",
     day: "numeric",
     hour: "numeric",
@@ -265,7 +268,7 @@ export default function StudioEmployeesTimeOffPage() {
       await submitDecision(requestId, "REJECT", { adminNotes })
       await loadData(false)
     } catch (error) {
-      window.alert(error instanceof Error ? error.message : "Failed to reject request")
+      window.alert(friendlyErrorMessage(error, "Failed to reject request"))
     }
   }
 
@@ -290,7 +293,7 @@ export default function StudioEmployeesTimeOffPage() {
       setReassignmentMap({})
     } catch (error) {
       setReassignDialogOpen(false)
-      window.alert(error instanceof Error ? error.message : "Failed to load reassignment data")
+      window.alert(friendlyErrorMessage(error, "Failed to load reassignment data"))
     } finally {
       setReassignLoading(false)
     }
@@ -307,7 +310,7 @@ export default function StudioEmployeesTimeOffPage() {
         await submitDecision(requestRow.id, "APPROVE", { adminNotes })
         await loadData(false)
       } catch (error) {
-        window.alert(error instanceof Error ? error.message : "Failed to approve request")
+        window.alert(friendlyErrorMessage(error, "Failed to approve request"))
       }
       return
     }
@@ -343,7 +346,7 @@ export default function StudioEmployeesTimeOffPage() {
       setReassignmentMode("approve")
       await loadData(false)
     } catch (error) {
-      window.alert(error instanceof Error ? error.message : "Failed to approve request")
+      window.alert(friendlyErrorMessage(error, "Failed to approve request"))
     }
   }
 
@@ -362,7 +365,7 @@ export default function StudioEmployeesTimeOffPage() {
       setReassignmentMode("approve")
       await loadData(false)
     } catch (error) {
-      window.alert(error instanceof Error ? error.message : "Failed to approve request")
+      window.alert(friendlyErrorMessage(error, "Failed to approve request"))
     }
   }
 
@@ -407,6 +410,7 @@ export default function StudioEmployeesTimeOffPage() {
           <p className="text-gray-500 mt-1">Review requests, approve/decline, and track upcoming leave.</p>
         </div>
         <div className="flex items-center gap-2">
+          <SettingsShortcuts links={[{ href: "/studio/teachers/team-settings", label: "Time off policy" }]} className="[&_a]:h-10" />
           <Input
             type="month"
             value={month}
@@ -516,9 +520,9 @@ export default function StudioEmployeesTimeOffPage() {
                           key={request.id}
                           className={`absolute top-1 h-6 rounded-sm px-1 text-[10px] text-white ${colorClass}`}
                           style={{ left: `${leftPercent}%`, width: `${Math.max(widthPercent, 2)}%` }}
-                          title={`${request.type} • ${request.status} • ${formatDate(request.startDate)}-${formatDate(request.endDate)}`}
+                          title={`${humanizeCode(request.type)} • ${describeStatus("request", request.status)} • ${formatDate(request.startDate)}-${formatDate(request.endDate)}`}
                         >
-                          <span className="truncate block leading-6">{request.type}</span>
+                          <span className="truncate block leading-6">{humanizeCode(request.type)}</span>
                         </div>
                       )
                     })}
@@ -594,8 +598,8 @@ export default function StudioEmployeesTimeOffPage() {
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="text-sm font-semibold text-gray-900">{teacherName}</p>
-                        <Badge className={statusBadgeClass(request.status)}>{request.status}</Badge>
-                        <Badge variant="outline">{request.type}</Badge>
+                        <Badge className={statusBadgeClass(request.status)}>{describeStatus("request", request.status)}</Badge>
+                        <Badge variant="outline">{humanizeCode(request.type)}</Badge>
                         <Badge variant="secondary">{request.durationDays} day(s)</Badge>
                       </div>
                       <p className="text-sm text-gray-600">

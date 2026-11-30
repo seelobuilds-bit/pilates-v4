@@ -73,7 +73,9 @@ export function resolveFormContact(studio: FormStudioDeliveryRecord, template: F
 }
 
 function buildFormRequestSubject(template: FormTemplateDeliveryRecord) {
-  return `Complete ${template.title}${template.type === "WAIVER" ? " waiver" : ""}`
+  // "Complete Liability Waiver", never "Complete Liability Waiver waiver".
+  const addWaiver = template.type === "WAIVER" && !/waiver/i.test(template.title)
+  return `Complete ${template.title}${addWaiver ? " waiver" : ""}`
 }
 
 function buildFormRequestBody(params: {
@@ -84,7 +86,7 @@ function buildFormRequestBody(params: {
   customMessage?: string | null
 }) {
   const { client, template, publicUrl, studio, customMessage } = params
-  const opener = customMessage?.trim() || `Please complete ${template.title} for ${client.firstName} ${client.lastName}.`
+  const opener = customMessage?.trim() || `Hi ${client.firstName}, please complete ${template.title}.`
   return `${opener}\n\nOpen and sign here: ${publicUrl}\n\n${studio.name}`
 }
 

@@ -35,6 +35,8 @@ import {
 } from "lucide-react"
 import type { ClientCreditSnapshot } from "@/lib/client-credit-snapshot"
 import { phoneLinkTarget } from "@/lib/teacher-client-contact"
+import { describeStatus, friendlyErrorMessage } from "@/lib/plain-words"
+import { formatLocalDate, formatLocalDateTime } from "@/lib/date-locale"
 
 const MANUAL_PAYMENT_CURRENCIES = ["gbp", "eur", "usd"]
 type TeacherProfileBookingMode = "existing_external" | "existing_card" | "existing_credit" | "existing_comp"
@@ -226,7 +228,7 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
       await fetchClient()
     } catch (error) {
       console.error("Failed to adjust credits:", error)
-      window.alert(error instanceof Error ? error.message : "Failed to update credits")
+      window.alert(friendlyErrorMessage(error, "Failed to update credits"))
     } finally {
       setUpdatingCredits(false)
     }
@@ -307,7 +309,7 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
       await fetchClient()
     } catch (error) {
       console.error("Failed to cancel booking plan:", error)
-      alert(error instanceof Error ? error.message : "Failed to cancel plan")
+      alert(friendlyErrorMessage(error, "Failed to cancel plan"))
     } finally {
       setCancellingPlanId(null)
     }
@@ -376,7 +378,7 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
       setShowBookClientModal(false)
       await fetchClient()
     } catch (error) {
-      setProfileBookingError(error instanceof Error ? error.message : "Failed to book client")
+      setProfileBookingError(friendlyErrorMessage(error, "Failed to book client"))
     } finally {
       setProfileBookingSubmitting(false)
     }
@@ -456,7 +458,7 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
                     <SelectContent>
                       {upcomingClasses.map((classOption) => (
                         <SelectItem key={classOption.id} value={classOption.id}>
-                          {new Date(classOption.startTime).toLocaleDateString()}{" "}
+                          {formatLocalDate(new Date(classOption.startTime))}{" "}
                           {new Date(classOption.startTime).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                           {" - "}
                           {classOption.classType.name} at {classOption.location.name}
@@ -683,12 +685,12 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
                 </div>
                 <div>
                   <p className="text-gray-500">Member since</p>
-                  <p className="font-medium text-gray-900">{new Date(client.createdAt).toLocaleDateString()}</p>
+                  <p className="font-medium text-gray-900">{formatLocalDate(new Date(client.createdAt))}</p>
                 </div>
               {client.lastBooking && (
                 <div>
                   <p className="text-gray-500">Last class</p>
-                  <p className="font-medium text-gray-900">{new Date(client.lastBooking).toLocaleDateString()}</p>
+                  <p className="font-medium text-gray-900">{formatLocalDate(new Date(client.lastBooking))}</p>
                 </div>
               )}
             </div>
@@ -863,7 +865,7 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
                       <p className={`text-xs mt-2 ${
                         msg.direction === "OUTBOUND" ? "text-white/60" : "text-gray-400"
                       }`}>
-                        {new Date(msg.createdAt).toLocaleString()}
+                        {formatLocalDateTime(new Date(msg.createdAt))}
                       </p>
                     </div>
                   </div>
@@ -950,7 +952,7 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
                 )}
                 <div>
                   <Label className="text-xs text-gray-500">Member Since</Label>
-                  <p>{new Date(client.createdAt).toLocaleDateString()}</p>
+                  <p>{formatLocalDate(new Date(client.createdAt))}</p>
                 </div>
                 <div>
                   <Label className="text-xs text-gray-500">Credits</Label>
@@ -1035,7 +1037,7 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
                           </p>
                           {plan.locationName ? <p className="text-xs text-gray-500">{plan.locationName}</p> : null}
                         </div>
-                        <Badge variant={plan.status === "active" ? "success" : "secondary"}>{plan.status}</Badge>
+                        <Badge variant={plan.status === "active" ? "success" : "secondary"}>{describeStatus("membership", plan.status)}</Badge>
                       </div>
                       <div className="mt-2 grid gap-2 text-xs text-gray-600">
                         <div className="flex justify-between gap-2">
@@ -1045,12 +1047,12 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
                         <div className="flex justify-between gap-2">
                           <span>{plan.kind === "MEMBERSHIP" ? "Next rebill" : "Next charge"}</span>
                           <span className="font-medium text-gray-900">
-                            {plan.nextChargeAt ? new Date(plan.nextChargeAt).toLocaleDateString() : "Not scheduled"}
+                            {plan.nextChargeAt ? formatLocalDate(new Date(plan.nextChargeAt)) : "Not scheduled"}
                           </span>
                         </div>
                       </div>
                       {plan.cancelledAt ? (
-                        <p className="mt-2 text-xs text-gray-500">Cancelled {new Date(plan.cancelledAt).toLocaleString()}</p>
+                        <p className="mt-2 text-xs text-gray-500">Cancelled {formatLocalDateTime(new Date(plan.cancelledAt))}</p>
                       ) : null}
                       {plan.autoRenew && plan.status !== "cancelled" ? (
                         <Button
@@ -1090,7 +1092,7 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
                 {client.lastBooking && (
                   <div className="flex justify-between">
                     <span className="text-gray-500">Last Class</span>
-                    <span className="font-medium">{new Date(client.lastBooking).toLocaleDateString()}</span>
+                    <span className="font-medium">{formatLocalDate(new Date(client.lastBooking))}</span>
                   </div>
                 )}
               </CardContent>
@@ -1138,7 +1140,7 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
                     {client.upcomingBookings.map((booking) => (
                       <div key={booking.id} className="flex items-center justify-between text-sm p-2 bg-violet-50 rounded-lg">
                         <span className="font-medium">{booking.className}</span>
-                        <span className="text-gray-500">{new Date(booking.date).toLocaleDateString()}</span>
+                        <span className="text-gray-500">{formatLocalDate(new Date(booking.date))}</span>
                       </div>
                     ))}
                   </div>

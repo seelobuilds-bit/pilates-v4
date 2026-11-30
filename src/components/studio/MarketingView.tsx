@@ -31,6 +31,7 @@ import {
   AlertCircle
 } from "lucide-react"
 import { MarketingData, Automation } from "./types"
+import { formatLocalDateTime } from "@/lib/date-locale"
 
 // Automation templates for empty state
 const defaultAutomationTemplates = [
@@ -104,6 +105,7 @@ export function MarketingView({
       case "BOOKING_CANCELLED": return "Booking Cancelled"
       case "MEMBERSHIP_EXPIRING": return "Membership Expiring"
       case "CREDITS_LOW": return "Class Pack Running Low"
+      case "FILL_QUIET_CLASSES": return "Fill Quiet Classes"
       default: return trigger
     }
   }
@@ -388,7 +390,7 @@ export function MarketingView({
                             {campaign.status === "SCHEDULED" && campaign.scheduledAt ? (
                               <span className="text-xs text-gray-500 flex items-center gap-1">
                                 <Clock className="h-3 w-3" />
-                                {new Date(campaign.scheduledAt).toLocaleString()}
+                                {formatLocalDateTime(new Date(campaign.scheduledAt))}
                               </span>
                             ) : campaign.status === "SENT" ? (
                               <>

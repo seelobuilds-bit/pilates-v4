@@ -19,6 +19,8 @@ import {
   MEMBERSHIP_ARRANGEMENT_MAX_FUTURE_START_DAYS,
   resolveMembershipArrangementPeriod,
 } from "@/lib/payments/membership-arrangement-period"
+import { friendlyErrorMessage } from "@/lib/plain-words"
+import { formatLocalDate } from "@/lib/date-locale"
 
 type CatalogueItem = {
   key: string
@@ -153,7 +155,7 @@ export function ClientMembershipArrangementPanel({ clientId }: { clientId: strin
       setCatalogueKey((current) => current || body.catalogue.items[0]?.key || "")
       setCreatedLink("")
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : "Membership options could not be loaded")
+      setError(friendlyErrorMessage(loadError, "Membership options could not be loaded"))
     } finally {
       setLoading(false)
     }
@@ -462,7 +464,7 @@ export function ClientMembershipArrangementPanel({ clientId }: { clientId: strin
               const label = expired ? "expired" : item.status === "COMPLETED" ? "paid" : item.status.toLowerCase().replaceAll("_", " ")
               return <div key={item.id} className="rounded-xl border border-gray-100 p-3 text-sm">
               <div className="flex items-start justify-between gap-2"><span className="font-medium">{item.offerLabel}</span><Badge variant={item.status === "COMPLETED" ? "success" : "secondary"}>{label}</Badge></div>
-              <p className="mt-1 text-gray-500">{money(item.totalAmountMinor, item.currency)} • {new Date(item.createdAt).toLocaleDateString()}{expired ? "" : ["READY", "OPENED"].includes(item.status) ? ` • expires ${new Date(item.expiresAt).toLocaleDateString()}` : ""}</p>
+              <p className="mt-1 text-gray-500">{money(item.totalAmountMinor, item.currency)} • {formatLocalDate(new Date(item.createdAt))}{expired ? "" : ["READY", "OPENED"].includes(item.status) ? ` • expires ${formatLocalDate(new Date(item.expiresAt))}` : ""}</p>
               {["READY", "OPENED"].includes(item.status) && !expired ? <Button type="button" size="sm" variant="ghost" className="mt-2 h-7 px-2 text-xs text-red-700 hover:text-red-800" onClick={() => void cancelLink(item.id)}><Ban className="mr-1 h-3 w-3" /> Cancel unused link</Button> : null}
               {item.status === "MANUAL_REVIEW" ? <p className="mt-2 text-xs text-amber-700">Payment is recorded, but future billing needs review. Do not send another link or charge again.</p> : null}
               {item.status === "PROCESSING" ? <p className="mt-2 text-xs text-gray-600">The member is paying or has paid; the page shows them any step left. Do not send another link.</p> : null}

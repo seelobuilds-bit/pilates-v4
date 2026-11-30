@@ -17,6 +17,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
+import { MoreOptions } from "./more-options"
 import { Textarea } from "@/components/ui/textarea"
 import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import { formatCurrency } from "@/lib/utils"
@@ -233,25 +234,6 @@ function OfferFields({
         </div>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2">
-        <div className="space-y-2">
-          <Label htmlFor="offer-starts">Starts</Label>
-          <Input id="offer-starts" type="datetime-local" value={form.startsAt} onChange={(event) => setForm({ ...form, startsAt: event.target.value })} />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="offer-ends">Ends</Label>
-          <Input id="offer-ends" type="datetime-local" value={form.endsAt} onChange={(event) => setForm({ ...form, endsAt: event.target.value })} />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="offer-max">Total uses</Label>
-          <Input id="offer-max" type="number" min="1" value={form.maxRedemptions} onChange={(event) => setForm({ ...form, maxRedemptions: event.target.value })} placeholder="No limit" />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="offer-per-customer">Uses per customer</Label>
-          <Input id="offer-per-customer" type="number" min="1" max="50" value={form.maxRedemptionsPerClient} onChange={(event) => setForm({ ...form, maxRedemptionsPerClient: event.target.value })} />
-        </div>
-      </div>
-
       <div>
         <Label>How customers buy it</Label>
         <div className="mt-2 grid gap-3 md:grid-cols-2">
@@ -282,20 +264,6 @@ function OfferFields({
           })}
         </div>
       </div>
-
-      {form.creditsOnly ? null : (
-      <div>
-        <Label>Classes that can be booked from the offer page</Label>
-        <p className="text-xs text-gray-500">None ticked means all class types. After buying, the rest of the classes work like a normal class pack at that location.</p>
-        <div className="mt-2 grid max-h-40 gap-2 overflow-auto sm:grid-cols-2">
-          {classTypes.map((option) => (
-            <label key={option.id} className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={form.classTypeIds.includes(option.id)} onChange={() => toggle("classTypeIds", option.id)} /> {option.name}
-            </label>
-          ))}
-        </div>
-      </div>
-      )}
 
       <div>
         <Label>Who can use it?</Label>
@@ -352,11 +320,51 @@ function OfferFields({
           data-testid="offer-new-clients-only"
         />
       </label>
+
+      <MoreOptions
+        hint="Start and end dates, how many times it can be used, which classes it covers"
+        startOpen={Boolean(form.startsAt || form.endsAt || form.maxRedemptions || form.maxRedemptionsPerClient !== "1" || form.classTypeIds.length > 0)}
+        testId="offer-more-options"
+      >
+      <div className="grid gap-4 md:grid-cols-2">
+        <div className="space-y-2">
+          <Label htmlFor="offer-starts">Starts</Label>
+          <Input id="offer-starts" type="datetime-local" value={form.startsAt} onChange={(event) => setForm({ ...form, startsAt: event.target.value })} />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="offer-ends">Ends</Label>
+          <Input id="offer-ends" type="datetime-local" value={form.endsAt} onChange={(event) => setForm({ ...form, endsAt: event.target.value })} />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="offer-max">Total uses</Label>
+          <Input id="offer-max" type="number" min="1" value={form.maxRedemptions} onChange={(event) => setForm({ ...form, maxRedemptions: event.target.value })} placeholder="No limit" />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="offer-per-customer">Uses per customer</Label>
+          <Input id="offer-per-customer" type="number" min="1" max="50" value={form.maxRedemptionsPerClient} onChange={(event) => setForm({ ...form, maxRedemptionsPerClient: event.target.value })} />
+        </div>
+      </div>
+
+      {form.creditsOnly ? null : (
+      <div>
+        <Label>Classes that can be booked from the offer page</Label>
+        <p className="text-xs text-gray-500">None ticked means all class types. After buying, the rest of the classes work like a normal class pack at that location.</p>
+        <div className="mt-2 grid max-h-40 gap-2 overflow-auto sm:grid-cols-2">
+          {classTypes.map((option) => (
+            <label key={option.id} className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={form.classTypeIds.includes(option.id)} onChange={() => toggle("classTypeIds", option.id)} /> {option.name}
+            </label>
+          ))}
+        </div>
+      </div>
+      )}
+      </MoreOptions>
     </div>
   )
 }
 
-// Marketing > Offers > Special offer links: an offer with its own link, sold through the booking page.
+// Marketing > Offers > Special offers: an offer with its own link, sold through the booking page.
+// The list comes first; "New offer" opens the form, and its rarely used settings are folded away.
 export function SpecialOfferLinksSection() {
   const [offers, setOffers] = useState<Offer[]>([])
   const [locations, setLocations] = useState<OfferLocation[]>([])
@@ -366,6 +374,7 @@ export function SpecialOfferLinksSection() {
   const [pageError, setPageError] = useState<string | null>(null)
   const [form, setForm] = useState<OfferForm>(emptyForm)
   const [saving, setSaving] = useState(false)
+  const [creating, setCreating] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [editing, setEditing] = useState<Offer | null>(null)
   const [editForm, setEditForm] = useState<OfferForm | null>(null)
@@ -407,6 +416,7 @@ export function SpecialOfferLinksSection() {
     try {
       await save("/api/studio/offers", "POST", payload(form))
       setForm(emptyForm)
+      setCreating(false)
       await load()
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "The offer could not be saved.")
@@ -470,44 +480,27 @@ export function SpecialOfferLinksSection() {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h2 className="text-lg font-semibold text-gray-900">Special offer links</h2>
+          <h2 className="text-lg font-semibold text-gray-900">Special offers</h2>
           <p className="mt-1 max-w-2xl text-sm text-gray-500">
-            Each offer has its own link. It opens your normal booking page with only that offer on sale: customers choose a location and either their first class or just pay, depending on how you set the offer up. Welcome offer rules don&apos;t apply, so you can send one to past customers.
+            A deal with its own link, for winning people back or anything else you want to send out. The link opens your normal booking page with only that offer on sale. Welcome offer rules don&apos;t apply, so past customers can buy it.
           </p>
         </div>
-        <Badge variant="outline" className="w-fit rounded-full">{offers.filter((offer) => offer.state === "LIVE").length} live</Badge>
+        <div className="flex flex-wrap items-center gap-3">
+          <Badge variant="outline" className="w-fit rounded-full">{offers.filter((offer) => offer.state === "LIVE").length} live</Badge>
+          <Button type="button" onClick={() => { setError(null); setCreating(true) }} data-testid="offer-new">
+            <Plus className="mr-2 h-4 w-4" />New offer
+          </Button>
+        </div>
       </div>
 
       {pageError ? <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{pageError}</p> : null}
-
-      <Card className="border-0 shadow-sm">
-        <CardContent className="p-5 sm:p-6">
-          <div className="mb-5 flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-violet-100">
-              <Plus className="h-5 w-5 text-violet-700" />
-            </div>
-            <div>
-              <h2 className="font-semibold text-gray-900">Create an offer</h2>
-              <p className="text-sm text-gray-500">Customers can&apos;t use discount codes on top of an offer.</p>
-            </div>
-          </div>
-          <form onSubmit={createOffer} className="space-y-5">
-            <OfferFields form={form} setForm={setForm} locations={locations} classTypes={classTypes} segments={segments} />
-            {error ? <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
-            <Button type="submit" disabled={saving}>
-              {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Gift className="mr-2 h-4 w-4" />}
-              Create offer
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
 
       <div className="space-y-3">
         <h2 className="font-semibold text-gray-900">Your offers</h2>
         {loading ? (
           <div className="py-8 text-center text-gray-500"><Loader2 className="mx-auto mb-2 h-5 w-5 animate-spin" />Loading offers…</div>
         ) : offers.length === 0 ? (
-          <p className="rounded-xl border border-dashed p-8 text-center text-sm text-gray-500">No offers yet.</p>
+          <p className="rounded-xl border border-dashed p-8 text-center text-sm text-gray-500">No offers yet. Press &quot;New offer&quot; to make your first one.</p>
         ) : offers.map((offer) => (
           <Card key={offer.id} className="border-0 shadow-sm">
             <CardContent className="flex flex-col gap-4 p-5 lg:flex-row lg:items-center lg:justify-between">
@@ -551,6 +544,26 @@ export function SpecialOfferLinksSection() {
           </Card>
         ))}
       </div>
+
+      <Dialog open={creating} onOpenChange={(open) => { if (!open && !saving) setCreating(false) }}>
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl">
+          <DialogHeader>
+            <DialogTitle>New offer</DialogTitle>
+            <DialogDescription>You get its link as soon as it&apos;s made. Customers can&apos;t use discount codes on top of an offer.</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={createOffer} className="space-y-5">
+            <OfferFields form={form} setForm={setForm} locations={locations} classTypes={classTypes} segments={segments} />
+            {error ? <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setCreating(false)} disabled={saving}>Cancel</Button>
+              <Button type="submit" disabled={saving}>
+                {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Gift className="mr-2 h-4 w-4" />}
+                Create offer
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={Boolean(editing)} onOpenChange={(open) => { if (!open && !editSaving) { setEditing(null); setEditForm(null) } }}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl">

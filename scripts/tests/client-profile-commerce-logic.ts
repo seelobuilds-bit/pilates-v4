@@ -195,13 +195,13 @@ assert.match(
 
 assert.match(
   pageSource,
-  /Stripe reports this attempt as \$\{providerState\.displayStatus\.toLowerCase\(\)\}\. CURRENT did not create a booking or credits\./,
+  /Stripe says this payment is: \$\{describeStatus\("payment", providerState\.displayStatus\)\.toLowerCase\(\)\}\. No booking or credits were added\./,
   "incomplete Stripe attempts must display provider truth without looking like purchases",
 )
 
 assert.match(
   pageSource,
-  /Stripe confirms this payment was charged[\s\S]*Review in Stripe[\s\S]*Refund full amount/,
+  /Stripe says this payment went through[\s\S]*Review in Stripe[\s\S]*Refund full amount/,
   "unsettled payment attempts should show provider truth and the guarded owner refund action",
 )
 

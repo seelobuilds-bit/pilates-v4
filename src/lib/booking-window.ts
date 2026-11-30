@@ -1,5 +1,6 @@
 import { parseStudioBookingFlowConfig } from "./booking-flow-config"
 import { getDatePartsInTimeZone } from "./timezone"
+import { formatLocalDate } from "./date-locale"
 
 export function getMaxAdvanceBookingDays(bookingFlowConfig: unknown) {
   return parseStudioBookingFlowConfig(bookingFlowConfig).normal.maxAdvanceBookingDays
@@ -117,11 +118,7 @@ export function buildAdvanceBookingDateOptions(args: {
   const range = resolveAdvanceBookingDateRange(args)
   const tomorrow = shiftDateOnly(range.today, 1)
   const weekdayFormatter = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short" })
-  const monthDayFormatter = new Intl.DateTimeFormat("en-US", {
-    timeZone: "UTC",
-    month: "short",
-    day: "numeric",
-  })
+  const formatMonthDay = (value: Date) => formatLocalDate(value, { timeZone: "UTC", month: "short", day: "numeric" }, args.timeZone)
 
   return Array.from({ length: range.maxAdvanceBookingDays }, (_, index) => {
     const date = shiftDateOnly(range.startDate, index)
@@ -135,7 +132,7 @@ export function buildAdvanceBookingDateOptions(args: {
         ? "Today"
         : isTomorrow
           ? "Tomorrow"
-          : `${weekdayFormatter.format(dateAtUtcNoon)}, ${monthDayFormatter.format(dateAtUtcNoon)}`,
+          : `${weekdayFormatter.format(dateAtUtcNoon)}, ${formatMonthDay(dateAtUtcNoon)}`,
       isToday,
       isTomorrow,
     }

@@ -17,6 +17,7 @@ import { toMajorCurrencyAmount } from "@/lib/currency-minor-units"
 import { grantClientCredits } from "@/lib/location-scoped-credits"
 import { addGiftDays, createGiftClaimToken, hashGiftClaimToken, normalizeGiftEmail } from "@/lib/gift-credit-input"
 import { getAppBaseUrl } from "@/lib/studio-links"
+import { formatFriendlyDateWithYear } from "@/lib/plain-words"
 export { addGiftDays, createGiftClaimToken, hashGiftClaimToken, normalizeGiftEmail, normalizeGiftMessage, normalizeGiftName } from "@/lib/gift-credit-input"
 
 export async function settlePaidGiftPurchase(args: {
@@ -86,7 +87,7 @@ export async function deliverGiftPurchase(giftPurchaseId: string, options: { for
     const gift = await tx.giftPurchase.findUnique({
       where: { id: giftPurchaseId },
       include: {
-        studio: { select: { id: true, name: true, subdomain: true } },
+        studio: { select: { id: true, name: true, subdomain: true, timezone: true } },
         purchaser: { select: { firstName: true, lastName: true, email: true } },
       },
     })
@@ -111,7 +112,7 @@ export async function deliverGiftPurchase(giftPurchaseId: string, options: { for
   const claimUrl = `${baseUrl}/${encodeURIComponent(reserved.studio.subdomain)}/gift/claim?token=${encodeURIComponent(claim.token)}`
   const purchaserName = `${reserved.purchaser.firstName} ${reserved.purchaser.lastName}`.trim()
   const expiryText = reserved.claimExpiresAt
-    ? `Claim by ${reserved.claimExpiresAt.toLocaleDateString("en-GB")}.`
+    ? `Claim by ${formatFriendlyDateWithYear(reserved.claimExpiresAt, reserved.studio.timezone || "Europe/Dublin")}.`
     : "There is no claim deadline."
   // The studio's own colour and fonts, so the button and accents match every other email.
   const theme = resolveEmailTheme(await loadStudioEmailBranding(reserved.studio.id))

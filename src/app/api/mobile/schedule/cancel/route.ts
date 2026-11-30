@@ -45,14 +45,16 @@ import {
   isPaymentSafelySettledForCancellation,
 } from "@/lib/customer-booking-cancellation-safety"
 import { resolveKnownStripeCurrencyFromStudio } from "@/lib/studio-stripe-accounts"
+import { formatLocalDateTime } from "@/lib/date-locale"
 
 function formatStartTime(value: Date) {
-  return new Intl.DateTimeFormat("en-US", {
+  return formatLocalDateTime(value, {
     month: "short",
     day: "numeric",
     hour: "numeric",
     minute: "2-digit",
-  }).format(value)
+    hour12: true,
+  })
 }
 
 export async function POST(request: NextRequest) {
@@ -331,7 +333,7 @@ export async function POST(request: NextRequest) {
     if (existingRefundAttempt && funding.kind !== "DIRECT_PAYMENT") {
       return NextResponse.json(
         {
-          error: "This booking's refund history conflicts with its credit ledger. Please contact the studio.",
+          error: "We can't cancel this booking online because its payment needs checking first. Nothing has changed. Please contact the studio.",
           code: "REFUND_FUNDING_CONFLICT",
         },
         { status: 409 }
@@ -386,7 +388,7 @@ export async function POST(request: NextRequest) {
     if (existingRefundAttempt) {
       if (!booking.payment || !booking.paymentId) {
         return NextResponse.json(
-          { error: "Unable to process refund automatically for this booking (missing payment record)." },
+          { error: "We can't cancel this booking online because we can't find its payment. Nothing has changed. Please contact the studio." },
           { status: 400 }
         )
       }
@@ -960,7 +962,7 @@ export async function POST(request: NextRequest) {
     } else if (cancellationResult.creditNotRestoredReason) {
       refundStatus = "CREDIT_FORFEITED"
       message =
-        "Booking cancelled successfully. No credit was restored because the original credit entitlement could not be safely verified."
+        "Booking cancelled. We couldn't give the class credit back automatically, so the studio will check it for you."
     }
     if (cancellationResult.releasedFreeClassCode) {
       message = `${message} You can use the code ${cancellationResult.releasedFreeClassCode} again.`

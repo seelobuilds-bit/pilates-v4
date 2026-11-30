@@ -15,6 +15,7 @@ import { UploadProgress, type UploadProgressState } from "@/components/ui/upload
 import { WatchShareBar } from "@/components/vault/vault-watching-panel"
 import { DirectUploadError, uploadFileDirect } from "@/lib/direct-upload"
 import { ArrowDown, ArrowLeft, ArrowUp, Copy, Edit, Eye, Loader2, Play, Plus, Trash2, Upload } from "lucide-react"
+import { friendlyErrorMessage } from "@/lib/plain-words"
 
 type OwnerVideo = {
   id: string
@@ -185,7 +186,7 @@ export default function VaultFolderEditorPage({ params }: { params: Promise<{ co
       await patchFolder({ isPublished: next })
     } catch (error) {
       setFolder({ ...folder })
-      setNotice(error instanceof Error ? error.message : "The change wasn't saved.")
+      setNotice(friendlyErrorMessage(error, "The change wasn't saved."))
     }
   }
 
@@ -199,7 +200,7 @@ export default function VaultFolderEditorPage({ params }: { params: Promise<{ co
       const data = await uploadFileDirect(file, { type: "thumbnail", folder: `vault/${folderId}/thumbnail` })
       setFolderForm((current) => (current ? { ...current, thumbnailUrl: data.url } : current))
     } catch (error) {
-      setFolderError(error instanceof Error ? error.message : "The picture didn't upload. Please try again.")
+      setFolderError(friendlyErrorMessage(error, "The picture didn't upload. Please try again."))
     } finally {
       setUploadingCover(false)
     }
@@ -214,7 +215,7 @@ export default function VaultFolderEditorPage({ params }: { params: Promise<{ co
       setFolderForm(null)
       await load()
     } catch (error) {
-      setFolderError(error instanceof Error ? error.message : "The change wasn't saved.")
+      setFolderError(friendlyErrorMessage(error, "The change wasn't saved."))
     } finally {
       setSavingFolder(false)
     }
@@ -290,7 +291,7 @@ export default function VaultFolderEditorPage({ params }: { params: Promise<{ co
         setVideoForm((current) => (current && current.videoUrl === data.url ? { ...current, durationSeconds } : current))
       })
     } catch (error) {
-      const message = error instanceof DirectUploadError || error instanceof Error ? error.message : "The video didn't upload. Please try again."
+      const message = error instanceof DirectUploadError ? error.message : friendlyErrorMessage(error, "The video didn't upload. Please try again.")
       setUpload({ fileName: file.name, progress: 0, error: message })
     } finally {
       uploadAbortRef.current = null
@@ -329,7 +330,7 @@ export default function VaultFolderEditorPage({ params }: { params: Promise<{ co
       setUpload(null)
       await load()
     } catch (error) {
-      setVideoError(error instanceof Error ? error.message : "The video wasn't saved.")
+      setVideoError(friendlyErrorMessage(error, "The video wasn't saved."))
     } finally {
       setSavingVideo(false)
     }

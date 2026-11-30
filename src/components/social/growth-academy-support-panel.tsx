@@ -6,6 +6,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
+import { formatLocalDateTime } from "@/lib/date-locale"
 
 type SupportConversation = {
   id: string
@@ -118,7 +119,7 @@ export function GrowthAcademySupportPanel() {
                     <span className="text-xs uppercase tracking-wide text-gray-500">{conversation.status}</span>
                   </div>
                   <p className="mt-1 text-xs text-gray-500">
-                    Updated {new Date(conversation.lastMessageAt).toLocaleString()}
+                    Updated {formatLocalDateTime(new Date(conversation.lastMessageAt))}
                   </p>
                 </div>
               ))

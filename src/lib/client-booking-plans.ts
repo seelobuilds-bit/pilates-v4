@@ -674,23 +674,24 @@ export async function sendMembershipDunningMemberNotification(billingAttemptId: 
 
   const failureReason =
     attempt.retryDecision === "AUTHENTICATION_REQUIRED"
-      ? "Your bank requires you to verify or replace the saved payment method."
+      ? "Your bank needs you to confirm the payment, or the saved card needs replacing."
       : attempt.retryDecision === "SUBSCRIPTION_PAUSED"
-        ? "The permitted renewal attempts were unsuccessful, so automatic billing has been paused."
+        ? "We tried a few times but couldn't take the payment, so automatic renewal is paused for now."
         : attempt.retryDecision === "MANUAL_REVIEW_REQUIRED"
           ? membershipRenewalFailureIsMemberSide(attempt)
             ? "Your saved payment method was declined for this renewal. Please add a new payment method to keep your membership."
-            : "Automatic renewal could not continue safely, so the studio needs to review this membership."
-        : "The saved payment method can no longer be used for this membership."
+            : "Automatic renewal is on hold until the studio checks your membership. Nothing extra was charged."
+        : "Your saved card can't be used for this membership any more."
   const baseUrl = getAppBaseUrl()
   const updatePaymentUrl = `${baseUrl}/${encodeURIComponent(attempt.studio.subdomain)}/account?tab=subscriptions&billingAction=${encodeURIComponent(attempt.clientBookingPlanId)}`
   const price = attempt.clientBookingPlan.pricePerCycle
+  // "€60.00" (a dash when the plan has no price on record).
   const amount = typeof price === "number"
-    ? new Intl.NumberFormat("en", {
+    ? new Intl.NumberFormat("en-IE", {
         style: "currency",
         currency: normalizeCurrencyCode(attempt.clientBookingPlan.currency).toUpperCase(),
       }).format(price)
-    : "Membership renewal"
+    : "—"
   const result = await sendSystemTemplateEmail({
     studioId: attempt.studioId,
     templateType: "PAYMENT_FAILED",

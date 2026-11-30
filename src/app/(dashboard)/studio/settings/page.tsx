@@ -1,6 +1,21 @@
 "use client"
 
-import { useState, useEffect, useRef } from "react"
+import { Suspense, useState, useEffect, useRef, useContext } from "react"
+import { useSearchParams } from "next/navigation"
+import { useDashboardLook } from "@/components/layout/dashboard-look-flag"
+import { SettingsFinder } from "@/components/settings/settings-finder"
+import {
+  DEFAULT_SETTINGS_HOME_TAB,
+  SECTIONS_WITH_SHARED_SAVE,
+  SETTINGS_HOME_TABS,
+  type SettingsHomeTab,
+  settingsHomeTabFromQuery,
+  SETTINGS_HOME_VIEW,
+  SettingsSectionContext,
+  type SettingsSection,
+} from "@/components/settings/settings-sections"
+import { PageHeader } from "@/components/ui/page-header"
+import { SegmentedControl } from "@/components/ui/segmented-control"
 import { buildEventsEmbedCode } from "@/lib/events-embed-code"
 import { useSession } from "next-auth/react"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
@@ -10,9 +25,10 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
-import { buildStudioBrandCssVariables } from "@/lib/brand-color"
+import { buildDashboardBrandCssVariables } from "@/lib/dashboard-brand"
 import { DEMO_THEME_PRIMARY_COLOR_COOKIE, resolveDemoThemePrimaryColor } from "@/lib/demo-theme"
 import { EMBED_FONT_OPTIONS, EmbedFontKey, isEmbedFontKey } from "@/lib/embed-fonts"
+import { BookingLookSettings } from "@/components/studio/booking-look-settings"
 import {
   type StudioBookingFlowConfig,
   DEFAULT_STUDIO_BOOKING_FLOW_CONFIG,
@@ -30,6 +46,7 @@ import {
   Globe, 
   Palette, 
   FileSignature,
+  Gift,
   CreditCard, 
   Loader2,
   Mail,
@@ -38,9 +55,9 @@ import {
   Search,
   Check,
   ChevronsUpDown,
+  CalendarDays,
 } from "lucide-react"
 import Link from "next/link"
-import { GiftCreditSettings } from "@/components/studio/gift-credit-settings"
 
 type ClientAccountSetupOption = {
   id: string
@@ -183,6 +200,7 @@ type StudioSettings = {
   nonRefundableCancellationHours: number
   eventCancellationHours: number
   waitlistAppNotifications: boolean
+  showBookedNamesOnSchedule: boolean
   country: CountryCode
   timezone: string
   typography: {
@@ -216,7 +234,32 @@ type StudioSettings = {
   }
 }
 
+/** Opens the tab a link asked for ("?tab=brand-app"), also when the link is followed from this page. */
+function SettingsTabFromLink({ onTab }: { onTab: (tab: SettingsHomeTab) => void }) {
+  const wanted = useSearchParams().get("tab")
+  useEffect(() => {
+    if (wanted) onTab(settingsHomeTabFromQuery(wanted))
+  }, [wanted, onTab])
+  return null
+}
+
 export default function SettingsPage() {
+  // Today's look shows every card, exactly as before. The new look shows the Settings home, or the
+  // one section a page asked for (see components/settings/settings-sections.ts).
+  const look = useDashboardLook()
+  const sectionView = useContext(SettingsSectionContext)
+  const view = sectionView ?? (look === "simple" ? SETTINGS_HOME_VIEW : null)
+  const legacy = !view
+  // The Settings home shows one part at a time, as tabs across the page.
+  const homeTabs = view?.finder === true
+  const [homeTab, setHomeTab] = useState<SettingsHomeTab>(DEFAULT_SETTINGS_HOME_TAB)
+  const show = (section: SettingsSection) =>
+    !view || (homeTabs ? section === homeTab : view.sections.includes(section))
+  const chooseHomeTab = (tab: SettingsHomeTab) => {
+    setHomeTab(tab)
+    // Keep the tab in the address, so a refresh or a shared link opens the same one.
+    window.history.replaceState(null, "", `?tab=${tab}`)
+  }
   const { data: session, update: updateSession } = useSession()
   const isDemoSession = session?.user?.isDemoSession === true
   
@@ -327,7 +370,7 @@ export default function SettingsPage() {
     const root = document.querySelector(".studio-brand-scope") as HTMLElement | null
     if (!root) return
 
-    const variables = buildStudioBrandCssVariables(resolvedPrimaryColor)
+    const variables = buildDashboardBrandCssVariables(resolvedPrimaryColor)
     for (const [property, value] of Object.entries(variables)) {
       root.style.setProperty(property, value)
     }
@@ -377,6 +420,7 @@ export default function SettingsPage() {
           nonRefundableCancellationHours: Number(data.nonRefundableCancellationHours ?? 12),
           eventCancellationHours: Number(data.eventCancellationHours ?? 0),
           waitlistAppNotifications: data.waitlistAppNotifications !== false,
+          showBookedNamesOnSchedule: data.showBookedNamesOnSchedule !== false,
           country: COUNTRY_OPTIONS.includes(data.country) ? data.country : "IE",
           timezone: String(data.timezone || "Europe/Dublin"),
           typography: {
@@ -562,6 +606,7 @@ export default function SettingsPage() {
           nonRefundableCancellationHours: targetStudio.nonRefundableCancellationHours,
           eventCancellationHours: targetStudio.eventCancellationHours,
           waitlistAppNotifications: targetStudio.waitlistAppNotifications,
+          showBookedNamesOnSchedule: targetStudio.showBookedNamesOnSchedule,
           country: targetStudio.country,
           timezone: targetStudio.timezone,
           typography: targetStudio.typography,
@@ -604,6 +649,8 @@ export default function SettingsPage() {
         eventCancellationHours: Number(data.eventCancellationHours ?? prev.eventCancellationHours),
         waitlistAppNotifications:
           typeof data.waitlistAppNotifications === "boolean" ? data.waitlistAppNotifications : prev.waitlistAppNotifications,
+        showBookedNamesOnSchedule:
+          typeof data.showBookedNamesOnSchedule === "boolean" ? data.showBookedNamesOnSchedule : prev.showBookedNamesOnSchedule,
         country: COUNTRY_OPTIONS.includes(data.country) ? data.country : "IE",
         timezone: String(data.timezone || prev.timezone || "Europe/Dublin"),
         typography: {
@@ -851,18 +898,56 @@ export default function SettingsPage() {
   return (
     <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen">
       {/* Header */}
+      {view ? (
+        <PageHeader title={view.title} description={view.description} back={view.back} className="mb-8" />
+      ) : (
       <div className="mb-8">
         <h1 className="text-2xl font-bold text-gray-900">Settings</h1>
         <p className="text-gray-500 mt-1">Manage your studio settings</p>
       </div>
+      )}
+      {view?.finder ? <SettingsFinder /> : null}
+      {view?.related?.length ? (
+        <div className="-mt-4 mb-6 flex flex-wrap gap-2">
+          {view.related.map((link) => (
+            <Button key={link.href} asChild variant="outline" size="sm" className="border-[#cfc8be] bg-white hover:bg-gray-50">
+              <Link href={link.href}>{link.label}</Link>
+            </Button>
+          ))}
+        </div>
+      ) : null}
 
-      <div className="max-w-3xl space-y-6">
+      {homeTabs ? (
+        <>
+          <Suspense fallback={null}>
+            <SettingsTabFromLink onTab={setHomeTab} />
+          </Suspense>
+          <SegmentedControl
+            look="tabs"
+            label="Settings"
+            value={homeTab}
+            onChange={chooseHomeTab}
+            options={SETTINGS_HOME_TABS}
+            className="mb-6"
+          />
+        </>
+      ) : null}
+
+      {/* The Settings home uses the whole page, two cards side by side; a single card stays a readable width. */}
+      <div
+        className={
+          homeTabs && homeTab !== "account"
+            ? "grid max-w-[1400px] grid-cols-1 items-start gap-6 lg:grid-cols-2"
+            : "max-w-3xl space-y-6"
+        }
+      >
         {isDemoSession && (
-          <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+          <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800 lg:col-span-2">
             Demo mode is read-only. Payment and settings writes are disabled, but the brand color preview is local to
             this browser and resets whenever someone enters the demo again.
           </div>
         )}
+        {legacy && (
         <Card className="border-violet-200 bg-violet-50/50 shadow-sm">
           <CardHeader className="pb-3">
             <CardTitle className="flex items-center gap-2 text-lg">
@@ -882,16 +967,27 @@ export default function SettingsPage() {
             </Link>
           </CardContent>
         </Card>
+        )}
         {/* Modules */}
+        {(legacy || show("team") || show("booking-rules") || show("studio-details")) && (
         <Card className="border-0 shadow-sm">
           <CardHeader className="pb-4">
             <CardTitle className="text-lg flex items-center gap-2">
               <Settings className="h-5 w-5 text-gray-400" />
-              Modules
+              {legacy ? "Modules" : show("team") ? "What teachers can see and do" : show("booking-rules") ? "Cancelling a booking" : "Country and time zone"}
             </CardTitle>
-            <CardDescription>Configure workforce modules and country policy defaults.</CardDescription>
+            <CardDescription>
+              {legacy
+                ? "Configure workforce modules and country policy defaults."
+                : show("team")
+                  ? "Switch team tools on or off and choose what teachers see when they log in."
+                  : show("booking-rules")
+                    ? "How late a client can cancel and still get their class credit back."
+                    : "Used for your policies, your reports and the times on your schedule."}
+            </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
+        {show("team") && (<>
             <div className="rounded-lg border border-gray-200 bg-white p-3">
               <div className="flex items-start justify-between gap-3">
                 <div>
@@ -1029,7 +1125,9 @@ export default function SettingsPage() {
                 />
               </div>
             </div>
+        </>)}
 
+        {show("booking-rules") && (<>
             <div className="space-y-2">
               <Label htmlFor="non-refundable-cancellation-hours">Late-cancellation window (hours)</Label>
               <Input
@@ -1086,7 +1184,9 @@ export default function SettingsPage() {
                 168 is a week. Leave it at 0 to use the same window as classes.
               </p>
             </div>
+        </>)}
 
+        {show("studio-details") && (<>
             <div className="space-y-2">
               <Label htmlFor="country">Country</Label>
               <Select
@@ -1130,8 +1230,9 @@ export default function SettingsPage() {
                 Used as the default business timezone for campaigns, reports, and any classes without a location-specific timezone.
               </p>
             </div>
+        </>)}
 
-            {studio?.employeesEnabled && studio?.timeOffEnabled && (
+            {show("team") && studio?.employeesEnabled && studio?.timeOffEnabled && (
               <div className="space-y-4 rounded-lg border border-gray-200 bg-gray-50 p-4">
                 <p className="text-sm font-medium text-gray-900">Time Off Policy</p>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -1209,14 +1310,76 @@ export default function SettingsPage() {
               </div>
             )}
 
+        {legacy && (
             <Button onClick={handleSaveStudioSettings} disabled={savingStudio || isDemoSession} className="bg-violet-600 hover:bg-violet-700">
               {savingStudio && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
               Save Changes
             </Button>
+        )}
           </CardContent>
         </Card>
+        )}
+
+        {/* Schedule */}
+        {show("schedule") && (
+        <Card id="schedule-settings" className="scroll-mt-6 border-0 shadow-sm">
+          <CardHeader className="pb-4">
+            <CardTitle className="text-lg flex items-center gap-2">
+              <CalendarDays className="h-5 w-5 text-gray-400" />
+              Schedule
+            </CardTitle>
+            <CardDescription>How classes look on your schedule and your instructors&apos; schedules.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="rounded-lg border border-gray-200 bg-white p-3">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <Label htmlFor="show-booked-names">Show who&apos;s booked on the schedule</Label>
+                  <p className="mt-1 text-xs text-gray-500">
+                    Each class shows small initials of the people booked, with the full list when you point at it or tap it.
+                    Turn it off to show only how many are booked. The class page always lists everyone.
+                  </p>
+                </div>
+                <Switch
+                  id="show-booked-names"
+                  checked={studio?.showBookedNamesOnSchedule ?? true}
+                  disabled={isDemoSession}
+                  onCheckedChange={(checked) =>
+                    updateStudioAndSave(
+                      (current) => ({ ...current, showBookedNamesOnSchedule: checked }),
+                      "Schedule settings saved"
+                    )
+                  }
+                />
+              </div>
+            </div>
+            {!legacy && (
+            <div className="rounded-lg border border-gray-200 bg-white p-3">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <Label htmlFor="swap-approval">Require swap approval</Label>
+                  <p className="mt-1 text-xs text-gray-500">
+                    When enabled, teachers must request owner approval before swapping a class with another teacher.
+                  </p>
+                </div>
+                <Switch
+                  id="swap-approval"
+                  checked={studio?.requiresClassSwapApproval ?? true}
+                  onCheckedChange={(checked) =>
+                    setStudio((prev) =>
+                      prev ? { ...prev, requiresClassSwapApproval: checked } : prev
+                    )
+                  }
+                />
+              </div>
+            </div>
+            )}
+          </CardContent>
+        </Card>
+        )}
 
         {/* Owner Account */}
+        {show("account") && (
         <Card className="border-0 shadow-sm">
           <CardHeader className="pb-4">
             <CardTitle className="text-lg flex items-center gap-2">
@@ -1280,9 +1443,11 @@ export default function SettingsPage() {
             </Button>
           </CardContent>
         </Card>
+        )}
 
         {/* Studio Info */}
-        <Card className="border-0 shadow-sm">
+        {show("studio-details") && (
+        <Card className={homeTabs ? "border-0 shadow-sm lg:order-first" : "border-0 shadow-sm"}>
           <CardHeader className="pb-4">
             <CardTitle className="text-lg flex items-center gap-2">
               <Building2 className="h-5 w-5 text-gray-400" />
@@ -1300,12 +1465,10 @@ export default function SettingsPage() {
             </div>
             <div className="space-y-2">
               <Label htmlFor="subdomain">Subdomain</Label>
-              <div className="flex items-center gap-2">
-                <Input id="subdomain" value={studio?.subdomain || ""} disabled />
-                <span className="text-sm text-gray-500 whitespace-nowrap">.current.studio</span>
-              </div>
+              <Input id="subdomain" value={studio?.subdomain || ""} disabled />
               <p className="text-xs text-gray-500">
-                Your booking page: {studio?.subdomain}.current.studio
+                {/* The real address, the same one the Booking Page card gives to copy. */}
+                Your booking page: {baseUrl.replace(/^https?:\/\//, "")}/{studio?.subdomain}
               </p>
             </div>
             <div className="space-y-2">
@@ -1329,6 +1492,7 @@ export default function SettingsPage() {
                 </SelectContent>
               </Select>
             </div>
+        {legacy && (
             <div className="rounded-lg border border-gray-200 bg-white p-3">
               <div className="flex items-start justify-between gap-3">
                 <div>
@@ -1348,6 +1512,8 @@ export default function SettingsPage() {
                 />
               </div>
             </div>
+        )}
+        {legacy && (<>
             {saveMessage && (
               <p className={`text-sm ${saveMessage.type === "success" ? "text-emerald-600" : "text-red-600"}`}>
                 {saveMessage.text}
@@ -1357,18 +1523,23 @@ export default function SettingsPage() {
               {savingStudio && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
               Save Changes
             </Button>
+        </>)}
           </CardContent>
         </Card>
+        )}
 
+        {legacy && (
         <div id="booking-settings" className="scroll-mt-6 pt-2">
           <h2 className="text-xl font-semibold text-gray-900">Booking Settings</h2>
           <p className="mt-1 text-sm text-gray-500">
             Manage your public booking page, gift credits and checkout flow.
           </p>
         </div>
+        )}
 
         {/* Booking Page */}
-        <Card className="border-0 shadow-sm">
+        {show("website-links") && (
+        <Card className={homeTabs ? "border-0 shadow-sm lg:col-span-2" : "border-0 shadow-sm"}>
           <CardHeader className="pb-4">
             <CardTitle className="text-lg flex items-center gap-2">
               <Globe className="h-5 w-5 text-gray-400" />
@@ -1475,38 +1646,65 @@ export default function SettingsPage() {
             </div>
           </CardContent>
         </Card>
+        )}
 
-        {/* Gift Credits */}
-        <GiftCreditSettings />
+        {/* Gift vouchers moved to Marketing > Offers (29 Nov 2026). Old links to #gift-credits land here. */}
+        {legacy && (
+        <Card id="gift-credits" className="scroll-mt-6 border-0 shadow-sm">
+          <CardHeader className="pb-4">
+            <CardTitle className="text-lg flex items-center gap-2">
+              <Gift className="h-5 w-5 text-gray-400" />
+              Gift vouchers
+            </CardTitle>
+            <CardDescription>
+              Gift settings and the gifts you&apos;ve sold are now with your other offers.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button asChild variant="outline">
+              <Link href="/studio/offers?section=gifts">Open gift vouchers</Link>
+            </Button>
+          </CardContent>
+        </Card>
+        )}
 
+        {legacy && (
         <Card className="border-0 shadow-sm">
           <CardHeader className="pb-4">
             <CardTitle className="text-lg flex items-center gap-2">
               <Settings className="h-5 w-5 text-gray-400" />
-              Booking Flow
+              Booking page and products
             </CardTitle>
             <CardDescription>
-              Manage checkout offers, plan structure, and vault/course embeds from the dedicated booking-flow section.
+              How booking works for your customers, and everything you sell.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="rounded-2xl border border-gray-200 bg-gray-50 p-5">
               <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                 <div className="space-y-2">
-                  <p className="text-sm font-semibold text-gray-900">Open the full booking-flow workspace</p>
+                  <p className="text-sm font-semibold text-gray-900">Two pages, by what you want to change</p>
                   <p className="max-w-2xl text-sm text-gray-600">
-                    We moved booking flow into its own section so studios can manage multiple offers, recurring plans, packs, and vault embed settings without digging through general studio settings.
+                    Booking page: what people see first, how far ahead they can book, and your website links and codes. Products: memberships, class packs, single classes and their prices.
                   </p>
                 </div>
-                <Button asChild className="bg-red-600 hover:bg-red-700">
-                  <Link href="/studio/booking-flow">Open Booking Flow</Link>
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button asChild className="bg-red-600 hover:bg-red-700">
+                    <Link href="/studio/booking-flow">Open Booking page</Link>
+                  </Button>
+                  <Button asChild variant="outline">
+                    <Link href="/studio/products">Open Products</Link>
+                  </Button>
+                </div>
               </div>
             </div>
           </CardContent>
         </Card>
+        )}
 
+        {(show("brand-app") || show("booking-rules") || show("team")) && (
         <Card className="border-0 shadow-sm">
+        {show("brand-app") && (
           <CardHeader className="pb-4">
             <CardTitle className="text-lg flex items-center gap-2">
               <Settings className="h-5 w-5 text-gray-400" />
@@ -1516,7 +1714,9 @@ export default function SettingsPage() {
               Shared identity for web booking, Android, and the upcoming iOS app.
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
+        )}
+          <CardContent className={show("brand-app") ? "space-y-4" : "space-y-4 pt-6"}>
+        {show("brand-app") && (<>
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="display-font">Display Font</Label>
@@ -1745,7 +1945,9 @@ export default function SettingsPage() {
                 <p className="text-xs text-gray-500">Managed from the shared onboarding foundation.</p>
               </div>
             </div>
+        </>)}
 
+        {show("booking-rules") && (
             <div className="space-y-4 rounded-xl border border-gray-200 bg-gray-50 p-4">
               <div>
                 <h3 className="text-sm font-semibold text-gray-900">Waitlist Notifications</h3>
@@ -1811,7 +2013,9 @@ export default function SettingsPage() {
                 </div>
               </div>
             </div>
+        )}
 
+        {show("team") && (
             <div className="space-y-4 rounded-xl border border-gray-200 bg-gray-50 p-4">
               <div>
                 <h3 className="text-sm font-semibold text-gray-900">Teacher Review Moderation</h3>
@@ -1860,10 +2064,13 @@ export default function SettingsPage() {
                 </div>
               </div>
             </div>
+        )}
           </CardContent>
         </Card>
+        )}
 
         {/* Email Templates */}
+        {legacy && (
         <Card className="border-0 shadow-sm">
           <CardHeader className="pb-4">
             <CardTitle className="text-lg flex items-center gap-2">
@@ -1894,8 +2101,10 @@ export default function SettingsPage() {
             </div>
         </CardContent>
       </Card>
+        )}
 
         {/* Client Account Access */}
+        {show("client-access") && (
         <Card className="border-0 shadow-sm">
           <CardHeader className="pb-4">
             <CardTitle className="text-lg flex items-center gap-2">
@@ -2057,8 +2266,10 @@ export default function SettingsPage() {
             </div>
           </CardContent>
         </Card>
+        )}
 
         {/* Forms & Waivers */}
+        {legacy && (
         <Card className="border-0 shadow-sm">
           <CardHeader className="pb-4">
             <CardTitle className="text-lg flex items-center gap-2">
@@ -2083,9 +2294,11 @@ export default function SettingsPage() {
             </Link>
           </CardContent>
         </Card>
+        )}
 
         {/* Branding */}
-        <Card className="border-0 shadow-sm">
+        {show("brand-app") && (
+        <Card className={homeTabs ? "border-0 shadow-sm lg:order-first" : "border-0 shadow-sm"}>
           <CardHeader className="pb-4">
             <CardTitle className="text-lg flex items-center gap-2">
               <Palette className="h-5 w-5 text-gray-400" />
@@ -2195,14 +2408,33 @@ export default function SettingsPage() {
                 </p>
               ) : null}
             </div>
+            <BookingLookSettings primaryColor={studio?.primaryColor || "#e3120b"} readOnly={isDemoSession} />
+        {legacy && (<>
             {saveMessage && (
               <p className={`text-sm ${saveMessage.type === "success" ? "text-emerald-600" : "text-red-600"}`}>
                 {saveMessage.text}
               </p>
             )}
             <Button onClick={handleSaveStudioSettings} disabled={savingStudio || isDemoSession} className="bg-violet-600 hover:bg-violet-700">Save Changes</Button>
+        </>)}
           </CardContent>
         </Card>
+        )}
+
+        {view && view.sections.some((section) => SECTIONS_WITH_SHARED_SAVE.has(section)) && (
+          <div className="sticky bottom-4 z-10 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-gray-200 bg-white p-3 shadow-md lg:col-span-2">
+            <p
+              aria-live="polite"
+              className={`min-w-0 flex-1 text-sm ${saveMessage ? (saveMessage.type === "success" ? "text-emerald-600" : "text-red-600") : "text-gray-500"}`}
+            >
+              {saveMessage ? saveMessage.text : "Changes on this page are kept when you save."}
+            </p>
+            <Button onClick={handleSaveStudioSettings} disabled={savingStudio || isDemoSession}>
+              {savingStudio && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+              Save changes
+            </Button>
+          </div>
+        )}
       </div>
     </div>
   )

@@ -5,6 +5,7 @@ import { getSession } from "@/lib/session"
 import { sendEmail, sendSMS } from "@/lib/communications"
 import { sendMobilePushNotification } from "@/lib/mobile-push"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
+import { isStudioFeatureOn } from "@/lib/studio-features/store"
 import { describeAutomaticMessage } from "@/lib/inbox-follow-up-logic"
 import {
   isInboxFollowUpEnabled,
@@ -102,11 +103,20 @@ export async function GET(request: NextRequest) {
       })
     }
 
+    // "Short links in the inbox" and "Waiting for a reply board" switches (both off by default).
+    // The board also needs the follow-up tools, so it only counts when they are on.
+    const [shortLinks, waitingBoard] = await Promise.all([
+      isStudioFeatureOn(studioId, "staff.inboxShortLinks"),
+      followUpEnabled ? isStudioFeatureOn(studioId, "staff.inboxWaitingBoard") : Promise.resolve(false),
+    ])
+    const display = { shortLinks, waitingBoard }
+
     if (followUpEnabled) {
       const { conversations, team, schemaReady } = await loadInboxFollowUpConversations(studioId)
       return NextResponse.json({
         conversations,
         followUp: { enabled: true, schemaReady, team, viewerUserId: session.user.id ?? null },
+        display,
       })
     }
 
@@ -115,7 +125,7 @@ export async function GET(request: NextRequest) {
       studioId,
     })
 
-    return NextResponse.json({ conversations })
+    return NextResponse.json({ conversations, display })
   } catch (error) {
     console.error("Error fetching messages:", error)
     return NextResponse.json({ error: "Internal server error" }, { status: 500 })

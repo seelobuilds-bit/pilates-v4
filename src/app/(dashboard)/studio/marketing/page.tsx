@@ -2,6 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
+import { SettingsShortcuts } from "@/components/settings/settings-shortcut"
+import { useDashboardLook } from "@/components/layout/dashboard-look-flag"
 import { Card, CardContent } from "@/components/ui/card"
 import { Switch } from "@/components/ui/switch"
 import { Badge } from "@/components/ui/badge"
@@ -15,8 +18,10 @@ import {
 import { summarizeDeliveryMetrics } from "@/lib/marketing/analytics"
 import { describeSwitchOnAudience } from "@/lib/marketing/automation-status"
 import { AutomationStatusChip, AutomationSwitchOnDialog } from "@/components/studio/automation-status-controls"
-import { OffersHub } from "@/components/studio/offers/offers-hub"
+import { OffersInMarketing } from "@/components/studio/offers/offers-hub"
+import { offersPathForOldMarketingLink } from "@/lib/offers-overview"
 import { AppAnnouncements } from "@/components/studio/app-announcements"
+import { useFillQuietClassesAvailable } from "@/components/studio/fill-quiet-classes-settings"
 import {
   Mail,
   MessageSquare,
@@ -40,6 +45,7 @@ import {
   Users,
   HeartHandshake,
 } from "lucide-react"
+import { formatLocalDateTime } from "@/lib/date-locale"
 
 interface Automation {
   id: string
@@ -49,6 +55,8 @@ interface Automation {
   status: "DRAFT" | "ACTIVE" | "PAUSED" | "ARCHIVED"
   triggerDays?: number | null
   reminderHours?: number | null
+  creditsThreshold?: number | null
+  fillClassSettings?: unknown
   totalSent: number
   totalOpened: number
   totalClicked?: number
@@ -251,16 +259,32 @@ const defaultAutomationTemplates = [
     description: "Offer a membership to people who came through a friend or affiliate link, until they buy one",
     emailEnabled: true,
     smsEnabled: false
+  },
+  {
+    icon: Users,
+    iconBg: "bg-violet-50",
+    title: "Fill Quiet Classes",
+    trigger: "FILL_QUIET_CLASSES",
+    href: "/studio/marketing/automations/new?recipe=fill-quiet-classes",
+    description: "When a class is running low, email the people who usually come to it, with a button to book it",
+    emailEnabled: true,
+    smsEnabled: false
   }
 ]
 
 export default function MarketingPage() {
+  const router = useRouter()
+  // New look: the four figures' icons are all the studio's colour. Today's look keeps its colours.
+  const oneColour = useDashboardLook() === "simple"
+  const tileClass = (legacy: string) => `w-12 h-12 rounded-xl flex items-center justify-center ${oneColour ? "bg-studio-tint" : legacy}`
+  const iconClass = (legacy: string) => `h-6 w-6 ${oneColour ? "text-studio-deep" : legacy}`
+  // "Fill quiet classes" is only suggested once CURRENT has switched it on for the studio.
+  const fillQuietClassesAvailable = useFillQuietClassesAvailable()
   const [automations, setAutomations] = useState<Automation[]>([])
   const [campaigns, setCampaigns] = useState<Campaign[]>([])
   const [segments, setSegments] = useState<SegmentSummary[]>([])
   const [templates, setTemplates] = useState<Template[]>([])
   const [activeTab, setActiveTab] = useState("automations")
-  const [offerSection, setOfferSection] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [segmentsLoading, setSegmentsLoading] = useState(true)
   const [toggling, setToggling] = useState<string | null>(null)
@@ -281,15 +305,15 @@ export default function MarketingPage() {
   useEffect(() => {
     const search = new URLSearchParams(window.location.search)
     const requestedTab = search.get("tab")
-    // Promotions and Offers are one "Offers" tab now; old links open the matching section.
-    if (requestedTab === "promotions") {
-      setActiveTab("offers")
-      setOfferSection("codes")
+    // Offers & codes has its own page now (/studio/offers). Old links and bookmarks to the Offers
+    // or Promotions tab are sent on to it, on the matching section.
+    const offersAddress = offersPathForOldMarketingLink(window.location.search)
+    if (offersAddress) {
+      router.replace(offersAddress)
     } else if (requestedTab && MARKETING_TABS.includes(requestedTab)) {
       setActiveTab(requestedTab)
-      if (requestedTab === "offers") setOfferSection(search.get("section"))
     }
-  }, [])
+  }, [router])
 
   const refreshDraftAudienceCounts = useCallback(async (drafts: Campaign[]) => {
     const requestId = draftAudienceRequestRef.current + 1
@@ -515,6 +539,7 @@ export default function MarketingPage() {
       case "BOOKING_CANCELLED": return "Booking Cancelled"
       case "MEMBERSHIP_EXPIRING": return "Membership Expiring"
       case "CREDITS_LOW": return "Class Pack Running Low"
+      case "FILL_QUIET_CLASSES": return "Fill Quiet Classes"
       default: return trigger
     }
   }
@@ -544,6 +569,13 @@ export default function MarketingPage() {
       <div className="mb-8">
         <h1 className="text-2xl font-bold text-gray-900">Marketing</h1>
         <p className="text-gray-500 mt-1">Automate client communication and run campaigns</p>
+        <SettingsShortcuts
+          links={[
+            { href: "/studio/settings/emails", label: "Automatic messages" },
+            { href: "/studio/settings/email", label: "Email sender" },
+          ]}
+          className="mt-3"
+        />
       </div>
 
       {/* Stats Grid */}
@@ -556,8 +588,8 @@ export default function MarketingPage() {
                 <p className="text-3xl font-bold text-gray-900">{subscriberStats ? subscriberStats.email : "…"}</p>
                 <p className="text-xs text-gray-400 mt-1">With email address</p>
               </div>
-              <div className="w-12 h-12 rounded-xl bg-violet-50 flex items-center justify-center">
-                <Mail className="h-6 w-6 text-violet-500" />
+              <div className={tileClass("bg-violet-50")}>
+                <Mail className={iconClass("text-violet-500")} />
               </div>
             </div>
           </CardContent>
@@ -571,8 +603,8 @@ export default function MarketingPage() {
                 <p className="text-3xl font-bold text-gray-900">{subscriberStats ? subscriberStats.sms : "…"}</p>
                 <p className="text-xs text-gray-400 mt-1">With phone number</p>
               </div>
-              <div className="w-12 h-12 rounded-xl bg-blue-50 flex items-center justify-center">
-                <MessageSquare className="h-6 w-6 text-blue-500" />
+              <div className={tileClass("bg-blue-50")}>
+                <MessageSquare className={iconClass("text-blue-500")} />
               </div>
             </div>
           </CardContent>
@@ -586,8 +618,8 @@ export default function MarketingPage() {
                 <p className="text-3xl font-bold text-gray-900">{activeAutomations}</p>
                 <p className="text-xs text-gray-400 mt-1">{automations.length} total</p>
               </div>
-              <div className="w-12 h-12 rounded-xl bg-amber-50 flex items-center justify-center">
-                <Zap className="h-6 w-6 text-amber-500" />
+              <div className={tileClass("bg-amber-50")}>
+                <Zap className={iconClass("text-amber-500")} />
               </div>
             </div>
           </CardContent>
@@ -601,8 +633,8 @@ export default function MarketingPage() {
                 <p className="text-3xl font-bold text-gray-900">{campaigns.length}</p>
                 <p className="text-xs text-gray-400 mt-1">{campaigns.filter(c => c.status === "SENT").length} sent</p>
               </div>
-              <div className="w-12 h-12 rounded-xl bg-teal-50 flex items-center justify-center">
-                <Send className="h-6 w-6 text-teal-500" />
+              <div className={tileClass("bg-teal-50")}>
+                <Send className={iconClass("text-teal-500")} />
               </div>
             </div>
           </CardContent>
@@ -653,6 +685,8 @@ export default function MarketingPage() {
                     trigger: pendingSwitchOn.trigger,
                     triggerDays: pendingSwitchOn.triggerDays,
                     reminderHours: pendingSwitchOn.reminderHours,
+                    creditsThreshold: pendingSwitchOn.creditsThreshold,
+                    fillClassSettings: pendingSwitchOn.fillClassSettings,
                     hasSegments: Boolean(pendingSwitchOn.segments?.length || pendingSwitchOn.segment),
                   })
                 : ""
@@ -727,7 +761,9 @@ export default function MarketingPage() {
                               )}
                             </p>
                             <p className={`mt-1 text-xs ${automation.stopOnBooking || automation.stopOnReply ? "text-emerald-600" : "text-gray-500"}`}>
-                              Stop behavior: {getStopBehaviorLabel(automation.stopOnBooking, automation.stopOnReply)}
+                              {automation.trigger === "FILL_QUIET_CLASSES"
+                                ? "Never sent to someone already booked, or once the class is full"
+                                : <>Stop behavior: {getStopBehaviorLabel(automation.stopOnBooking, automation.stopOnReply)}</>}
                             </p>
                           </div>
                         </div>
@@ -765,7 +801,9 @@ export default function MarketingPage() {
                 <div className="mt-6 pt-6 border-t border-gray-100">
                   <p className="text-sm font-medium text-gray-500 mb-3">Suggested Automations:</p>
                   <div className="space-y-3">
-                    {defaultAutomationTemplates.map((template, idx) => {
+                    {defaultAutomationTemplates
+                      .filter((template) => template.trigger !== "FILL_QUIET_CLASSES" || fillQuietClassesAvailable === true)
+                      .map((template, idx) => {
                       const Icon = template.icon
                       return (
                         <Link
@@ -861,7 +899,7 @@ export default function MarketingPage() {
                             ) : campaign.status === "SCHEDULED" && campaign.scheduledAt ? (
                               <span className="text-xs text-gray-500 flex items-center gap-1">
                                 <Clock className="h-3 w-3" />
-                                {new Date(campaign.scheduledAt).toLocaleString()}
+                                {formatLocalDateTime(new Date(campaign.scheduledAt))}
                               </span>
                             ) : campaign.status === "SENT" || (campaign.status === "SENDING" && campaign.sentCount > 0) ? (
                               <CampaignRowStats campaign={campaign} />
@@ -1140,7 +1178,7 @@ export default function MarketingPage() {
           </Card>
         </TabsContent>
         <TabsContent value="offers">
-          <OffersHub key={offerSection || "welcome"} initialSection={offerSection} />
+          <OffersInMarketing onOpen={(href) => router.push(href)} />
         </TabsContent>
         <TabsContent value="app-notifications">
           <AppAnnouncements />

@@ -9,6 +9,7 @@ import { useIncomingLinks } from "@/src/hooks/use-incoming-links"
 import { isAllowedAppRoute, parseRequestedAppRoute, resolveActiveAppRouteRedirect, resolvePostLoginRoute, type AppRoute } from "@/src/lib/auth-routing"
 import { configurePushPresentation, routeFromPushPayload } from "@/src/lib/push"
 import { getStudioPrimaryColor, getStudioThemeColors } from "@/src/lib/theme"
+import { isMemberNewLook } from "@/src/components/member/member-theme"
 
 function RootNavigator() {
   const router = useRouter()
@@ -19,9 +20,13 @@ function RootNavigator() {
   const [postLoginRoute, setPostLoginRoute] = useState<AppRoute | null>(null)
   const [pendingPushRoute, setPendingPushRoute] = useState<AppRoute | null>(null)
   const handledNotificationIdRef = useRef<string | null>(null)
+  const memberNewLook = isMemberNewLook(user?.role, bootstrap)
+  // A member who has just signed in lands on Bookings before the studio's settings arrive. If those
+  // settings turn out to include the new member look, they belong on Home instead.
+  const landedOnDefaultStartRef = useRef(false)
   const routeContext = useMemo(
-    () => ({ role: user?.role, features: bootstrap?.features }),
-    [bootstrap?.features, user?.role]
+    () => ({ role: user?.role, features: bootstrap?.features, memberNewLook }),
+    [bootstrap?.features, memberNewLook, user?.role]
   )
   const requestedAppRoute = useMemo(() => parseRequestedAppRoute(segments, routeContext), [routeContext, segments])
   // Scanned QR codes for this studio open the class or timetable here (after sign-in if needed).
@@ -44,6 +49,7 @@ function RootNavigator() {
 
     if (user && inAuthGroup) {
       const target = resolvePostLoginRoute({ pendingPushRoute, postLoginRoute, ...routeContext })
+      landedOnDefaultStartRef.current = user.role === "CLIENT" && !pendingPushRoute && !postLoginRoute && target === "/(app)/schedule"
       setPostLoginRoute(null)
       setPendingPushRoute(null)
       router.replace(target as never)
@@ -57,6 +63,16 @@ function RootNavigator() {
       }
     }
   }, [loading, pendingPushRoute, postLoginRoute, requestedAppRoute, routeContext, router, segments, user])
+
+  useEffect(() => {
+    if (!memberNewLook || !landedOnDefaultStartRef.current) return
+    landedOnDefaultStartRef.current = false
+    // Only if they are still where sign-in put them; never pull them back from somewhere they chose.
+    const parts = segments as string[]
+    if (parts[0] === "(app)" && parts[1] === "schedule" && parts.length === 2) {
+      router.replace("/(app)" as never)
+    }
+  }, [memberNewLook, router, segments])
 
   useEffect(() => {
     const firstSegment = segments[0]

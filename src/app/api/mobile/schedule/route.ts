@@ -25,8 +25,12 @@ import {
   classPlacePriceForDisplay,
   resolveClassBookingFlowForLocation,
   type BookingFlowMode,
+  bookingClassPhoto,
+  DEFAULT_BOOKING_PHOTO_DISPLAY,
+  type BookingPhotoDisplay,
 } from "@/lib/booking-flow-config"
 import { loadBookingPageFeatures } from "@/lib/booking-page-features"
+import { isStudioFeatureOn } from "@/lib/studio-features/store"
 import { parseGiftCreditConfig } from "@/lib/gift-credit-config"
 import { classEventSettingsFromConfig } from "@/lib/class-event-settings"
 import { loadHiddenEventClassTypeIds } from "@/lib/class-event-visibility"
@@ -64,11 +68,14 @@ function mapSession(session: {
   endTime: Date
   capacity: number
   teacherId: string
-  classType: { id: string; name: string; price: number; bookingFlowConfig?: unknown }
+  classType: { id: string; name: string; price: number; bookingFlowConfig?: unknown; imageUrl?: string | null }
   teacher: { user: { firstName: string; lastName: string } }
-  location: { id: string; name: string }
+  location: { id: string; name: string; imageUrl?: string | null }
   _count: { bookings: number }
-}) {
+}, options: { photos?: boolean; photoDisplay?: BookingPhotoDisplay } = {}) {
+  // The studio may choose no photos for events, studios or classes (Booking page settings): the
+  // field stays in the reply (the app expects it) and is null.
+  const photoDisplay = options.photoDisplay ?? DEFAULT_BOOKING_PHOTO_DISPLAY
   return {
     id: session.id,
     startTime: session.startTime.toISOString(),
@@ -80,6 +87,16 @@ function mapSession(session: {
       name: session.classType.name,
       // An event shows its own price.
       price: classPlacePriceForDisplay({ classType: session.classType, location: session.location }),
+      // Members only, while the studio's own look (booking.studioBranding) is on: the class photo.
+      ...(options.photos
+        ? {
+            imageUrl: bookingClassPhoto(
+              session.classType.imageUrl,
+              photoDisplay,
+              classEventSettingsFromConfig(session.classType.bookingFlowConfig).isEvent
+            ),
+          }
+        : {}),
     },
     teacher: {
       id: session.teacherId,
@@ -89,6 +106,7 @@ function mapSession(session: {
     location: {
       id: session.location.id,
       name: session.location.name,
+      ...(options.photos ? { imageUrl: photoDisplay.locations ? session.location.imageUrl ?? null : null } : {}),
     },
   }
 }
@@ -313,7 +331,7 @@ export async function GET(request: NextRequest) {
         },
         include: {
           classType: {
-            select: { id: true, name: true, price: true, bookingFlowConfig: true },
+            select: { id: true, name: true, price: true, bookingFlowConfig: true, imageUrl: true },
           },
           teacher: {
             include: {
@@ -326,7 +344,7 @@ export async function GET(request: NextRequest) {
             },
           },
           location: {
-            select: { id: true, name: true, timezone: true },
+            select: { id: true, name: true, timezone: true, imageUrl: true },
           },
           _count: {
             select: {
@@ -348,11 +366,13 @@ export async function GET(request: NextRequest) {
         from: from.toISOString(),
         to: to.toISOString(),
         mode,
-        items: sessions.map(mapSession),
+        items: sessions.map((session) => mapSession(session)),
       })
     }
 
     const clientId = decoded.clientId || decoded.sub
+    // Class and studio photos go to members only while the studio's own look is switched on.
+    const showStudioPhotos = await isStudioFeatureOn(studio.id, "booking.studioBranding")
     const settings = await db.studioAppConfig.findUnique({
       where: { studioId: studio.id }, select: { bookingFlowConfig: true, giftCreditConfig: true },
     })
@@ -412,7 +432,7 @@ export async function GET(request: NextRequest) {
                 },
               },
               location: {
-                select: { id: true, name: true, timezone: true },
+                select: { id: true, name: true, timezone: true, imageUrl: true },
               },
             },
             distinct: ["classTypeId", "locationId"],
@@ -602,6 +622,7 @@ export async function GET(request: NextRequest) {
                 name: true,
                 price: true,
                 bookingFlowConfig: true,
+                imageUrl: true,
               },
             },
             teacher: {
@@ -615,7 +636,7 @@ export async function GET(request: NextRequest) {
               },
             },
             location: {
-              select: { id: true, name: true, timezone: true },
+              select: { id: true, name: true, timezone: true, imageUrl: true },
             },
             _count: {
               select: {
@@ -747,7 +768,7 @@ export async function GET(request: NextRequest) {
         )
         const bookingCurrency = currencyForSession(session)
 
-        const mapped = mapSession(session)
+        const mapped = mapSession(session, { photos: showStudioPhotos, photoDisplay: bookingSettings.photoDisplay })
         const remainingSpots = Math.max(0, session.capacity - session._count.bookings)
 
         return {
@@ -830,7 +851,7 @@ export async function GET(request: NextRequest) {
           classSession: {
             include: {
               classType: {
-                select: { id: true, name: true, price: true, bookingFlowConfig: true },
+                select: { id: true, name: true, price: true, bookingFlowConfig: true, imageUrl: true },
               },
               teacher: {
                 include: {
@@ -843,7 +864,7 @@ export async function GET(request: NextRequest) {
                 },
               },
               location: {
-                select: { id: true, name: true, timezone: true },
+                select: { id: true, name: true, timezone: true, imageUrl: true },
               },
               _count: {
                 select: {
@@ -890,7 +911,7 @@ export async function GET(request: NextRequest) {
             left.id.localeCompare(right.id)
           )
         return {
-          ...mapSession(booking.classSession),
+          ...mapSession(booking.classSession, { photos: showStudioPhotos }),
           bookingId: booking.id,
           bookingStatus: booking.status,
           seatNumber: groupSeats.findIndex((candidate) => candidate.id === booking.id) + 1,

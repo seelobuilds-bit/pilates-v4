@@ -138,6 +138,15 @@ export interface MobileBootstrapResponse {
   brandingFoundation?: MobileStudioBrandingFoundation
   features?: MobileStudioAppFeatures
   links?: MobileStudioAppLinks
+  /** Members only. Missing or newLook false = the member screens look as they always have. */
+  memberApp?: MobileMemberAppSettings
+}
+
+export interface MobileMemberAppSettings {
+  /** The studio switched on the new member look (Home, Book, Shop). */
+  newLook: boolean
+  /** The studio's own photo URLs (may be empty), used as class pictures in the new look. */
+  photos: string[]
 }
 
 export interface MobileClientPlan {
@@ -276,6 +285,8 @@ export interface MobileScheduleItem {
     id: string
     name: string
     price: number
+    /** The class's own photo: members only, and only while the studio's branding switch is on. */
+    imageUrl?: string | null
   }
   teacher: {
     id: string
