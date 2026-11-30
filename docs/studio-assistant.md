@@ -105,6 +105,10 @@ the client group and a DRAFT campaign (as the Marketing pages would) and returns
 the panel opens it. Sending stays the campaign page's own Send. No tool, and nothing in the
 conversation loop, can reach the approve route (`studio-assistant-logic.ts` checks this).
 
+**Saved meanings.** `remember_meaning` stores what a word means at this studio, in the owner's
+own terms ("churned" = no class in six weeks), in `StudioAssistantMemory`. The saved list is given
+to Breeze at the start of every chat for that studio. It only ever writes Breeze's own notes.
+
 **Model routing** (`routing.ts`). Quick chat: `claude-sonnet-5-5`, low effort. Reports, campaigns
 and analysis: `claude-opus-5-5`, medium effort. Chosen per question from its wording; a short
 "yes, do it" carries on at the level of what it answers. `ASSISTANT_QUICK_MODEL`,

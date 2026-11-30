@@ -62,27 +62,30 @@ const BREEZE_STYLES = `
 }
 `
 
-/** Breeze's face: a soft little gust in the studio's colour, with a curl of wind on top. */
+/**
+ * Breeze's face (Charlie's pick, 30 Nov: option C, the orb): a glowing ball in the studio's colour
+ * wrapped in a ribbon of wind, with two calm eyes. Drawn here, no image file, so it is sharp at
+ * every size and takes each studio's colour.
+ */
 function BreezeAvatar({ size = 32, className = "" }: { size?: number; className?: string }) {
   const id = useId().replace(/[^a-zA-Z0-9]/g, "")
   return (
-    <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true" className={className} style={{ flexShrink: 0 }}>
+    <svg width={size} height={size} viewBox="0 0 96 96" aria-hidden="true" className={className} style={{ flexShrink: 0 }}>
       <defs>
-        <linearGradient id={`bz-${id}`} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="var(--as-400)" />
-          <stop offset="1" stopColor="var(--as-700)" />
-        </linearGradient>
+        <radialGradient id={`bz-${id}`} cx="0.34" cy="0.28" r="0.85">
+          <stop offset="0" stopColor="var(--as-300)" />
+          <stop offset="0.6" stopColor="var(--as-600)" />
+          <stop offset="1" stopColor="var(--as-800)" />
+        </radialGradient>
       </defs>
-      <path d="M30.5 9.2c.6-3.4 3.8-5.6 6.9-4.6 2.6.8 3.7 3.8 2.1 5.8-1.2 1.5-3.4 1.6-4.5.3" fill="none" stroke="var(--as-500)" strokeWidth="2.4" strokeLinecap="round" />
-      <path
-        d="M24 8c9.4 0 17 7.1 17 16s-7.6 16-17 16c-2.9 0-5.7-.7-8.1-1.9-2 .9-4.6 1.5-7.2 1.4 1.4-1.6 2.3-3.4 2.6-5.1C8.6 31.6 7 28 7 24c0-8.9 7.6-16 17-16z"
-        fill={`url(#bz-${id})`}
-      />
-      <ellipse className="bz-eye" cx="18.5" cy="22.5" rx="2.2" ry="2.9" fill="#ffffff" />
-      <ellipse className="bz-eye" cx="29.5" cy="22.5" rx="2.2" ry="2.9" fill="#ffffff" />
-      <path d="M19.2 29.2c1.4 1.9 3 2.8 4.8 2.8s3.4-.9 4.8-2.8" fill="none" stroke="#ffffff" strokeWidth="2.2" strokeLinecap="round" />
-      <circle cx="14.2" cy="28" r="1.9" fill="#ffffff" opacity="0.3" />
-      <circle cx="33.8" cy="28" r="1.9" fill="#ffffff" opacity="0.3" />
+      {/* The ribbon's far side, behind the ball. */}
+      <path d="M10 62c-7 9 4 14 22 10" fill="none" stroke="var(--as-300)" strokeWidth="5" strokeLinecap="round" />
+      <circle cx="48" cy="46" r="34" fill={`url(#bz-${id})`} />
+      <ellipse cx="36" cy="27" rx="13" ry="7" transform="rotate(-28 36 27)" fill="#ffffff" opacity="0.28" />
+      {/* The ribbon's near side, across the front. */}
+      <path d="M32 72c20 4 46-7 55-22 4-7 0-11-7-9" fill="none" stroke="#ffffff" strokeWidth="5" strokeLinecap="round" opacity="0.95" />
+      <rect className="bz-eye" x="35.5" y="38" width="6.4" height="12.5" rx="3.2" fill="#ffffff" />
+      <rect className="bz-eye" x="54" y="38" width="6.4" height="12.5" rx="3.2" fill="#ffffff" />
     </svg>
   )
 }
