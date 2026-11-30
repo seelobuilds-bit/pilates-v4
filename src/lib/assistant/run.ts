@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk"
 import { addAssistantUsage, emptyAssistantUsage, type AssistantUsage } from "./pricing"
 import { ASSISTANT_SYSTEM_PROMPT } from "./prompt"
-import { ASSISTANT_TOOLS, describeToolCall, runAssistantTool, type AssistantFileCard, type AssistantToolContext } from "./tools"
+import { ASSISTANT_DATA_TOOL, ASSISTANT_TOOLS, describeToolCall, runAssistantTool, type AssistantFileCard, type AssistantToolContext } from "./tools"
 import type { AssistantRunStatus, AssistantToolCallLog } from "./log"
 
 // One question, start to finish: Claude reads it, asks for look-ups from the fixed list in
@@ -48,6 +48,8 @@ export async function runAssistantTurn(input: {
   history: ReadonlyArray<{ question: string; answer: string }>
   question: string
   saveReport: AssistantToolContext["saveReport"]
+  /** Present only where the database side of the free look-up is in place. */
+  runQuery?: AssistantToolContext["runQuery"]
   emit: (event: AssistantEvent) => void
   signal: AbortSignal
   /** When the loop must be finished by (ms since epoch), so the route never runs out of time mid-answer. */
@@ -70,7 +72,11 @@ export async function runAssistantTurn(input: {
     reports: new Map(),
     showFile: (file) => input.emit({ t: "file", file }),
     saveReport: input.saveReport,
+    runQuery: input.runQuery ?? (async () => ({ ok: false as const, problem: "The data look-up isn't set up on this site yet." })),
   }
+
+  // The same list in the same order every time, so the saved copy of the prompt keeps being reused.
+  const tools = input.runQuery ? [...ASSISTANT_TOOLS, ASSISTANT_DATA_TOOL] : ASSISTANT_TOOLS
 
   const messages: Anthropic.Beta.BetaMessageParam[] = []
   for (const turn of input.history) {
@@ -101,7 +107,7 @@ export async function runAssistantTurn(input: {
           ],
           // Short factual answers from look-ups: low effort is enough and keeps each question to a few cents.
           output_config: { effort: "low" },
-          tools: ASSISTANT_TOOLS,
+          tools,
           messages,
         },
         { signal: input.signal }

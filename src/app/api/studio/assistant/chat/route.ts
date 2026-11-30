@@ -16,6 +16,7 @@ import {
   saveAssistantReport,
 } from "@/lib/assistant/log"
 import { emptyAssistantUsage } from "@/lib/assistant/pricing"
+import { isBreezeDataReady, runBreezeQuery } from "@/lib/assistant/data-query"
 import { assistantStudioContext } from "@/lib/assistant/prompt"
 import { assistantModel, runAssistantTurn, type AssistantEvent } from "@/lib/assistant/run"
 import { db } from "@/lib/db"
@@ -73,6 +74,7 @@ export async function POST(request: NextRequest) {
   }
   if (!studio) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
 
+  const dataReady = await isBreezeDataReady()
   const encoder = new TextEncoder()
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
@@ -105,6 +107,7 @@ export async function POST(request: NextRequest) {
           history,
           question,
           saveReport: (spec) => saveAssistantReport(owner, spec),
+          runQuery: dataReady ? (sql) => runBreezeQuery(owner.studioId, sql) : undefined,
           emit: send,
           signal: request.signal,
           deadline: started + LOOP_BUDGET_MS,

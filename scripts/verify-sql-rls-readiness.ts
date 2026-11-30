@@ -920,6 +920,14 @@ const readinessChecks: SqlReadinessCheck[] = [
     ],
   },
   {
+    sqlFile: "prisma/sql/add_breeze_reader.sql",
+    probes: [
+      { kind: "constraint", name: "reader_login_only_row_check" },
+      { kind: "constraint", name: "ticket_pkey" },
+      { kind: "constraint", name: "scope_pkey" },
+    ],
+  },
+  {
     sqlFile: "prisma/sql/add_studio_assistant.sql",
     probes: [
       { kind: "table", table: "StudioAssistantRun" },
