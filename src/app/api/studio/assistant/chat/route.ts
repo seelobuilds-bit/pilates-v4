@@ -16,7 +16,9 @@ import {
   saveAssistantReport,
 } from "@/lib/assistant/log"
 import { emptyAssistantUsage } from "@/lib/assistant/pricing"
+import { proposeCampaign } from "@/lib/assistant/actions"
 import { isBreezeDataReady, runBreezeQuery } from "@/lib/assistant/data-query"
+import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { assistantStudioContext } from "@/lib/assistant/prompt"
 import { assistantModel, runAssistantTurn, type AssistantEvent } from "@/lib/assistant/run"
 import { db } from "@/lib/db"
@@ -107,6 +109,13 @@ export async function POST(request: NextRequest) {
           history,
           question,
           saveReport: (spec) => saveAssistantReport(owner, spec),
+          proposeCampaign: async (proposal) => {
+            // Campaigns belong to the Marketing module: a studio without it gets a plain no.
+            if (await requireStudioFeatureGate(owner.studioId, "marketingEnabled", "Marketing")) {
+              return { ok: false as const, problem: "Marketing isn't switched on for this studio, so a campaign can't be prepared. Tell the owner, and offer the CURRENT team link." }
+            }
+            return proposeCampaign(owner, conversationId, proposal)
+          },
           runQuery: dataReady ? (sql) => runBreezeQuery(owner.studioId, sql) : undefined,
           emit: send,
           signal: request.signal,

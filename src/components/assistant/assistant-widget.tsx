@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import Link from "next/link"
-import { usePathname } from "next/navigation"
-import { ArrowUp, CalendarDays, FileDown, FileText, Headphones, HeartPulse, RotateCcw, TrendingUp, X, type LucideIcon } from "lucide-react"
+import { usePathname, useRouter } from "next/navigation"
+import { ArrowUp, Check, FileDown, FileText, Headphones, HeartPulse, Mail, RotateCcw, TrendingUp, Users, X, type LucideIcon } from "lucide-react"
 import { buildShades, resolveStudioPrimaryColor } from "@/lib/brand-color"
 import { parseAssistantMarkdown, type AssistantBlock, type AssistantInline } from "@/lib/assistant/markdown"
 
@@ -14,7 +14,22 @@ import { parseAssistantMarkdown, type AssistantBlock, type AssistantInline } fro
 // repaint them.
 
 type FileCard = { title: string; subtitle: string; url: string }
-type ChatMessage = { id: string; role: "owner" | "assistant"; text: string; files: FileCard[]; failed?: boolean }
+/** Something Breeze prepared for the owner to approve. Nothing exists until they press Approve. */
+type ActionCard = {
+  id: string
+  kind: "campaign_draft"
+  groupName: string
+  rules: string[]
+  match: "all" | "any"
+  matching: number
+  canEmail: number
+  campaignName: string
+  subject: string
+  body: string
+  state?: "approved" | "dismissed"
+  url?: string
+}
+type ChatMessage = { id: string; role: "owner" | "assistant"; text: string; files: FileCard[]; actions?: ActionCard[]; failed?: boolean }
 
 const STORE_KEY = "current.assistant.v1"
 /** Not a page: a link Breeze writes when the owner needs a person. It opens the support chat. */
@@ -22,8 +37,8 @@ const TEAM_LINK = "/studio/talk-to-current"
 const SUGGESTIONS: Array<{ text: string; icon: LucideIcon }> = [
   { text: "How did the last 30 days go?", icon: TrendingUp },
   { text: "What's our churn rate, and who's at risk?", icon: HeartPulse },
-  { text: "Which classes are the quietest?", icon: CalendarDays },
-  { text: "Make me a churn and retention report", icon: FileText },
+  { text: "Email my best customers a thank-you", icon: Mail },
+  { text: "Make me a report on my instructors", icon: FileText },
 ]
 
 const BREEZE_STYLES = `
@@ -153,6 +168,115 @@ function Blocks({ blocks }: { blocks: AssistantBlock[] }) {
   )
 }
 
+function CampaignCard({ card, onDecided }: { card: ActionCard; onDecided: (change: Partial<ActionCard>) => void }) {
+  const router = useRouter()
+  const [busy, setBusy] = useState<"approve" | "dismiss" | null>(null)
+  const [error, setError] = useState("")
+  const [showAll, setShowAll] = useState(false)
+  const decide = async (decision: "approve" | "dismiss") => {
+    if (busy) return
+    setBusy(decision)
+    setError("")
+    try {
+      const response = await fetch(`/api/studio/assistant/actions/${card.id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decision }),
+      })
+      const data = await response.json().catch(() => null)
+      if (!response.ok) {
+        setError(typeof data?.error === "string" ? data.error : "That didn't work. Please try again.")
+        return
+      }
+      if (decision === "dismiss") onDecided({ state: "dismissed" })
+      else {
+        onDecided({ state: "approved", url: typeof data?.url === "string" ? data.url : undefined })
+        if (typeof data?.url === "string" && data.url.startsWith("/studio/")) router.push(data.url)
+      }
+    } catch {
+      setError("I lost the connection. Please try again.")
+    } finally {
+      setBusy(null)
+    }
+  }
+  const longBody = card.body.length > 320
+  const body = longBody && !showAll ? `${card.body.slice(0, 320).trimEnd()}…` : card.body
+  return (
+    <div className="overflow-hidden rounded-2xl" style={{ border: "1px solid var(--as-200)", backgroundColor: "#ffffff", boxShadow: "0 8px 20px -12px var(--as-700)" }}>
+      <div className="flex items-center gap-2 px-4 py-2.5 text-xs font-semibold" style={{ backgroundColor: "var(--as-50)", color: "var(--as-800)" }}>
+        <Mail className="h-4 w-4" />
+        <span className="min-w-0 flex-1 truncate">{card.campaignName}</span>
+        <span className="rounded-full px-2 py-0.5 text-[11px]" style={{ backgroundColor: "#ffffff", color: "var(--as-700)" }}>
+          {card.state === "approved" ? "Draft created" : card.state === "dismissed" ? "Put aside" : "For your OK"}
+        </span>
+      </div>
+      <div className="flex flex-col gap-3 px-4 py-3 text-sm" style={{ color: "#111827" }}>
+        <div>
+          <p className="flex items-center gap-1.5 text-xs font-semibold" style={{ color: "#6b7280" }}>
+            <Users className="h-3.5 w-3.5" />
+            Who gets it: {card.groupName}
+          </p>
+          <ul className="mt-1 flex list-disc flex-col gap-0.5 pl-5 text-[13px]">
+            {card.rules.map((rule, index) => <li key={index}>{rule}</li>)}
+          </ul>
+          <p className="mt-1.5 text-[13px]">
+            <strong className="font-semibold">{card.matching.toLocaleString()}</strong> {card.matching === 1 ? "client matches" : "clients match"}
+            {card.rules.length > 1 ? ` (${card.match === "all" ? "all rules" : "any rule"})` : ""}, and <strong className="font-semibold">{card.canEmail.toLocaleString()}</strong> of them said yes to emails.
+          </p>
+        </div>
+        <div className="rounded-xl px-3 py-2.5" style={{ backgroundColor: "#f9fafb", border: "1px solid #eef0ee" }}>
+          <p className="text-[13px] font-semibold">{card.subject}</p>
+          <p className="mt-1.5 whitespace-pre-wrap text-[13px] leading-relaxed" style={{ color: "#374151" }}>{body}</p>
+          {longBody ? (
+            <button type="button" onClick={() => setShowAll((value) => !value)} className="mt-1 text-xs font-semibold underline" style={{ color: "var(--as-700)" }}>
+              {showAll ? "Show less" : "Read the whole email"}
+            </button>
+          ) : null}
+        </div>
+        {error ? <p className="text-xs" style={{ color: "#b45309" }}>{error}</p> : null}
+        {card.state === "approved" ? (
+          <button
+            type="button"
+            onClick={() => card.url && card.url.startsWith("/studio/") && router.push(card.url)}
+            className="flex items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-semibold"
+            style={{ backgroundColor: "var(--as-50)", color: "var(--as-800)" }}
+          >
+            <Check className="h-4 w-4" />
+            Draft created. Open it
+          </button>
+        ) : card.state === "dismissed" ? (
+          <p className="text-xs" style={{ color: "#6b7280" }}>Put aside. Nothing was created.</p>
+        ) : (
+          <>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => void decide("approve")}
+                disabled={busy !== null}
+                className="flex flex-1 items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-semibold disabled:opacity-60"
+                style={{ backgroundColor: "var(--as-600)", color: "#ffffff" }}
+              >
+                <Check className="h-4 w-4" />
+                {busy === "approve" ? "Creating…" : "Approve and open the draft"}
+              </button>
+              <button
+                type="button"
+                onClick={() => void decide("dismiss")}
+                disabled={busy !== null}
+                className="rounded-full px-4 py-2 text-sm font-medium disabled:opacity-60"
+                style={{ border: "1px solid #d1d5db", color: "#374151", backgroundColor: "#ffffff" }}
+              >
+                Not now
+              </button>
+            </div>
+            <p className="text-[11px]" style={{ color: "#9ca3af" }}>Nothing is sent. Approving makes a draft you can still edit; sending is your own click.</p>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+
 export function AssistantWidget({ brandColor, studioName, firstName }: { brandColor?: string; studioName?: string | null; firstName?: string | null }) {
   const pathname = usePathname()
   const shades = useMemo(() => buildShades(resolveStudioPrimaryColor(brandColor)), [brandColor])
@@ -268,7 +392,7 @@ export function AssistantWidget({ brandColor, studioName, firstName }: { brandCo
         let buffer = ""
         const handle = (line: string) => {
           if (!line.trim()) return
-          let event: { t?: string; text?: string; file?: FileCard }
+          let event: { t?: string; text?: string; file?: FileCard; action?: ActionCard }
           try {
             event = JSON.parse(line)
           } catch {
@@ -282,6 +406,10 @@ export function AssistantWidget({ brandColor, studioName, firstName }: { brandCo
           } else if (event.t === "file" && event.file && isReportUrl(event.file.url)) {
             const file = event.file
             patch((message) => ({ ...message, files: [...message.files, file] }))
+          } else if (event.t === "action" && event.action?.kind === "campaign_draft") {
+            const action = event.action
+            // A newer version replaces the card before it in this answer.
+            patch((message) => ({ ...message, actions: [action] }))
           } else if (event.t === "error") fail(event.text || "Something went wrong. Please try again.")
         }
         for (;;) {
@@ -396,7 +524,7 @@ export function AssistantWidget({ brandColor, studioName, firstName }: { brandCo
                     >
                       {message.text}
                     </div>
-                  ) : message.text || message.files.length ? (
+                  ) : message.text || message.files.length || message.actions?.length ? (
                     <div key={message.id} className="bz-in flex max-w-[96%] items-start gap-2 self-start">
                       <BreezeAvatar size={28} className="mt-1" />
                       <div className="flex min-w-0 flex-col gap-2">
@@ -413,6 +541,17 @@ export function AssistantWidget({ brandColor, studioName, firstName }: { brandCo
                             <Blocks blocks={parseAssistantMarkdown(message.text)} />
                           </div>
                         ) : null}
+                        {(message.actions ?? []).map((card) => (
+                          <CampaignCard
+                            key={card.id}
+                            card={card}
+                            onDecided={(change) =>
+                              setMessages((list) =>
+                                list.map((item) => (item.id === message.id ? { ...item, actions: (item.actions ?? []).map((existing) => (existing.id === card.id ? { ...existing, ...change } : existing)) } : item))
+                              )
+                            }
+                          />
+                        ))}
                         {message.files.map((file) => (
                           <a
                             key={file.url}

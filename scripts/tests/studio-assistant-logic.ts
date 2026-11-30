@@ -93,4 +93,17 @@ assert.match(runner, /SELECT \* FROM \(\\n\$\{prepared\.sql\}\\n\) AS breeze_row
 assert.match(runner, /await client\.end\(\)/, "the connection is closed before the answer goes on")
 assert.doesNotMatch(runner, /db\.\$(queryRawUnsafe|executeRawUnsafe)/, "the model's SQL never runs on the website's own login")
 
+// Actions: Breeze can only propose. Making anything real is the owner's own signed-in click.
+const actions = readFileSync(join(process.cwd(), "src/lib/assistant/actions.ts"), "utf8")
+const proposeBody = actions.slice(actions.indexOf("export async function proposeCampaign"), actions.indexOf("export async function approveAction"))
+assert.doesNotMatch(proposeBody, /\.(segment|campaign)\.(create|update|upsert|delete)/, "proposing creates nothing in Marketing")
+assert.match(actions, /status: "DRAFT"/, "an approved campaign is a draft")
+assert.doesNotMatch(actions, /SCHEDULED|SENDING|launch|campaignDelivery|sendEmail|resend/i, "nothing here can send")
+assert.match(actions, /where: \{ id: actionId, studioId: owner\.studioId, userId: owner\.userId \}/, "an owner can only approve their own studio's proposal")
+assert.doesNotMatch(tools, /approveAction|dismissAction/, "no tool can approve")
+const run = readFileSync(join(process.cwd(), "src/lib/assistant/run.ts"), "utf8")
+assert.doesNotMatch(run, /approveAction/, "the conversation loop can't approve either")
+const approveRoute = readFileSync(join(process.cwd(), "src/app/api/studio/assistant/actions/[actionId]/route.ts"), "utf8")
+assert.match(approveRoute, /requireAssistantOwner\(\)/)
+
 console.log("Studio assistant logic passed")

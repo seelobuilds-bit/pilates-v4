@@ -47,6 +47,30 @@ CREATE INDEX IF NOT EXISTS "StudioAssistantReport_studioId_createdAt_idx"
 ALTER TABLE public."StudioAssistantReport" ENABLE ROW LEVEL SECURITY;
 REVOKE ALL PRIVILEGES ON TABLE public."StudioAssistantReport" FROM anon, authenticated;
 
+-- Something Breeze prepared for the owner to approve. Nothing in it is real until they do.
+CREATE TABLE IF NOT EXISTS "StudioAssistantAction" (
+    "id" TEXT NOT NULL,
+    "studioId" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "conversationId" TEXT NOT NULL,
+    "kind" TEXT NOT NULL,
+    "status" TEXT NOT NULL DEFAULT 'PENDING',
+    "payload" JSONB NOT NULL,
+    "result" JSONB,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "decidedAt" TIMESTAMP(3),
+
+    CONSTRAINT "StudioAssistantAction_pkey" PRIMARY KEY ("id")
+);
+
+CREATE INDEX IF NOT EXISTS "StudioAssistantAction_studioId_createdAt_idx"
+    ON "StudioAssistantAction"("studioId", "createdAt");
+CREATE INDEX IF NOT EXISTS "StudioAssistantAction_studioId_conversationId_status_idx"
+    ON "StudioAssistantAction"("studioId", "conversationId", "status");
+
+ALTER TABLE public."StudioAssistantAction" ENABLE ROW LEVEL SECURITY;
+REVOKE ALL PRIVILEGES ON TABLE public."StudioAssistantAction" FROM anon, authenticated;
+
 -- Only the server (service role) touches this table.
 ALTER TABLE public."StudioAssistantRun" ENABLE ROW LEVEL SECURITY;
 REVOKE ALL PRIVILEGES ON TABLE public."StudioAssistantRun" FROM anon, authenticated;

@@ -7280,3 +7280,26 @@ model StudioAssistantReport {
 
   @@index([studioId, createdAt])
 }
+
+/// Something Breeze has prepared for the owner to approve (a client group plus an email
+/// campaign, say). Nothing in it exists anywhere else until the owner presses Approve, and even
+/// then a campaign is only a draft: sending is always the owner's own click.
+model StudioAssistantAction {
+  id             String    @id @default(cuid())
+  studioId       String
+  userId         String
+  conversationId String
+  /// campaign_draft
+  kind           String
+  /// PENDING | APPROVED | DISMISSED | REPLACED
+  status         String    @default("PENDING")
+  payload        Json
+  /// What approving it made, such as the campaign's id.
+  result         Json?
+  createdAt      DateTime  @default(now())
+  decidedAt      DateTime?
+
+  @@index([studioId, createdAt])
+  @@index([studioId, conversationId, status])
+}
+
