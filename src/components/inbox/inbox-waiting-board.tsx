@@ -380,7 +380,7 @@ function WaitingCard({
       </span>
 
       {/* One click to reply */}
-      <span className="hidden shrink-0 items-center self-center rounded-lg border border-gray-200 px-3 py-1.5 text-sm font-medium text-gray-700 transition-colors group-hover:border-studio-deep group-hover:bg-studio-deep group-hover:text-white sm:inline-flex">
+      <span className="hidden shrink-0 items-center self-center rounded-lg border border-gray-200 px-3 py-1.5 text-sm font-medium text-gray-800 transition-colors group-hover:border-studio-deep group-hover:bg-studio-deep group-hover:text-white sm:inline-flex">
         <CornerUpLeft className="mr-1.5 h-4 w-4" aria-hidden="true" />
         Reply
       </span>
