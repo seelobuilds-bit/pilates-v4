@@ -630,7 +630,11 @@ struct MemberClassSheet: View {
     }
 
     private func doneView(_ outcome: MemberCheckoutFlow.Outcome) -> some View {
-        let total = store.snapshot?.totalCredits ?? 0
+        var total = store.snapshot?.totalCredits ?? 0
+        // Where credits belong to one location, count the ones for this class's location.
+        if store.snapshot?.locationScopedCredits == true, let locationId = card.locationId {
+            total = store.snapshot?.creditBalances.first(where: { $0.locationId == locationId })?.credits ?? 0
+        }
         let when = "\(MemberFormat.day(card.startsAt)) at \(MemberFormat.time(card.startsAt))"
         return MemberDoneView(
             title: outcome == .waitlisted ? "You're on the list" : "You're in",
