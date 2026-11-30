@@ -10,11 +10,12 @@ import {
 import { addReportTimeZoneToSearchParams, resolveStudioReportTimeZone } from "@/lib/reporting/studio-report-timezone"
 
 // The assistant's figures ARE the Reports page's figures: the same request (all locations,
-// one of the page's own periods), the same saved copy when a fresh one exists, the same builder
+// any number of days up to a year, as the page's own address accepts), the same saved copy when a fresh one exists, the same builder
 // when not. Read-only: nothing is saved or changed here. The studio id comes from the session.
 
-export const ASSISTANT_PERIOD_DAYS = [7, 30, 90, 365] as const
-export type AssistantPeriodDays = (typeof ASSISTANT_PERIOD_DAYS)[number]
+/** Any whole number of days back from today, up to a year: the same range Reports itself accepts. */
+export const ASSISTANT_MAX_DAYS = 365
+export type AssistantPeriodDays = number
 
 export const ASSISTANT_SECTIONS = ["overview", "revenue", "clients", "retention", "classes", "bookings", "instructors", "marketing", "trends"] as const
 export type AssistantSection = (typeof ASSISTANT_SECTIONS)[number]
@@ -41,11 +42,12 @@ export type StudioReportPayload = {
 }
 
 export function isAssistantPeriodDays(value: unknown): value is AssistantPeriodDays {
-  return typeof value === "number" && (ASSISTANT_PERIOD_DAYS as readonly number[]).includes(value)
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= ASSISTANT_MAX_DAYS
 }
 
 export function periodLabel(days: AssistantPeriodDays) {
-  return days === 365 ? "Last year" : `Last ${days} days`
+  if (days === 365) return "Last year"
+  return days === 1 ? "Last day" : `Last ${days} days`
 }
 
 /** Where on Reports the same figures are shown. */

@@ -8,7 +8,8 @@ import { buildShades, resolveStudioPrimaryColor } from "@/lib/brand-color"
 import { parseAssistantMarkdown, type AssistantBlock, type AssistantInline } from "@/lib/assistant/markdown"
 
 // Breeze: the studio owner's own assistant, where the help bubble used to be (switch
-// staff.ownerAssistant). "Talk to the CURRENT team" opens the same support chat as before.
+// staff.ownerAssistant). There is no permanent "talk to the team" button (Charlie, 30 Nov):
+// when an owner needs a person, Breeze offers a button in its reply that opens the support chat.
 // Colours are set inline from the studio's own colour, so the dashboard's brand layer can't
 // repaint them.
 
@@ -16,6 +17,8 @@ type FileCard = { title: string; subtitle: string; url: string }
 type ChatMessage = { id: string; role: "owner" | "assistant"; text: string; files: FileCard[]; failed?: boolean }
 
 const STORE_KEY = "current.assistant.v1"
+/** Not a page: a link Breeze writes when the owner needs a person. It opens the support chat. */
+const TEAM_LINK = "/studio/talk-to-current"
 const SUGGESTIONS: Array<{ text: string; icon: LucideIcon }> = [
   { text: "How did the last 30 days go?", icon: TrendingUp },
   { text: "What's our churn rate, and who's at risk?", icon: HeartPulse },
@@ -83,6 +86,21 @@ function Inline({ parts }: { parts: AssistantInline[] }) {
       {parts.map((part, index) => {
         if (part.type === "bold") return <strong key={index} className="font-semibold">{part.text}</strong>
         if (part.type === "code") return <span key={index} className="rounded bg-black/5 px-1">{part.text}</span>
+        if (part.type === "link" && part.href === TEAM_LINK) {
+          // Breeze offers a person only when one is needed; this opens the CURRENT team's chat.
+          return (
+            <button
+              key={index}
+              type="button"
+              onClick={() => window.dispatchEvent(new Event("current:assistant-wants-team"))}
+              className="my-1 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold"
+              style={{ backgroundColor: "var(--as-600)", color: "#ffffff" }}
+            >
+              <Headphones className="h-3.5 w-3.5" />
+              {part.text}
+            </button>
+          )
+        }
         if (part.type === "link") {
           return (
             <Link key={index} href={part.href} className="font-semibold underline decoration-2 underline-offset-2" style={{ color: "var(--as-700)", textDecorationColor: "var(--as-200)" }}>
@@ -191,9 +209,13 @@ export function AssistantWidget({ brandColor, studioName, firstName }: { brandCo
     }
   }, [open])
 
-  const openSupport = useCallback(() => {
-    setOpen(false)
-    window.dispatchEvent(new Event("current:open-support"))
+  useEffect(() => {
+    const openSupport = () => {
+      setOpen(false)
+      window.dispatchEvent(new Event("current:open-support"))
+    }
+    window.addEventListener("current:assistant-wants-team", openSupport)
+    return () => window.removeEventListener("current:assistant-wants-team", openSupport)
   }, [])
 
   const toggle = useCallback(() => {
@@ -333,15 +355,6 @@ export function AssistantWidget({ brandColor, studioName, firstName }: { brandCo
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <button
-              type="button"
-              onClick={openSupport}
-              className="relative mt-3 flex w-full items-center justify-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium"
-              style={{ backgroundColor: "rgba(255,255,255,0.14)", color: "#ffffff", border: "1px solid rgba(255,255,255,0.35)" }}
-            >
-              <Headphones className="h-3.5 w-3.5" />
-              Talk to the CURRENT team
-            </button>
           </header>
 
           <div className="flex-1 overflow-y-auto px-3.5 py-4" aria-live="polite" style={{ background: "linear-gradient(180deg, var(--as-50), #ffffff 45%)" }}>

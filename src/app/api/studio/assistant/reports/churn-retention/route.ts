@@ -14,7 +14,7 @@ export async function GET(request: NextRequest) {
 
   const days = Number(request.nextUrl.searchParams.get("days") || "30")
   if (!isAssistantPeriodDays(days)) {
-    return NextResponse.json({ error: "Choose the last 7, 30, 90 or 365 days." }, { status: 400, headers: ASSISTANT_NO_STORE })
+    return NextResponse.json({ error: "Choose a number of days from 1 to 365." }, { status: 400, headers: ASSISTANT_NO_STORE })
   }
 
   try {
