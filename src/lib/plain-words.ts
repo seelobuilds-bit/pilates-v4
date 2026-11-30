@@ -177,6 +177,10 @@ function describeClientCancellation(parsed: ParsedAuditText, viaApp: boolean, ty
       outcome = "A refund to the card is on its way."
     } else if (refundStatus === "ALREADY_REFUNDED") {
       outcome = "The payment had already been refunded."
+    } else if (parsed.fields.creditNotRestoredReason) {
+      outcome = `In time, but the class credit wasn't given back automatically because ${describeCreditNotRestored(parsed.fields.creditNotRestoredReason)}. The studio will check it.`
+    } else if (parsed.fields.expiredCreditReplaced === "true") {
+      outcome = "In time. The original credit had run out, so a new credit was given that lasts 30 days."
     } else if (refundStatus === "CREDIT_RESTORED" || creditBooking) {
       outcome = "In time, so the class credit was given back."
     } else {
