@@ -668,6 +668,10 @@ jobs:
         timeout-minutes: 5
         run: pnpm test:ads-content-library
 
+      - name: Studio assistant safety and logic regression
+        timeout-minutes: 5
+        run: pnpm test:studio-assistant
+
       - name: Vault access and plan currency regression
         timeout-minutes: 5
         run: pnpm test:vault:access-security

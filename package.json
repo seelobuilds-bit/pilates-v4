@@ -428,6 +428,7 @@
     "test:ios-native-workflow": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/ios-native-workflow-logic.ts",
     "test:vault-direct-upload": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/vault-direct-upload-logic.ts",
     "test:vault-folders": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/vault-folders-logic.ts",
+    "test:studio-assistant": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/studio-assistant-logic.ts",
     "test:ads-content-library": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/ads-content-library-logic.ts",
     "test:vault-video-copies": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/vault-video-copies-logic.ts",
     "test:app-store-readiness": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/app-store-readiness-artifacts-logic.ts",

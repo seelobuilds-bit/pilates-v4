@@ -71,6 +71,13 @@ async function loadStoryFont(font: StoryFont, alias: string): Promise<LoadedFont
   return loaded.filter((item): item is LoadedFont => Boolean(item))
 }
 
+/** One weight of a studio font, for other renderers (the assistant's PDF reports). Null when it can't be fetched. */
+export async function loadBrandFontData(font: StoryFont, weight: 400 | 700): Promise<ArrayBuffer | null> {
+  return font.sourceUrl
+    ? cachedFont(`url:${font.sourceUrl}`, () => downloadFont(font.sourceUrl!))
+    : cachedFont(`google:${font.family}:${weight}`, () => loadGoogleFont(font.family, weight))
+}
+
 type PreparedLogo = { src: string; width: number; height: number }
 
 /**
