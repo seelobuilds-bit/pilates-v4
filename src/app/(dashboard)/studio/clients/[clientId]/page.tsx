@@ -1,6 +1,6 @@
 "use client"
 
-import { type CSSProperties, useState, useEffect, useCallback, use, useRef } from "react"
+import { type ReactNode, useState, useEffect, useCallback, use, useRef } from "react"
 import Link from "next/link"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -10,7 +10,9 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Tabs, TabsContent } from "@/components/ui/tabs"
+import { DashCard } from "@/components/ui/dash-card"
+import { SegmentedControl, type SegmentedOption } from "@/components/ui/segmented-control"
 import {
   Dialog,
   DialogContent,
@@ -39,7 +41,6 @@ import {
   Calendar, 
   CreditCard, 
   Loader2,
-  DollarSign,
   TrendingUp,
   MapPin,
   Star,
@@ -322,6 +323,35 @@ interface UpcomingClassOption {
   _count: { bookings: number }
 }
 
+// One calm card for every panel on this page, the same as the dashboard's cards.
+const PANEL = "rounded-xl border border-[#e2ddd5] bg-[var(--studio-surface,#ffffff)] shadow-[0_1px_2px_rgb(0_0_0/0.04)]"
+const LIVE_PLAN_STATUSES = ["active", "ending", "pending_payment", "paused"]
+
+type ClientTab = "reports" | "communications" | "commerce" | "profile"
+
+/** "Today", "3 days ago", "5 weeks ago"; older than a year shows the date. */
+function describeDaysAgo(value: string | null | undefined) {
+  if (!value) return null
+  const date = new Date(value)
+  const days = Math.floor((Date.now() - date.getTime()) / 86_400_000)
+  if (days <= 0) return "Today"
+  if (days === 1) return "Yesterday"
+  if (days < 14) return `${days} days ago`
+  if (days < 60) return `${Math.floor(days / 7)} weeks ago`
+  if (days < 365) return `${Math.floor(days / 30)} months ago`
+  return formatLocalDate(date, { day: "numeric", month: "short", year: "numeric" })
+}
+
+function ClientFact({ label, value, note }: { label: string; value: ReactNode; note?: ReactNode }) {
+  return (
+    <div className="min-w-0 px-4 py-3 sm:px-5 sm:py-4">
+      <dt className="text-xs font-medium uppercase tracking-wide text-gray-500">{label}</dt>
+      <dd className="mt-1 truncate text-lg font-semibold text-gray-900">{value}</dd>
+      {note ? <dd className="mt-0.5 truncate text-xs text-gray-500">{note}</dd> : null}
+    </div>
+  )
+}
+
 const DEFAULT_REPORT_PERIOD = "all"
 const CUSTOM_PERIOD_VALUE = "custom"
 const MANUAL_PAYMENT_CURRENCIES = ["gbp", "eur", "usd"]
@@ -415,7 +445,8 @@ export default function ClientDetailPage({
   const [locationCreditAdjustLocationId, setLocationCreditAdjustLocationId] = useState("")
   const [savingHealthNotes, setSavingHealthNotes] = useState(false)
   const [savingMarketingConsent, setSavingMarketingConsent] = useState(false)
-  const [activeTab, setActiveTab] = useState("reports")
+  const [activeTab, setActiveTab] = useState<ClientTab>("reports")
+  const [classDates, setClassDates] = useState<{ lastClassAt: string | null; nextClassAt: string | null }>({ lastClassAt: null, nextClassAt: null })
   const [messageType, setMessageType] = useState<"chat" | "email" | "sms">("chat")
   const [emailSubject, setEmailSubject] = useState("")
   const [messageBody, setMessageBody] = useState("")
@@ -476,6 +507,10 @@ export default function ClientDetailPage({
       setLegacyStaffNotes(typeof data.legacyStaffNotes === "string" ? data.legacyStaffNotes : null)
       setCommerce(data.commerce || null)
       setWaiverStatus(data.waiverStatus || null)
+      setClassDates({
+        lastClassAt: data.classDates?.lastClassAt ?? null,
+        nextClassAt: data.classDates?.nextClassAt ?? null,
+      })
       if (moduleRes.ok) {
         const moduleData = await moduleRes.json()
         setFormsEnabled(moduleData?.formsEnabled !== false)
@@ -1233,12 +1268,14 @@ export default function ClientDetailPage({
     membershipCreditPlanOptions.find((plan) => plan.id === creditMembershipPlanId) || null
   const canAddSelectedCreditType =
     creditAdjustmentType === "GENERAL" || Boolean(selectedMembershipCreditPlan)
+  const livePlans = (commerce?.bookingPlans || []).filter((plan) => LIVE_PLAN_STATUSES.includes(plan.status))
+  const clientTabOptions: SegmentedOption<ClientTab>[] = [
+    { value: "reports", label: "Reports", icon: <BarChart3 /> },
+    { value: "communications", label: "Messages", icon: <MessageSquare /> },
+    { value: "commerce", label: "Bookings & payments", icon: <CreditCard /> },
+    { value: "profile", label: "Details & notes", icon: <Users /> },
+  ]
   const studioShades = buildShades(studioColor)
-  const studioAccentStyles = {
-    "--client-accent": studioShades[600],
-    "--client-accent-soft": studioShades[50],
-    "--client-accent-muted": studioShades[100],
-  } as CSSProperties
 
   return (
     <div className="px-3 py-4 sm:px-4 sm:py-5 lg:p-8 bg-gray-50/50 min-h-screen">
@@ -1454,313 +1491,162 @@ export default function ClientDetailPage({
         </div>
       )}
 
-      {/* Header */}
-      <div className="mb-8">
-        <Link href="/studio/clients" className="inline-flex items-center gap-2 text-sm text-gray-500 hover:text-gray-900 mb-4">
-          <ArrowLeft className="h-4 w-4" />
-          Back to Clients
-        </Link>
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-          <div className="flex items-center gap-3 sm:gap-4">
+      {/* Header: who they are, what to do, and the key facts at a glance */}
+      <Link href="/studio/clients" className="mb-4 inline-flex items-center gap-2 text-sm text-gray-500 hover:text-gray-900">
+        <ArrowLeft className="h-4 w-4" />
+        Clients
+      </Link>
+      <DashCard padded={false} className="mb-6 overflow-hidden">
+        <div className="flex flex-col gap-4 p-5 sm:p-6 lg:flex-row lg:items-start lg:justify-between">
+          <div className="flex min-w-0 items-center gap-4">
             <div
-              className="w-12 h-12 sm:w-16 sm:h-16 rounded-full flex items-center justify-center text-lg sm:text-xl font-semibold"
+              className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full text-lg font-semibold sm:h-16 sm:w-16 sm:text-xl"
               style={{ backgroundColor: studioShades[100], color: studioShades[700] }}
             >
               {client.firstName[0]}{client.lastName[0]}
             </div>
-            <div>
-              <h1 className="text-xl sm:text-2xl font-bold text-gray-900">
-                {client.firstName} {client.lastName}
-              </h1>
-              <p className="text-gray-500">Client since {formatShortDate(client.createdAt)}</p>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="truncate text-xl font-bold text-gray-900 sm:text-2xl">
+                  {client.firstName} {client.lastName}
+                </h1>
+                {!client.isActive ? (
+                  <Badge variant="secondary" className="shrink-0">No access</Badge>
+                ) : null}
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-gray-500">
+                {client.email ? (
+                  <a href={`mailto:${client.email}`} className="inline-flex min-w-0 items-center gap-1.5 hover:text-gray-900">
+                    <Mail className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">{client.email}</span>
+                  </a>
+                ) : null}
+                {client.phone ? (
+                  <a href={`tel:${client.phone}`} className="inline-flex items-center gap-1.5 hover:text-gray-900">
+                    <Phone className="h-3.5 w-3.5 shrink-0" />
+                    {client.phone}
+                  </a>
+                ) : null}
+                <span className="inline-flex items-center gap-1.5">
+                  <Calendar className="h-3.5 w-3.5 shrink-0" />
+                  Client since {formatShortDate(client.createdAt)}
+                </span>
+              </div>
             </div>
           </div>
-          <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto lg:justify-end">
-            <Badge variant={client.isActive ? "success" : "secondary"} className="text-sm shrink-0">
-              {client.isActive ? "Active" : "Inactive"}
-            </Badge>
-            <Button 
-              variant="outline" 
-              size="sm"
-              className="w-full sm:w-auto"
-              onClick={() => setActiveTab("communications")}
-            >
-              <Mail className="h-4 w-4 mr-2" />
-              Send Message
-            </Button>
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center lg:justify-end">
             <Button
-              size="sm"
               className="w-full bg-violet-600 hover:bg-violet-700 sm:w-auto"
               onClick={() => void openBookClientModal()}
             >
               <UserPlus className="h-4 w-4 mr-2" />
-              Book Into Class
+              Book into class
             </Button>
             <Button
               variant="outline"
-              size="sm"
-              className={`w-full sm:w-auto ${client.isActive ? "text-amber-600 border-amber-200 hover:bg-amber-50" : "text-emerald-600 border-emerald-200 hover:bg-emerald-50"}`}
-              onClick={async () => {
-                if (!confirm(client.isActive 
-                  ? "Remove access? This client won't be able to log in or book classes." 
-                  : "Restore access? This client will be able to log in and book again.")) return
-                try {
-                  const res = await fetch(`/api/studio/clients/${resolvedParams.clientId}`, {
-                    method: "PATCH",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ isActive: !client.isActive })
-                  })
-                  if (res.ok) {
-                    setClient({ ...client, isActive: !client.isActive })
-                  }
-                } catch (error) {
-                  console.error("Failed to update client:", error)
-                }
-              }}
+              className="w-full sm:w-auto"
+              onClick={() => setActiveTab("communications")}
             >
-              <Ban className="h-4 w-4 mr-1" />
-              {client.isActive ? "Remove Access" : "Restore Access"}
+              <Mail className="h-4 w-4 mr-2" />
+              Send message
             </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className="w-full sm:w-auto text-red-600 border-red-200 hover:bg-red-50"
-              onClick={async () => {
-                if (!confirm("Are you sure you want to delete this client? This will also delete their booking history. This action cannot be undone.")) return
-                try {
-                  const res = await fetch(`/api/studio/clients/${resolvedParams.clientId}`, {
-                    method: "DELETE"
-                  })
-                  if (res.ok) {
-                    router.push("/studio/clients")
-                  } else {
-                    const data = await res.json()
-                    alert(data.error || "Failed to delete client")
+            <div className="flex gap-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                className="flex-1 text-gray-600 hover:bg-amber-50 hover:text-amber-700 sm:flex-none"
+                onClick={async () => {
+                  if (!confirm(client.isActive 
+                    ? "Remove access? This client won't be able to log in or book classes." 
+                    : "Restore access? This client will be able to log in and book again.")) return
+                  try {
+                    const res = await fetch(`/api/studio/clients/${resolvedParams.clientId}`, {
+                      method: "PATCH",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ isActive: !client.isActive })
+                    })
+                    if (res.ok) {
+                      setClient({ ...client, isActive: !client.isActive })
+                    }
+                  } catch (error) {
+                    console.error("Failed to update client:", error)
                   }
-                } catch (error) {
-                  console.error("Failed to delete client:", error)
-                  alert("Failed to delete client")
-                }
-              }}
-            >
-              <Trash2 className="h-4 w-4 mr-1" />
-              Delete
-            </Button>
+                }}
+              >
+                <Ban className="h-4 w-4 mr-1" />
+                {client.isActive ? "Remove access" : "Restore access"}
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="flex-1 text-gray-600 hover:bg-red-50 hover:text-red-700 sm:flex-none"
+                onClick={async () => {
+                  if (!confirm("Are you sure you want to delete this client? This will also delete their booking history. This action cannot be undone.")) return
+                  try {
+                    const res = await fetch(`/api/studio/clients/${resolvedParams.clientId}`, {
+                      method: "DELETE"
+                    })
+                    if (res.ok) {
+                      router.push("/studio/clients")
+                    } else {
+                      const data = await res.json()
+                      alert(data.error || "Failed to delete client")
+                    }
+                  } catch (error) {
+                    console.error("Failed to delete client:", error)
+                    alert("Failed to delete client")
+                  }
+                }}
+              >
+                <Trash2 className="h-4 w-4 mr-1" />
+                Delete
+              </Button>
+            </div>
           </div>
         </div>
-      </div>
 
-      {/* Stats Row */}
-      {stats && hasClientReportData && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-          <Card className="border-0 shadow-sm">
-            <CardContent className="p-4">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-lg bg-emerald-100 flex items-center justify-center">
-                  <DollarSign className="h-5 w-5 text-emerald-600" />
-                </div>
-                <div>
-                  <p className="text-2xl font-bold text-gray-900">{formatCurrency(safeStats.totalSpent, currency)}</p>
-                  <p className="text-sm text-gray-500">Total Spent</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="border-0 shadow-sm">
-            <CardContent className="p-4">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-lg bg-violet-100 flex items-center justify-center">
-                  <Calendar className="h-5 w-5 text-violet-600" />
-                </div>
-                <div>
-                  <p className="text-2xl font-bold text-gray-900">{safeStats.totalBookings}</p>
-                  <p className="text-sm text-gray-500">Total Bookings</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="border-0 shadow-sm">
-            <CardContent className="p-4">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-lg bg-blue-100 flex items-center justify-center">
-                  <TrendingUp className="h-5 w-5 text-blue-600" />
-                </div>
-                <div>
-                  <p className="text-2xl font-bold text-gray-900">{safeStats.avgBookingsPerMonth}</p>
-                  <p className="text-sm text-gray-500">Bookings/Month</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="border-0 shadow-sm">
-            <CardContent className="p-4">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-lg bg-amber-100 flex items-center justify-center">
-                  <CreditCard className="h-5 w-5 text-amber-600" />
-                </div>
-                <div>
-                  <p className="text-2xl font-bold text-gray-900">{hasLocationCreditBalances ? totalLocationCredits : client.credits}</p>
-                  <p className="text-sm text-gray-500">{hasLocationCreditBalances ? "Location Credits" : "Credits"}</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-      )}
-
-      {hasLocationCreditBalances ? (
-        <Card className="mb-6 border-0 shadow-sm">
-          <CardContent className="p-4">
-            <div className="mb-3 flex items-center gap-2">
-              <CreditCard className="h-5 w-5 text-amber-600" />
-              <h2 className="font-semibold text-gray-900">Location Credit Balances</h2>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              {locationCreditRows.map((balance) => (
-                <div key={balance.id} className="rounded-lg border border-amber-100 bg-amber-50/50 p-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <p className="text-sm font-medium text-gray-700">{balance.location.name}</p>
-                    <Badge variant="secondary" className="bg-white text-amber-700">
-                      Location locked
-                    </Badge>
-                  </div>
-                  <p className="mt-2 text-xl font-bold text-gray-900">
-                    {balance.credits} credit{balance.credits === 1 ? "" : "s"}
-                  </p>
-                </div>
-              ))}
-            </div>
-            <div className="mt-4 border-t border-amber-100 pt-4">
-              <h3 className="text-sm font-semibold text-gray-900">Adjust location credits</h3>
-              <p className="mt-1 text-xs text-gray-500">
-                Choose the location first so credits stay locked to the correct studio.
-              </p>
-              <div className="mt-3 grid gap-3 xl:grid-cols-[1fr_120px_210px_1fr_auto_auto] xl:items-end">
-                <div className="space-y-2">
-                  <Label htmlFor="locationCreditAdjustLocation">Location</Label>
-                  <Select value={locationCreditAdjustLocationId} onValueChange={setLocationCreditAdjustLocationId}>
-                    <SelectTrigger id="locationCreditAdjustLocation">
-                      <SelectValue placeholder="Choose location" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {locationCreditRows.map((balance) => (
-                        <SelectItem key={balance.location.id} value={balance.location.id}>
-                          {balance.location.name} ({balance.credits} credit{balance.credits === 1 ? "" : "s"})
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="locationCreditAdjustAmount">Credits</Label>
-                  <Input
-                    id="locationCreditAdjustAmount"
-                    type="number"
-                    min="1"
-                    value={locationCreditAdjustAmount}
-                    onChange={(event) => setLocationCreditAdjustAmount(event.target.value)}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="locationCreditAdjustmentType">Credit type</Label>
-                  <Select
-                    value={creditAdjustmentType}
-                    onValueChange={(value) => setCreditAdjustmentType(value as CreditAdjustmentType)}
-                  >
-                    <SelectTrigger id="locationCreditAdjustmentType">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="GENERAL">General credit</SelectItem>
-                      <SelectItem value="MEMBERSHIP">Current membership credit</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-2">
-                  {creditAdjustmentType === "MEMBERSHIP" ? (
-                    <>
-                      <Label htmlFor="locationCreditMembershipPlan">Membership</Label>
-                      <Select
-                        value={creditMembershipPlanId}
-                        onValueChange={setCreditMembershipPlanId}
-                        disabled={membershipCreditPlanOptions.length === 0}
-                      >
-                        <SelectTrigger id="locationCreditMembershipPlan">
-                          <SelectValue placeholder="Choose membership" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {membershipCreditPlanOptions.map((plan) => (
-                            <SelectItem key={plan.id} value={plan.id}>
-                              {plan.title}{plan.locationName ? ` — ${plan.locationName}` : ""}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </>
-                  ) : (
-                    <p className="pb-2 text-xs text-gray-500">
-                      General credits do not expire with the membership period.
-                    </p>
-                  )}
-                </div>
-                <Button
-                  variant="outline"
-                  disabled={updatingLocationCredits || !locationCreditAdjustLocationId || !canAddSelectedCreditType}
-                  onClick={() =>
-                    void adjustLocationCredits(Math.max(1, parseInt(locationCreditAdjustAmount, 10) || 1))
-                  }
-                >
-                  Add
-                </Button>
-                <Button
-                  variant="outline"
-                  disabled={updatingLocationCredits || !locationCreditAdjustLocationId}
-                  onClick={() =>
-                    void adjustLocationCredits(-Math.max(1, parseInt(locationCreditAdjustAmount, 10) || 1))
-                  }
-                >
-                  Remove
-                </Button>
-              </div>
-              {creditAdjustmentType === "MEMBERSHIP" ? (
-                <p className="mt-2 text-xs text-emerald-700">
-                  {selectedMembershipCreditPlan
-                    ? `This credit will belong to ${selectedMembershipCreditPlan.title} and expire at the end of its current period on ${formatLocalDate(getCurrentMembershipCreditExpiry(selectedMembershipCreditPlan))}.`
-                    : "This client has no current membership matching the selected location."}
-                </p>
-              ) : null}
-            </div>
-          </CardContent>
-        </Card>
-      ) : null}
+        <dl className="grid grid-cols-2 divide-gray-100 border-t border-gray-100 bg-gray-50/60 sm:grid-cols-3 lg:grid-cols-5 [&>div]:border-gray-100 [&>div:not(:last-child)]:border-b sm:[&>div]:border-b-0 sm:[&>div]:border-r">
+          <ClientFact
+            label="Plan"
+            value={livePlans.length > 0 ? livePlans[0].title : <span className="text-gray-400">No plan</span>}
+            note={livePlans.length > 1 ? `+${livePlans.length - 1} more` : livePlans[0]?.status === "paused" ? "Paused" : undefined}
+          />
+          <ClientFact
+            label={hasLocationCreditBalances ? "Location credits" : "Credits"}
+            value={hasLocationCreditBalances ? totalLocationCredits : client.credits}
+            note={hasLocationCreditBalances && locationCreditRows.length > 0 ? `Across ${locationCreditRows.length} location${locationCreditRows.length === 1 ? "" : "s"}` : undefined}
+          />
+          <ClientFact
+            label="Last class"
+            value={describeDaysAgo(classDates.lastClassAt) ?? <span className="text-gray-400">Not yet</span>}
+            note={classDates.nextClassAt ? `Next: ${formatLocalDateTime(classDates.nextClassAt, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}` : "Nothing booked"}
+          />
+          <ClientFact
+            label="Total spent"
+            value={formatCurrency(safeStats.totalSpent, currency)}
+            note={reportPeriod === "all" ? "All time" : "In the chosen report period"}
+          />
+          <ClientFact
+            label="Bookings"
+            value={safeStats.totalBookings}
+            note={`${safeStats.avgBookingsPerMonth} a month`}
+          />
+        </dl>
+      </DashCard>
 
       {/* Tabs */}
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-        <TabsList className="app-scrollbar w-fit max-w-full justify-start overflow-x-auto bg-white shadow-sm border-0" style={studioAccentStyles}>
-          <TabsTrigger value="reports" className="data-[state=active]:bg-[var(--client-accent-soft)] data-[state=active]:text-[var(--client-accent)]">
-            <BarChart3 className="h-4 w-4 mr-2" />
-            Reports
-          </TabsTrigger>
-          <TabsTrigger value="communications" className="data-[state=active]:bg-[var(--client-accent-soft)] data-[state=active]:text-[var(--client-accent)]">
-            <MessageSquare className="h-4 w-4 mr-2" />
-            Communications
-          </TabsTrigger>
-          <TabsTrigger value="commerce" className="data-[state=active]:bg-[var(--client-accent-soft)] data-[state=active]:text-[var(--client-accent)]">
-            <CreditCard className="h-4 w-4 mr-2" />
-            Bookings & Commerce
-          </TabsTrigger>
-          <TabsTrigger value="profile" className="data-[state=active]:bg-[var(--client-accent-soft)] data-[state=active]:text-[var(--client-accent)]">
-            <Users className="h-4 w-4 mr-2" />
-            Profile
-          </TabsTrigger>
-        </TabsList>
+      <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as ClientTab)} className="space-y-6">
+        <SegmentedControl
+          label="Client sections"
+          look="tabs"
+          value={activeTab}
+          onChange={setActiveTab}
+          options={clientTabOptions}
+        />
 
         {/* Reports Tab */}
         <TabsContent value="reports" className="space-y-6">
-          <Card className="border-0 shadow-sm">
+          <Card className={PANEL}>
             <CardContent className="p-4 space-y-4">
               <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                 <div className="space-y-2 md:col-span-1">
@@ -1810,7 +1696,7 @@ export default function ClientDetailPage({
           {stats && hasClientReportData && (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               {/* Preferences */}
-              <Card className="border-0 shadow-sm">
+              <Card className={PANEL}>
                 <CardContent className="p-6">
                   <div className="flex items-center gap-2 mb-4">
                     <Star className="h-5 w-5 text-gray-400" />
@@ -1850,7 +1736,7 @@ export default function ClientDetailPage({
               </Card>
 
               {/* Performance */}
-              <Card className="border-0 shadow-sm">
+              <Card className={PANEL}>
                 <CardContent className="p-6">
                   <div className="flex items-center gap-2 mb-4">
                     <TrendingUp className="h-5 w-5 text-gray-400" />
@@ -1870,7 +1756,7 @@ export default function ClientDetailPage({
               </Card>
 
               {/* Class Breakdown */}
-              <Card className="border-0 shadow-sm">
+              <Card className={PANEL}>
                 <CardContent className="p-6">
                   <div className="flex items-center gap-2 mb-4">
                     <BookOpen className="h-5 w-5 text-gray-400" />
@@ -1900,7 +1786,7 @@ export default function ClientDetailPage({
               </Card>
 
               {/* Teacher Breakdown */}
-              <Card className="border-0 shadow-sm">
+              <Card className={PANEL}>
                 <CardContent className="p-6">
                   <div className="flex items-center gap-2 mb-4">
                     <Users className="h-5 w-5 text-gray-400" />
@@ -1923,7 +1809,7 @@ export default function ClientDetailPage({
               </Card>
 
               {/* Monthly Bookings Chart */}
-              <Card className="border-0 shadow-sm lg:col-span-2">
+              <Card className={`${PANEL} lg:col-span-2`}>
                 <CardContent className="p-6">
                   <div className="flex items-center gap-2 mb-4">
                     <Calendar className="h-5 w-5 text-gray-400" />
@@ -1950,7 +1836,7 @@ export default function ClientDetailPage({
             </div>
           )}
           {(!stats || !hasClientReportData) && (
-            <Card className="border-0 shadow-sm">
+            <Card className={PANEL}>
               <CardContent className="p-10 text-center">
                 <BarChart3 className="h-10 w-10 text-gray-300 mx-auto mb-3" />
                 <h3 className="text-lg font-semibold text-gray-900 mb-1">No data in selected period</h3>
@@ -1964,7 +1850,7 @@ export default function ClientDetailPage({
 
         {/* Communications Tab */}
         <TabsContent value="communications">
-          <Card className="border-0 shadow-sm">
+          <Card className={PANEL}>
             <CardContent className="p-6">
               <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
@@ -2100,6 +1986,131 @@ export default function ClientDetailPage({
         </TabsContent>
 
         <TabsContent value="commerce" className="space-y-6">
+          {hasLocationCreditBalances ? (
+            <Card className={PANEL}>
+              <CardContent className="p-4">
+                <div className="mb-3 flex items-center gap-2">
+                  <CreditCard className="h-5 w-5 text-gray-400" />
+                  <h2 className="font-semibold text-gray-900">Credits at each location</h2>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {locationCreditRows.map((balance) => (
+                    <div key={balance.id} className="rounded-lg border border-gray-200 bg-gray-50/60 p-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <p className="text-sm font-medium text-gray-700">{balance.location.name}</p>
+                        <Badge variant="secondary" className="bg-white text-gray-600">
+                          Location locked
+                        </Badge>
+                      </div>
+                      <p className="mt-2 text-xl font-bold text-gray-900">
+                        {balance.credits} credit{balance.credits === 1 ? "" : "s"}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-4 border-t border-gray-100 pt-4">
+                  <h3 className="text-sm font-semibold text-gray-900">Adjust location credits</h3>
+                  <p className="mt-1 text-xs text-gray-500">
+                    Choose the location first so credits stay locked to the correct studio.
+                  </p>
+                  <div className="mt-3 grid gap-3 xl:grid-cols-[1fr_120px_210px_1fr_auto_auto] xl:items-end">
+                    <div className="space-y-2">
+                      <Label htmlFor="locationCreditAdjustLocation">Location</Label>
+                      <Select value={locationCreditAdjustLocationId} onValueChange={setLocationCreditAdjustLocationId}>
+                        <SelectTrigger id="locationCreditAdjustLocation">
+                          <SelectValue placeholder="Choose location" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {locationCreditRows.map((balance) => (
+                            <SelectItem key={balance.location.id} value={balance.location.id}>
+                              {balance.location.name} ({balance.credits} credit{balance.credits === 1 ? "" : "s"})
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="locationCreditAdjustAmount">Credits</Label>
+                      <Input
+                        id="locationCreditAdjustAmount"
+                        type="number"
+                        min="1"
+                        value={locationCreditAdjustAmount}
+                        onChange={(event) => setLocationCreditAdjustAmount(event.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="locationCreditAdjustmentType">Credit type</Label>
+                      <Select
+                        value={creditAdjustmentType}
+                        onValueChange={(value) => setCreditAdjustmentType(value as CreditAdjustmentType)}
+                      >
+                        <SelectTrigger id="locationCreditAdjustmentType">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="GENERAL">General credit</SelectItem>
+                          <SelectItem value="MEMBERSHIP">Current membership credit</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-2">
+                      {creditAdjustmentType === "MEMBERSHIP" ? (
+                        <>
+                          <Label htmlFor="locationCreditMembershipPlan">Membership</Label>
+                          <Select
+                            value={creditMembershipPlanId}
+                            onValueChange={setCreditMembershipPlanId}
+                            disabled={membershipCreditPlanOptions.length === 0}
+                          >
+                            <SelectTrigger id="locationCreditMembershipPlan">
+                              <SelectValue placeholder="Choose membership" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {membershipCreditPlanOptions.map((plan) => (
+                                <SelectItem key={plan.id} value={plan.id}>
+                                  {plan.title}{plan.locationName ? ` — ${plan.locationName}` : ""}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </>
+                      ) : (
+                        <p className="pb-2 text-xs text-gray-500">
+                          General credits do not expire with the membership period.
+                        </p>
+                      )}
+                    </div>
+                    <Button
+                      variant="outline"
+                      disabled={updatingLocationCredits || !locationCreditAdjustLocationId || !canAddSelectedCreditType}
+                      onClick={() =>
+                        void adjustLocationCredits(Math.max(1, parseInt(locationCreditAdjustAmount, 10) || 1))
+                      }
+                    >
+                      Add
+                    </Button>
+                    <Button
+                      variant="outline"
+                      disabled={updatingLocationCredits || !locationCreditAdjustLocationId}
+                      onClick={() =>
+                        void adjustLocationCredits(-Math.max(1, parseInt(locationCreditAdjustAmount, 10) || 1))
+                      }
+                    >
+                      Remove
+                    </Button>
+                  </div>
+                  {creditAdjustmentType === "MEMBERSHIP" ? (
+                    <p className="mt-2 text-xs text-emerald-700">
+                      {selectedMembershipCreditPlan
+                        ? `This credit will belong to ${selectedMembershipCreditPlan.title} and expire at the end of its current period on ${formatLocalDate(getCurrentMembershipCreditExpiry(selectedMembershipCreditPlan))}.`
+                        : "This client has no current membership matching the selected location."}
+                    </p>
+                  ) : null}
+                </div>
+              </CardContent>
+            </Card>
+          ) : null}
             <ClientActivityStream
               endpoint={`/api/studio/clients/${resolvedParams.clientId}/activity`}
               classLinkBase="/studio/schedule"
@@ -2116,7 +2127,7 @@ export default function ClientDetailPage({
             ) : null}
 
             <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-              <Card className="border-0 shadow-sm">
+              <Card className={PANEL}>
                 <CardContent className="p-6">
                   <div className="mb-4 flex items-center justify-between gap-3">
                     <h3 className="font-semibold text-gray-900">Memberships, Packs & Rebilling</h3>
@@ -2310,7 +2321,7 @@ export default function ClientDetailPage({
               </CardContent>
             </Card>
 
-            <Card className="border-0 shadow-sm">
+            <Card className={PANEL}>
               <CardContent className="p-6">
                 <div className="mb-4 flex items-center justify-between gap-3">
                   <h3 className="font-semibold text-gray-900">Purchases & Payment History</h3>
@@ -2562,7 +2573,7 @@ export default function ClientDetailPage({
         {/* Profile Tab */}
         <TabsContent value="profile">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <Card className="border-0 shadow-sm">
+            <Card className={PANEL}>
               <CardContent className="p-6">
                 <div className="mb-4 flex items-center justify-between gap-3">
                   <h3 className="font-semibold text-gray-900">Contact Information</h3>
@@ -2713,7 +2724,7 @@ export default function ClientDetailPage({
               </CardContent>
             </Card>
 
-            <Card className="border-0 shadow-sm">
+            <Card className={PANEL}>
               <CardContent className="p-6">
                 <h3 className="font-semibold text-gray-900 mb-4">Account Details</h3>
                 <div className="space-y-4">
