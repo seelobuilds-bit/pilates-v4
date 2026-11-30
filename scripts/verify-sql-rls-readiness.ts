@@ -920,6 +920,14 @@ const readinessChecks: SqlReadinessCheck[] = [
     ],
   },
   {
+    sqlFile: "prisma/sql/add_studio_assistant.sql",
+    probes: [
+      { kind: "table", table: "StudioAssistantRun" },
+      { kind: "index", name: "StudioAssistantRun_studioId_createdAt_idx" },
+      { kind: "index", name: "StudioAssistantRun_studioId_userId_conversationId_createdAt_idx" },
+    ],
+  },
+  {
     sqlFile: "prisma/sql/add_vault_video_mux.sql",
     probes: [
       { kind: "column", table: "VaultLesson", column: "muxAssetId" },

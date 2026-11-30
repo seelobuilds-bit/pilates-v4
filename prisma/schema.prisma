@@ -7240,3 +7240,30 @@ model AdEditPlan {
   @@index([studioId, createdAt])
   @@index([runId])
 }
+
+/// One question a studio owner asked their assistant: what it looked up and what it cost.
+/// Written by the server only. Read for the monthly spending limit and for support.
+model StudioAssistantRun {
+  id               String   @id @default(cuid())
+  studioId         String
+  userId           String
+  conversationId   String
+  question         String
+  answer           String?
+  /// DONE | FAILED | LIMIT | DECLINED
+  status           String   @default("DONE")
+  /// [{ name, input, ok, ms }]: every look-up the assistant made for this question.
+  toolCalls        Json?
+  model            String?
+  inputTokens      Int      @default(0)
+  outputTokens     Int      @default(0)
+  cacheReadTokens  Int      @default(0)
+  cacheWriteTokens Int      @default(0)
+  /// Millionths of a US dollar.
+  costMicroUsd     Int      @default(0)
+  durationMs       Int?
+  createdAt        DateTime @default(now())
+
+  @@index([studioId, createdAt])
+  @@index([studioId, userId, conversationId, createdAt])
+}

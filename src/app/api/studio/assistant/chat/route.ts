@@ -1,0 +1,140 @@
+import { NextRequest, NextResponse } from "next/server"
+import { z } from "zod"
+import {
+  ASSISTANT_NO_STORE,
+  assistantMonthlyLimitMicroUsd,
+  isAssistantConfigured,
+  isAssistantOwner,
+  isMissingAssistantTable,
+  requireAssistantOwner,
+} from "@/lib/assistant/access"
+import {
+  assistantSpendThisMonthMicroUsd,
+  isAssistantBusyForStudio,
+  loadAssistantHistory,
+  recordAssistantRun,
+} from "@/lib/assistant/log"
+import { emptyAssistantUsage } from "@/lib/assistant/pricing"
+import { assistantStudioContext } from "@/lib/assistant/prompt"
+import { assistantModel, runAssistantTurn, type AssistantEvent } from "@/lib/assistant/run"
+import { db } from "@/lib/db"
+
+export const dynamic = "force-dynamic"
+// A big studio's report can take a while to build, and the answer is written after it.
+export const maxDuration = 120
+const LOOP_BUDGET_MS = 95_000
+
+const Body = z.object({
+  question: z.string().trim().min(1).max(2000),
+  conversationId: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/),
+})
+
+type WireEvent = AssistantEvent | { t: "done"; status: string } | { t: "error"; text: string }
+
+// POST: one question from the owner. The answer comes back a line at a time (one JSON object
+// per line) so the words appear as they are written.
+export async function POST(request: NextRequest) {
+  const owner = await requireAssistantOwner()
+  if (!isAssistantOwner(owner)) return owner
+
+  const parsed = Body.safeParse(await request.json().catch(() => null))
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Type a question first (up to 2,000 characters)." }, { status: 400, headers: ASSISTANT_NO_STORE })
+  }
+  const { question, conversationId } = parsed.data
+  if (!isAssistantConfigured()) {
+    return NextResponse.json({ error: "The assistant isn't set up yet. Ask CURRENT to finish the set-up." }, { status: 503, headers: ASSISTANT_NO_STORE })
+  }
+
+  const started = Date.now()
+  let history: Awaited<ReturnType<typeof loadAssistantHistory>>
+  let limitReached: boolean
+  let busy: boolean
+  let studio: { name: string; stripeCurrency: string | null; timezone: string | null } | null
+  try {
+    const [spent, limit, busyNow, past, studioRow] = await Promise.all([
+      assistantSpendThisMonthMicroUsd(owner.studioId),
+      assistantMonthlyLimitMicroUsd(owner.studioId),
+      isAssistantBusyForStudio(owner.studioId),
+      loadAssistantHistory(owner, conversationId),
+      db.studio.findUnique({ where: { id: owner.studioId }, select: { name: true, stripeCurrency: true, timezone: true } }),
+    ])
+    limitReached = spent >= limit
+    busy = busyNow
+    history = past
+    studio = studioRow
+  } catch (error) {
+    if (isMissingAssistantTable(error)) {
+      return NextResponse.json({ error: "The assistant needs a database update before it can be used. Ask CURRENT to finish the set-up." }, { status: 409, headers: ASSISTANT_NO_STORE })
+    }
+    console.error("[assistant]", error instanceof Error ? `${error.name}: ${error.message}` : "unknown error")
+    return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 500, headers: ASSISTANT_NO_STORE })
+  }
+  if (!studio) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+
+  const encoder = new TextEncoder()
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      let open = true
+      const send = (event: WireEvent) => {
+        if (!open) return
+        try {
+          controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`))
+        } catch {
+          open = false
+        }
+      }
+
+      if (limitReached || busy) {
+        const text = limitReached
+          ? "This studio has reached its assistant limit for the month. It starts again on the 1st. In the meantime, tap \"Talk to the CURRENT team\" above and a person will help."
+          : "That's a lot of questions in one hour. Give me a few minutes, or tap \"Talk to the CURRENT team\" above."
+        send({ t: "delta", text })
+        // Awaited: nothing is left running after the reply has gone.
+        await recordAssistantRun({ owner, conversationId, question, answer: text, status: "LIMIT", toolCalls: [], model: null, usage: emptyAssistantUsage(), durationMs: Date.now() - started }).catch(() => null)
+        send({ t: "done", status: "LIMIT" })
+        controller.close()
+        return
+      }
+
+      try {
+        const result = await runAssistantTurn({
+          studioId: owner.studioId,
+          studioContext: assistantStudioContext({ name: studio.name, currency: studio.stripeCurrency, timeZone: studio.timezone }),
+          history,
+          question,
+          emit: send,
+          signal: request.signal,
+          deadline: started + LOOP_BUDGET_MS,
+        })
+        // The record is written before the reply ends, so no work outlives the request.
+        await recordAssistantRun({
+          owner,
+          conversationId,
+          question,
+          answer: result.answer || null,
+          status: result.status,
+          toolCalls: result.toolCalls,
+          model: result.model,
+          usage: result.usage,
+          durationMs: Date.now() - started,
+        }).catch((error) => console.error("[assistant] could not save the record", error instanceof Error ? error.message : error))
+        send({ t: "done", status: result.status })
+      } catch (error) {
+        console.error("[assistant]", error instanceof Error ? `${error.name}: ${error.message}` : "unknown error")
+        await recordAssistantRun({ owner, conversationId, question, answer: null, status: "FAILED", toolCalls: [], model: assistantModel(), usage: emptyAssistantUsage(), durationMs: Date.now() - started }).catch(() => null)
+        send({ t: "error", text: "Something went wrong. Please try again." })
+      } finally {
+        try {
+          controller.close()
+        } catch {
+          // Already closed by the browser going away.
+        }
+      }
+    },
+  })
+
+  return new Response(stream, {
+    headers: { ...ASSISTANT_NO_STORE, "Content-Type": "application/x-ndjson; charset=utf-8", "X-Accel-Buffering": "no" },
+  })
+}

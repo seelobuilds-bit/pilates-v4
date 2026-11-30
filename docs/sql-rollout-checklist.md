@@ -4,6 +4,7 @@ Keep this as the source of truth when rolling recent wave work to production.
 
 ## Pending: Ads clip library and edit plans (29 November 2026)
 Additive and safe to run twice. Apply to staging, then production, before the code deploys.
+- `prisma/sql/add_studio_assistant.sql` - new `StudioAssistantRun` table (RLS on, anon/authenticated revoked): one row per question a studio owner asks their assistant, with what it looked up and what it cost. Only written for a studio with `staff.ownerAssistant` switched on (off everywhere by default). If the code lands first nothing breaks: the assistant says it needs a database update and the help bubble stays as it was.
 - `prisma/sql/add_ads_content_library.sql` - new `AdClip`, `AdPlanRun` and `AdEditPlan` tables (RLS on, anon/authenticated revoked): the clips a studio uploads for making ads, and the edit plans written from them. Only Marketing > Ads reads them, and only for a studio with `ads.contentLibrary` switched on (off everywhere by default). If the code lands first nothing breaks: the page says it needs a database update. Nothing here talks to Meta or spends money.
 
 ## Pending: Photos for classes and studios (29 November 2026)
