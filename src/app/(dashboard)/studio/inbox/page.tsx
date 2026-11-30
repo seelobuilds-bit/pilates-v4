@@ -1292,7 +1292,7 @@ export default function InboxPage() {
                         fetchSocialMessages(conv.account.id, conv.platformUserId)
                       }
                     }}
-                    className={`p-4 border-b border-gray-100 cursor-pointer hover:bg-gray-50 transition-colors ${
+                    className={`p-4 border-b border-b-gray-100 cursor-pointer hover:bg-gray-50 transition-colors ${
                       selectedSocialConv?.conversationKey === conv.conversationKey ? 'bg-violet-50 border-l-4 border-l-studio-deep' : ''
                     } ${conv.unreadCount > 0 ? 'bg-violet-50/50' : ''}`}
                   >
