@@ -262,6 +262,9 @@ jobs:
       - name: Cancellation credit funding regression
         run: pnpm test:cancellation:credit-funding
 
+      - name: Old-balance credit cancel return regression
+        run: pnpm test:cancellation:old-balance-credit
+
       - name: Customer cancellation safety regression
         run: pnpm test:cancellation:safety
 

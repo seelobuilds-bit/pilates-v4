@@ -2481,6 +2481,89 @@ export async function decrementClientCreditGrant(
  * retaining its location, plan, payment, and expiry. The canonical reversal
  * ledger reason makes the operation idempotent for each booking.
  */
+export const OLD_BALANCE_CREDIT_RETURN_SOURCE = "old_balance_cancellation_return"
+
+/**
+ * The spend paths only debit the stored count (Client.credits or the
+ * per-location balance row) while that scope has no credit records at all,
+ * and those debits carry no grant, payment or membership plan. Such a debit
+ * is therefore an old-balance credit and can be given back exactly.
+ */
+function isPlainOldBalanceDebit(
+  studio: StudioCreditMode,
+  debit: {
+    paymentId: string | null
+    clientBookingPlanId: string | null
+    clientCreditGrantId: string | null
+    locationId: string | null
+  }
+) {
+  if (debit.clientCreditGrantId || debit.paymentId || debit.clientBookingPlanId) return false
+  return !usesLocationScopedCredits(studio) || Boolean(debit.locationId)
+}
+
+/**
+ * Give an old-balance credit back where it came from. While the scope still
+ * has no credit records the stored count is the live balance, so add it back
+ * there (the exact inverse of the spend). Once a first record exists, the
+ * stored count has been turned into a "Legacy balance" record
+ * (materializeLegacyBalanceBeforeFirstGrant), so give the credit back as the
+ * same kind of record: one credit, no payment, no expiry, as it was.
+ * The caller writes the single reversal ledger row that makes replays no-ops.
+ */
+async function returnOldBalanceDebit(
+  tx: CreditTx,
+  input: {
+    studio: StudioCreditMode
+    studioId: string
+    clientId: string
+    locationId: string | null
+    bookingId: string
+    source: string
+    amount: number
+  }
+) {
+  const locationScoped = usesLocationScopedCredits(input.studio)
+  // Same boundary lock as the spend path and the first-grant writer, so the
+  // stored count cannot become a record half way through this return.
+  await lockClientCreditGrantTransition(tx, { ...input, locationScoped })
+  const grantHistory = await tx.clientCreditGrant.count({
+    where: {
+      studioId: input.studioId,
+      clientId: input.clientId,
+      ...(locationScoped ? { locationId: input.locationId } : {}),
+    },
+  })
+
+  if (grantHistory === 0) {
+    const balanceAfter = await updateFastBalance(tx, { ...input, delta: input.amount })
+    return { grantId: null, balanceAfter }
+  }
+
+  const grant = await tx.clientCreditGrant.create({
+    data: {
+      studioId: input.studioId,
+      clientId: input.clientId,
+      locationId: locationScoped ? input.locationId : null,
+      kind: ClientCreditGrantKind.LEGACY,
+      title: locationScoped ? "Legacy location credit balance" : "Legacy credit balance",
+      totalCredits: input.amount,
+      remainingCredits: input.amount,
+      startsAt: new Date(),
+      source: OLD_BALANCE_CREDIT_RETURN_SOURCE,
+      metadata: {
+        returnedOldBalanceCredit: true,
+        originalBookingId: input.bookingId,
+        cancellationSource: input.source,
+      },
+    },
+    select: { id: true },
+  })
+  await updateFastBalance(tx, { ...input, delta: input.amount })
+  const balanceAfter = await reconcileFastBalanceWithActiveGrants(tx, input)
+  return { grantId: grant.id, balanceAfter }
+}
+
 export async function reverseClientCreditDebitForBooking(
   tx: BookingCreditReversalTx,
   input: {
@@ -2677,12 +2760,23 @@ export async function reverseClientCreditDebitForBooking(
         locationId,
       })
     }
+  } else if (isPlainOldBalanceDebit(input.studio, debit)) {
+    const returned = await returnOldBalanceDebit(tx, {
+      studio: input.studio,
+      studioId: input.studioId,
+      clientId: input.clientId,
+      locationId,
+      bookingId: input.bookingId,
+      source: input.source,
+      amount: requestedRestoreAmount,
+    })
+    grantId = returned.grantId
+    balanceAfter = returned.balanceAfter
   } else {
-    // A debit row without clientCreditGrantId does not prove which entitlement
-    // funded the booking. It may belong to an ended/refunded membership, and
-    // its cached balance may contain unrelated value. Record a zero-delta
-    // idempotency marker and require staff review; never migrate the cache or
-    // mint a payment-independent, no-expiry replacement grant.
+    // A debit row without clientCreditGrantId that also names a payment or a
+    // membership plan came from older purchase code: it may belong to an
+    // ended/refunded membership. Record a zero-delta idempotency marker and
+    // require staff review; never mint replacement value for it.
     restoredAmount = 0
     creditNotRestoredReason = "LEGACY_SCOPE_UNPROVABLE"
     balanceAfter = await getClientCreditBalance(tx, {

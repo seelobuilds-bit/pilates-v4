@@ -710,17 +710,25 @@ export async function POST(request: NextRequest) {
     const buildCancellationAudit = (input: {
       isCreditBooking: boolean
       isUnsettledFutureReservation: boolean
+      // What really happened to the credit, once known (the note must match it).
+      refundStatus?: CancellationRefundStatus
+      creditNotRestoredReason?: CreditNotRestoredReason | null
+      expiredCreditReplaced?: boolean
     }) =>
       [
         `Client cancelled via mobile (${cancellationType})`,
         `hoursUntilClass=${Math.round(hoursUntilClass * 10) / 10}`,
         `nonRefundableWindowHours=${nonRefundableCancellationHours}`,
-        `refundStatus=${refundStatus}`,
+        `refundStatus=${input.refundStatus || refundStatus}`,
         `refundAmount=${refundAmount.toFixed(2)}`,
         input.isCreditBooking ? "creditBooking=true" : null,
         hasRestorableUntrackedCreditBooking ? "untrackedImportedCreditBooking=true" : null,
         input.isUnsettledFutureReservation ? "membershipFutureReservation=true" : null,
         refundReference ? `refundReference=${refundReference}` : null,
+        input.expiredCreditReplaced ? "expiredCreditReplaced=true" : null,
+        input.creditNotRestoredReason
+          ? `creditNotRestoredReason=${input.creditNotRestoredReason}`
+          : null,
       ]
         .filter(Boolean)
         .join("; ")
@@ -828,23 +836,27 @@ export async function POST(request: NextRequest) {
       ) {
         return { kind: "PAYMENT_NOT_CREDIT_ELIGIBLE" as const }
       }
-      const cancellationAudit = buildCancellationAudit({
+      const cancellationAuditInput = {
         isCreditBooking:
           currentFunding.isCreditFundedBooking ||
           hasRestorableUntrackedCreditBooking,
         isUnsettledFutureReservation:
           currentFunding.isUnsettledFutureCreditReservation,
-      })
+      }
+      const cancellationAudit = buildCancellationAudit(cancellationAuditInput)
+      const cancelledAt = new Date()
+      const noteWithAudit = (audit: string) =>
+        currentBooking.notes
+          ? `${currentBooking.notes}\n[${cancelledAt.toISOString()}] ${audit}`
+          : `[${cancelledAt.toISOString()}] ${audit}`
 
       const updatedBooking = await tx.booking.update({
         where: { id: booking.id },
         data: {
           status: "CANCELLED",
-          cancelledAt: new Date(),
+          cancelledAt,
           cancellationReason: cancellationAudit,
-          notes: currentBooking.notes
-            ? `${currentBooking.notes}\n[${new Date().toISOString()}] ${cancellationAudit}`
-            : `[${new Date().toISOString()}] ${cancellationAudit}`,
+          notes: noteWithAudit(cancellationAudit),
         },
         select: {
           id: true,
@@ -916,6 +928,25 @@ export async function POST(request: NextRequest) {
         } else {
           creditNotRestoredReason = "LEGACY_SCOPE_UNPROVABLE"
         }
+      }
+
+      if (creditNotRestoredReason || expiredCreditReplaced) {
+        // The note was written before the credit step; correct it so it says
+        // what really happened (credit not given back, or a replacement credit).
+        const settledAudit = buildCancellationAudit({
+          ...cancellationAuditInput,
+          refundStatus: creditNotRestoredReason ? "CREDIT_FORFEITED" : undefined,
+          creditNotRestoredReason,
+          expiredCreditReplaced,
+        })
+        await tx.booking.update({
+          where: { id: updatedBooking.id },
+          data: {
+            cancellationReason: settledAudit,
+            notes: noteWithAudit(settledAudit),
+          },
+          select: { id: true },
+        })
       }
 
       return {
