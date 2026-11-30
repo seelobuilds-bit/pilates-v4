@@ -923,6 +923,8 @@ const readinessChecks: SqlReadinessCheck[] = [
     sqlFile: "prisma/sql/add_studio_assistant.sql",
     probes: [
       { kind: "table", table: "StudioAssistantRun" },
+      { kind: "table", table: "StudioAssistantReport" },
+      { kind: "index", name: "StudioAssistantReport_studioId_createdAt_idx" },
       { kind: "index", name: "StudioAssistantRun_studioId_createdAt_idx" },
       { kind: "index", name: "StudioAssistantRun_studioId_userId_conversationId_createdAt_idx" },
     ],

@@ -6,6 +6,7 @@ import { db } from "@/lib/db"
 import { buildStoryFonts, contrastRatio, mixColors, parseHexColor } from "@/lib/instagram-stories/design"
 import { loadBrandFontData, prepareStoryLogo } from "@/lib/instagram-stories/render"
 import { periodLabel, type AssistantPeriodDays, type StudioReportPayload } from "./figures"
+import type { ReportSection, ReportSpec } from "./report-spec"
 
 // The assistant's PDF reports, drawn in the studio's own look: its logo, its colours and its
 // two fonts. Built on request from the Reports figures; nothing is stored. If a font or the
@@ -409,3 +410,257 @@ export async function buildChurnRetentionPdf(input: {
 
   return pdf.save()
 }
+
+// ---------------------------------------------------------------------------------------------
+// A report on any topic, from the outline Breeze writes (report-spec.ts).
+
+const FOOT = 58
+
+function looksNumeric(value: string) {
+  return /^[\s€£$+\-−]*[\d][\d,.\s]*\s*(%|k|m|hrs?|h|days?|classes|clients|x)?$/i.test(value.trim())
+}
+
+function niceCeiling(value: number) {
+  if (value <= 0) return 1
+  const power = Math.pow(10, Math.floor(Math.log10(value)))
+  for (const step of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (value <= step * power) return step * power
+  return 10 * power
+}
+
+function formatPoint(value: number, prefix = "", suffix = "") {
+  const rounded = Math.abs(value) >= 100 ? Math.round(value) : Math.round(value * 10) / 10
+  return `${prefix}${rounded.toLocaleString("en-GB")}${suffix}`
+}
+
+function drawHighlights(sheet: Sheet, highlights: NonNullable<ReportSpec["highlights"]>) {
+  const { fonts, brand } = sheet
+  const perRow = highlights.length <= 4 ? highlights.length : highlights.length <= 6 ? 3 : 4
+  const gap = 10
+  const width = (CONTENT_W - gap * (perRow - 1)) / perRow
+  for (let start = 0; start < highlights.length; start += perRow) {
+    sheet.need(84)
+    highlights.slice(start, start + perRow).forEach((tile, index) => {
+      const x = MARGIN + index * (width + gap)
+      sheet.rect(x, sheet.y, width, 72, brand.canvas, 8)
+      sheet.text(fitText(fonts.bold, tile.label, 9, width - 22), x + 12, 9, fonts.bold, brand.muted, { top: sheet.y + 12 })
+      const valueSize = fonts.display.widthOfTextAtSize(safeText(fonts.display, tile.value), 23) > width - 22 ? 17 : 23
+      sheet.text(fitText(fonts.display, tile.value, valueSize, width - 22), x + 12, valueSize, fonts.display, start === 0 && index === 0 ? brand.accent : brand.ink, { top: sheet.y + (valueSize === 23 ? 27 : 31) })
+      if (tile.note) sheet.text(fitText(fonts.body, tile.note, 8, width - 22), x + 12, 8, fonts.body, brand.muted, { top: sheet.y + 56 })
+    })
+    sheet.y += 72 + gap
+  }
+  sheet.y += 12
+}
+
+function drawInsights(sheet: Sheet, insights: string[]) {
+  const { fonts, brand } = sheet
+  const width = CONTENT_W - 40
+  const wrapped = insights.map((insight) => wrapText(fonts.body, insight, 10, width))
+  const height = wrapped.reduce((sum, lines) => sum + lines.length * 14.5 + 5, 0) + 17
+  sheet.need(Math.min(height, 260))
+  const top = sheet.y
+  sheet.rect(MARGIN, top, CONTENT_W, height, brand.canvas, 8)
+  sheet.rect(MARGIN, top, 3, height, brand.accent)
+  sheet.y = top + 12
+  for (const lines of wrapped) {
+    sheet.rect(MARGIN + 16, sheet.y + 3.5, 4, 4, brand.accent, 2)
+    for (const line of lines) {
+      sheet.text(line, MARGIN + 28, 10, fonts.body, brand.ink)
+      sheet.y += 14.5
+    }
+    sheet.y += 5
+  }
+  sheet.y = top + height + 14
+}
+
+function drawBarChart(sheet: Sheet, chart: NonNullable<ReportSection["chart"]>) {
+  // A bar chart shows up to 24 bars (two columns of 12), so it always fits one page; the table carries the rest.
+  const points = chart.points.slice(0, 24)
+  const max = niceCeiling(Math.max(...points.map((point) => Math.abs(point.value)), 0))
+  const columns = points.length > 12 ? 2 : 1
+  const columnW = columns === 2 ? (CONTENT_W - 28) / 2 : CONTENT_W * 0.78
+  const perColumn = Math.ceil(points.length / columns)
+  sheet.need(perColumn * 27 + 6)
+  const top = sheet.y
+  let bottom = top
+  for (let column = 0; column < columns; column += 1) {
+    sheet.y = top
+    sheet.bars(
+      points.slice(column * perColumn, (column + 1) * perColumn).map((point) => ({ label: point.label, value: Math.abs(point.value), valueText: formatPoint(point.value, chart.prefix, chart.suffix) })),
+      MARGIN + column * (columnW + 28),
+      columnW,
+      max
+    )
+    bottom = Math.max(bottom, sheet.y)
+  }
+  sheet.y = bottom + 4
+}
+
+function drawLineChart(sheet: Sheet, chart: NonNullable<ReportSection["chart"]>) {
+  const { fonts, brand } = sheet
+  const plotH = 132
+  sheet.need(plotH + 40)
+  const values = chart.points.map((point) => point.value)
+  const max = niceCeiling(Math.max(...values, 0))
+  const labelW = Math.max(...[0, max / 2, max].map((tick) => fonts.body.widthOfTextAtSize(formatPoint(tick, chart.prefix, chart.suffix), 8))) + 8
+  const left = MARGIN + labelW
+  const width = CONTENT_W - labelW - 6
+  const top = sheet.y + 6
+  const yFor = (value: number) => top + plotH - (Math.max(0, value) / max) * plotH
+  for (const tick of [0, max / 2, max]) {
+    sheet.rect(left, yFor(tick), width, 0.6, brand.line)
+    sheet.text(formatPoint(tick, chart.prefix, chart.suffix), left - 6, 8, fonts.body, brand.muted, { right: true, top: yFor(tick) - 3 })
+  }
+  const xFor = (index: number) => left + (chart.points.length === 1 ? width / 2 : (index / (chart.points.length - 1)) * width)
+  for (let index = 1; index < chart.points.length; index += 1) {
+    sheet.page.drawLine({
+      start: { x: xFor(index - 1), y: PAGE_H - yFor(values[index - 1]) },
+      end: { x: xFor(index), y: PAGE_H - yFor(values[index]) },
+      thickness: 1.8,
+      color: color(brand.accent),
+    })
+  }
+  const last = chart.points.length - 1
+  sheet.page.drawCircle({ x: xFor(last), y: PAGE_H - yFor(values[last]), size: 3.2, color: color(brand.accent) })
+  sheet.text(formatPoint(values[last], chart.prefix, chart.suffix), xFor(last) - 6, 8.5, fonts.bold, brand.ink, { right: true, top: Math.max(top, yFor(values[last]) - 14) })
+  // First, middle and last labels: enough to read the dates without crowding.
+  const marks = [...new Set([0, Math.floor(last / 2), last])]
+  marks.forEach((index) => {
+    const label = fitText(fonts.body, chart.points[index].label, 8, 90)
+    const labelWidth = fonts.body.widthOfTextAtSize(label, 8)
+    const x = index === 0 ? left : index === last ? left + width - labelWidth : xFor(index) - labelWidth / 2
+    sheet.text(label, x, 8, fonts.body, brand.muted, { top: top + plotH + 7 })
+  })
+  sheet.y = top + plotH + 24
+}
+
+function drawTable(sheet: Sheet, table: NonNullable<ReportSection["table"]>) {
+  const { fonts, brand } = sheet
+  const count = table.columns.length
+  const rows = table.rows.map((row) => Array.from({ length: count }, (_, index) => row[index] ?? ""))
+  const size = count > 6 ? 8.5 : 9.5
+  const rightAligned = table.columns.map((_, index) => index > 0 && rows.every((row) => !row[index] || looksNumeric(row[index])))
+  // Each column asks for the width of its widest cell (capped); the first column takes what is left over.
+  const natural = table.columns.map((title, index) =>
+    Math.min(index === 0 ? 220 : 130, Math.max(fonts.bold.widthOfTextAtSize(safeText(fonts.bold, title), 8.5), ...rows.slice(0, 120).map((row) => fonts.body.widthOfTextAtSize(safeText(fonts.body, row[index]), size))) + 14)
+  )
+  const total = natural.reduce((sum, width) => sum + width, 0)
+  const widths = total > CONTENT_W ? natural.map((width) => (width / total) * CONTENT_W) : natural.map((width, index) => (index === 0 ? width + (CONTENT_W - total) : width))
+  const starts = widths.map((_, index) => MARGIN + widths.slice(0, index).reduce((sum, width) => sum + width, 0))
+  const cell = (text: string, index: number, font: PDFFont, textSize: number, hex: string) => {
+    const fitted = fitText(font, text, textSize, widths[index] - 10)
+    if (rightAligned[index]) sheet.text(fitted, starts[index] + widths[index] - 4, textSize, font, hex, { right: true })
+    else sheet.text(fitted, starts[index], textSize, font, hex)
+  }
+  const head = () => {
+    table.columns.forEach((title, index) => cell(title, index, fonts.bold, 8.5, brand.muted))
+    sheet.y += 14
+    sheet.rule(sheet.y - 2, brand.muted)
+    sheet.y += 5
+  }
+  sheet.need(19 + Math.min(rows.length, 4) * 18)
+  head()
+  rows.forEach((row, rowIndex) => {
+    if (sheet.y + 18 > PAGE_H - FOOT) {
+      sheet.addPage()
+      head()
+    }
+    if (rowIndex % 2 === 1) sheet.rect(MARGIN - 4, sheet.y - 3.5, CONTENT_W + 8, 17, brand.canvas)
+    row.forEach((value, index) => cell(value, index, index === 0 ? fonts.bold : fonts.body, size, brand.ink))
+    sheet.y += 17
+  })
+  sheet.y += 6
+  if (table.note) {
+    sheet.paragraph(table.note, 8.5, fonts.body, brand.muted)
+    sheet.y += 2
+  }
+}
+
+export async function buildCustomReportPdf(input: { brand: Brand; spec: ReportSpec; timeZone: string; now?: Date }): Promise<Uint8Array> {
+  const { brand, spec, timeZone } = input
+  const pdf = await PDFDocument.create()
+  pdf.registerFontkit(fontkit)
+  pdf.setTitle(`${spec.title} - ${brand.studioName}`)
+  pdf.setAuthor(brand.studioName)
+  pdf.setCreator("CURRENT")
+  const fonts = await embedFonts(pdf, brand)
+  const sheet = new Sheet(pdf, fonts, brand)
+
+  // Header band in the studio's own background colour, with its logo (or its name).
+  const titleLines = wrapText(fonts.display, spec.title, 26, CONTENT_W).slice(0, 2)
+  const bandH = 142 + (titleLines.length - 1) * 31
+  sheet.rect(0, 0, PAGE_W, bandH, brand.canvas)
+  sheet.rect(0, bandH, PAGE_W, 3, brand.accent)
+  let logo: PDFImage | null = null
+  if (brand.logoPng && brand.logoSize) {
+    try {
+      logo = await pdf.embedPng(brand.logoPng)
+    } catch {
+      logo = null
+    }
+  }
+  if (logo && brand.logoSize) {
+    const scale = Math.min(40 / brand.logoSize.height, 170 / brand.logoSize.width)
+    sheet.page.drawImage(logo, { x: MARGIN, y: PAGE_H - 34 - brand.logoSize.height * scale, width: brand.logoSize.width * scale, height: brand.logoSize.height * scale })
+  } else {
+    sheet.text(fitText(fonts.display, brand.studioName, 20, 300), MARGIN, 20, fonts.display, brand.accent, { top: 40 })
+  }
+  const prepared = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone }).format(input.now ?? new Date())
+  sheet.text(`Prepared ${prepared}`, PAGE_W - MARGIN, 9, fonts.body, brand.muted, { right: true, top: 44 })
+  titleLines.forEach((line, index) => sheet.text(line, MARGIN, 26, fonts.display, brand.ink, { top: 88 + index * 31 }))
+  sheet.text(fitText(fonts.body, spec.period, 10, CONTENT_W), MARGIN, 10, fonts.body, brand.muted, { top: 118 + (titleLines.length - 1) * 31 })
+  sheet.y = bandH + 26
+
+  sheet.paragraph(spec.summary, 11.5, fonts.body, brand.ink)
+  sheet.y += 14
+  if (spec.highlights?.length) drawHighlights(sheet, spec.highlights)
+
+  for (const section of spec.sections) {
+    // A heading never sits alone at the foot of a page: it moves over with the first thing under it.
+    const firstBlock = section.text
+      ? 60
+      : section.chart
+        ? section.chart.kind === "line" && section.chart.points.length > 1
+          ? 190
+          : Math.ceil(Math.min(section.chart.points.length, 24) / (section.chart.points.length > 12 ? 2 : 1)) * 27 + 16
+        : section.table
+          ? 100
+          : 80
+    sheet.need(46 + firstBlock)
+    sheet.rect(MARGIN, sheet.y + 2, 18, 2.5, brand.accent)
+    sheet.y += 12
+    for (const line of wrapText(fonts.display, section.heading, 16, CONTENT_W)) {
+      sheet.text(line, MARGIN, 16, fonts.display, brand.ink)
+      sheet.y += 22
+    }
+    sheet.y += 4
+    if (section.text) {
+      for (const line of wrapText(fonts.body, section.text, 10.5, CONTENT_W)) {
+        if (sheet.y + 16 > PAGE_H - FOOT) sheet.addPage()
+        sheet.text(line, MARGIN, 10.5, fonts.body, brand.ink)
+        sheet.y += 15.5
+      }
+      sheet.y += 8
+    }
+    if (section.chart) {
+      if (section.chart.kind === "line" && section.chart.points.length > 1) drawLineChart(sheet, section.chart)
+      else drawBarChart(sheet, section.chart)
+      if (section.chart.caption) {
+        sheet.paragraph(section.chart.caption, 8.5, fonts.body, brand.muted)
+      }
+      sheet.y += 10
+    }
+    if (section.table) drawTable(sheet, section.table)
+    if (section.insights?.length) drawInsights(sheet, section.insights)
+    sheet.y += 10
+  }
+
+  sheet.pages.forEach((page, index) => {
+    sheet.page = page
+    sheet.rule(PAGE_H - 46, brand.line)
+    sheet.text(fitText(fonts.body, `${brand.studioName}  ·  ${spec.title}  ·  ${spec.period}`, 7.5, CONTENT_W - 70), MARGIN, 7.5, fonts.body, brand.muted, { top: PAGE_H - 38 })
+    sheet.text(`Page ${index + 1} of ${sheet.pages.length}`, PAGE_W - MARGIN, 7.5, fonts.body, brand.muted, { right: true, top: PAGE_H - 38 })
+  })
+  return pdf.save()
+}
+

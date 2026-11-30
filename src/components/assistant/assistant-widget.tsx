@@ -77,7 +77,7 @@ function newId() {
 }
 
 function isReportUrl(url: string) {
-  return /^\/api\/studio\/assistant\/reports\/[a-z-]+\?days=\d{1,3}$/.test(url)
+  return /^\/api\/studio\/assistant\/reports\/[a-z0-9-]+(\?days=\d{1,3})?$/.test(url)
 }
 
 function Inline({ parts }: { parts: AssistantInline[] }) {
