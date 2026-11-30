@@ -74,7 +74,7 @@ export const staffFeatures = [
     area: "staff",
     type: "boolean",
     default: false,
-    label: "Studio assistant for the owner",
+    label: "Breeze: the studio assistant for the owner",
     description: "Replaces the help bubble in the owner's dashboard with the studio's own assistant: it answers questions about this studio's figures (the same numbers as Reports), links to the right page and makes a churn and retention PDF in the studio's look. It can only read, and only this studio. Talk to the CURRENT team stays one tap away. Owners only. Needs the Claude key set up by CURRENT. Off leaves the help bubble exactly as it was.",
   },
   {
@@ -85,7 +85,7 @@ export const staffFeatures = [
     min: 1,
     max: 500,
     unit: "US dollars a month",
-    label: "Studio assistant: monthly spending limit",
+    label: "Breeze: monthly spending limit",
     description: "The most CURRENT will spend on this studio's assistant in a calendar month. A question costs a few cents. When the limit is reached the assistant says so and the CURRENT team chat keeps working.",
   },
 ] as const satisfies readonly StudioFeatureDefinition[]

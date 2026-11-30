@@ -119,7 +119,7 @@ export async function runAssistantTurn(input: {
       answer += stepText
 
       if (message.stop_reason === "refusal") {
-        const text = "I can't help with that one. If you need a hand, tap \"Talk to the CURRENT team\" above."
+        const text = "That one's outside what I can help with. If you need a hand, tap \"Talk to the CURRENT team\" above."
         if (!answer) input.emit({ t: "delta", text })
         return { status: "DECLINED", answer: answer || text, model: servedBy, usage, toolCalls }
       }
