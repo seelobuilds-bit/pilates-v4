@@ -1,7 +1,7 @@
 import type Anthropic from "@anthropic-ai/sdk"
 import { z } from "zod"
 import {
-  ASSISTANT_PERIOD_DAYS,
+  ASSISTANT_MAX_DAYS,
   ASSISTANT_SECTIONS,
   loadStudioReportForAssistant,
   periodLabel,
@@ -26,7 +26,7 @@ export type AssistantToolContext = {
   showFile: (card: AssistantFileCard) => void
 }
 
-const DAYS_SCHEMA = z.union([z.literal(7), z.literal(30), z.literal(90), z.literal(365)])
+const DAYS_SCHEMA = z.number().int().min(1).max(ASSISTANT_MAX_DAYS)
 const FiguresInput = z.object({ section: z.enum(ASSISTANT_SECTIONS), days: DAYS_SCHEMA })
 const ReportInput = z.object({ report: z.enum(["churn_retention"]), days: DAYS_SCHEMA })
 
@@ -34,7 +34,7 @@ export const ASSISTANT_TOOLS: Anthropic.Beta.BetaTool[] = [
   {
     name: "get_studio_figures",
     description:
-      "Reads this studio's figures for one of the Reports page's periods, all locations. These are exactly the numbers the owner sees on Reports. " +
+      "Reads this studio's figures for any number of days back from today (up to a year), all locations. These are exactly the numbers the owner sees on Reports. " +
       "Sections: overview (the headline numbers of every part, a good first call), revenue, clients (total, new, active, churned), " +
       "retention (churn rate and how it is defined, at-risk clients, why people cancel, how long clients stay), classes (fill rate, by class and by day), " +
       "bookings (bookings, cancellations, late cancellations, no-shows), instructors, marketing (emails and campaigns), trends (day-by-day series). " +
@@ -44,7 +44,7 @@ export const ASSISTANT_TOOLS: Anthropic.Beta.BetaTool[] = [
       type: "object",
       properties: {
         section: { type: "string", enum: [...ASSISTANT_SECTIONS] },
-        days: { type: "integer", enum: [...ASSISTANT_PERIOD_DAYS], description: "The period: the last 7, 30, 90 or 365 days. No other periods exist yet." },
+        days: { type: "integer", description: "How many days back from today, any whole number from 1 to 365 (60 for the last two months, 14 for a fortnight, 365 for a year)." },
       },
       required: ["section", "days"],
       additionalProperties: false,
@@ -61,7 +61,7 @@ export const ASSISTANT_TOOLS: Anthropic.Beta.BetaTool[] = [
       type: "object",
       properties: {
         report: { type: "string", enum: ["churn_retention"] },
-        days: { type: "integer", enum: [...ASSISTANT_PERIOD_DAYS] },
+        days: { type: "integer", description: "How many days back from today, 1 to 365." },
       },
       required: ["report", "days"],
       additionalProperties: false,
@@ -119,7 +119,7 @@ export type AssistantToolResult = { content: string; isError: boolean }
 export async function runAssistantTool(ctx: AssistantToolContext, name: string, input: unknown): Promise<AssistantToolResult> {
   if (name === "get_studio_figures") {
     const parsed = FiguresInput.safeParse(input)
-    if (!parsed.success) return { content: "That look-up wasn't understood. Use one of the listed sections and periods.", isError: true }
+    if (!parsed.success) return { content: "That look-up wasn't understood. Use one of the listed sections and a whole number of days from 1 to 365.", isError: true }
     const { section, days } = parsed.data
     const report = await reportFor(ctx, days)
     return {

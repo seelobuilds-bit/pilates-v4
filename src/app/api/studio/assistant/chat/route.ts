@@ -87,8 +87,8 @@ export async function POST(request: NextRequest) {
 
       if (limitReached || busy) {
         const text = limitReached
-          ? "This studio has reached its assistant limit for the month. It starts again on the 1st. In the meantime, tap \"Talk to the CURRENT team\" above and a person will help."
-          : "That's a lot of questions in one hour. Give me a few minutes, or tap \"Talk to the CURRENT team\" above."
+          ? "I've used up this month's allowance for your studio, so I'm resting until the 1st. If you need a hand before then: [Message the CURRENT team](/studio/talk-to-current)."
+          : "Phew, that's a lot of questions in one hour! Give me a few minutes to catch my breath."
         send({ t: "delta", text })
         // Awaited: nothing is left running after the reply has gone.
         await recordAssistantRun({ owner, conversationId, question, answer: text, status: "LIMIT", toolCalls: [], model: null, usage: emptyAssistantUsage(), durationMs: Date.now() - started }).catch(() => null)
