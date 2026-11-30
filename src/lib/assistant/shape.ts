@@ -47,8 +47,9 @@ export function headlineFields(section: unknown): Record<string, unknown> {
 }
 
 /** JSON for the assistant, cut down in steps until it fits. */
-export function toAssistantJson(value: unknown, maxChars = 24_000) {
-  for (const maxItems of [30, 15, 8, 4]) {
+export function toAssistantJson(value: unknown, maxChars = 60_000) {
+  // Whole lists first (every instructor, every class): a list is only cut when it truly won't fit.
+  for (const maxItems of [250, 120, 60, 30, 15, 8, 4]) {
     const json = JSON.stringify(trimForAssistant(value, { ...DEFAULT_TRIM, maxItems }))
     if (json.length <= maxChars) return json
   }
