@@ -379,8 +379,10 @@ function WaitingCard({
         <span className="mt-1 line-clamp-2 block text-sm leading-snug text-gray-600">{text || "No text"}</span>
       </span>
 
-      {/* One click to reply */}
-      <span className="hidden shrink-0 items-center self-center rounded-lg border border-gray-200 px-3 py-1.5 text-sm font-medium text-gray-700 transition-colors group-hover:border-studio-deep group-hover:bg-studio-deep group-hover:text-white sm:inline-flex">
+      {/* One click to reply. The "!" keeps the word white on hover: the dashboard's own-colour rules
+          (globals.css, .app-brand-scope .text-gray-700) would otherwise leave it dark, unreadable on a
+          black studio colour. */}
+      <span className="hidden shrink-0 items-center self-center rounded-lg border border-gray-200 px-3 py-1.5 text-sm font-medium text-gray-700 transition-colors group-hover:border-studio-deep group-hover:bg-studio-deep group-hover:!text-white sm:inline-flex">
         <CornerUpLeft className="mr-1.5 h-4 w-4" aria-hidden="true" />
         Reply
       </span>
