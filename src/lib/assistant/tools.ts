@@ -1,0 +1,162 @@
+import type Anthropic from "@anthropic-ai/sdk"
+import { z } from "zod"
+import {
+  ASSISTANT_PERIOD_DAYS,
+  ASSISTANT_SECTIONS,
+  loadStudioReportForAssistant,
+  periodLabel,
+  reportsLinkFor,
+  type AssistantPeriodDays,
+  type AssistantSection,
+  type StudioReportPayload,
+} from "./figures"
+import { headlineFields, toAssistantJson } from "./shape"
+
+// The complete list of things the assistant can do. Each one is a fixed, read-only look-up.
+// None of them takes a studio: the studio is the signed-in owner's, set by the server in `ctx`.
+// The assistant can't write its own database questions and can't change anything.
+
+export type AssistantFileCard = { title: string; subtitle: string; url: string }
+
+export type AssistantToolContext = {
+  studioId: string
+  /** One report per period per question, however many parts of it are asked for. */
+  reports: Map<number, Promise<Awaited<ReturnType<typeof loadStudioReportForAssistant>>>>
+  /** Shows a download card to the owner. */
+  showFile: (card: AssistantFileCard) => void
+}
+
+const DAYS_SCHEMA = z.union([z.literal(7), z.literal(30), z.literal(90), z.literal(365)])
+const FiguresInput = z.object({ section: z.enum(ASSISTANT_SECTIONS), days: DAYS_SCHEMA })
+const ReportInput = z.object({ report: z.enum(["churn_retention"]), days: DAYS_SCHEMA })
+
+export const ASSISTANT_TOOLS: Anthropic.Beta.BetaTool[] = [
+  {
+    name: "get_studio_figures",
+    description:
+      "Reads this studio's figures for one of the Reports page's periods, all locations. These are exactly the numbers the owner sees on Reports. " +
+      "Sections: overview (the headline numbers of every part, a good first call), revenue, clients (total, new, active, churned), " +
+      "retention (churn rate and how it is defined, at-risk clients, why people cancel, how long clients stay), classes (fill rate, by class and by day), " +
+      "bookings (bookings, cancellations, late cancellations, no-shows), instructors, marketing (emails and campaigns), trends (day-by-day series). " +
+      "The result includes `reportsLink`, the page where the owner can see the same figures. Long lists are cut short and say so.",
+    strict: true,
+    input_schema: {
+      type: "object",
+      properties: {
+        section: { type: "string", enum: [...ASSISTANT_SECTIONS] },
+        days: { type: "integer", enum: [...ASSISTANT_PERIOD_DAYS], description: "The period: the last 7, 30, 90 or 365 days. No other periods exist yet." },
+      },
+      required: ["section", "days"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "make_report_pdf",
+    description:
+      "Makes a PDF report in the studio's own logo, colours and fonts and shows the owner a download button for it. " +
+      "Available reports: churn_retention (churn rate, clients at risk, how long clients stay, why people cancel). " +
+      "The download button appears in the chat by itself, so don't write out a link to the file. The result includes the report's main figures so you can say what's in it.",
+    strict: true,
+    input_schema: {
+      type: "object",
+      properties: {
+        report: { type: "string", enum: ["churn_retention"] },
+        days: { type: "integer", enum: [...ASSISTANT_PERIOD_DAYS] },
+      },
+      required: ["report", "days"],
+      additionalProperties: false,
+    },
+  },
+]
+
+function reportFor(ctx: AssistantToolContext, days: AssistantPeriodDays) {
+  let pending = ctx.reports.get(days)
+  if (!pending) {
+    pending = loadStudioReportForAssistant(ctx.studioId, days)
+    ctx.reports.set(days, pending)
+  }
+  return pending
+}
+
+function sectionOf(payload: StudioReportPayload, section: AssistantSection): unknown {
+  if (section === "trends") return payload.series ?? null
+  if (section === "overview") {
+    return {
+      revenue: headlineFields(payload.revenue),
+      clients: headlineFields(payload.clients),
+      retention: headlineFields(payload.retention),
+      classes: headlineFields(payload.classes),
+      bookings: headlineFields(payload.bookings),
+      marketing: headlineFields(payload.marketing),
+    }
+  }
+  return (payload as Record<string, unknown>)[section] ?? null
+}
+
+/** What the owner sees while a look-up runs. */
+export function describeToolCall(name: string, input: unknown) {
+  const parsed = FiguresInput.safeParse(input)
+  if (name === "get_studio_figures" && parsed.success) {
+    const what: Record<AssistantSection, string> = {
+      overview: "your headline figures",
+      revenue: "your revenue",
+      clients: "your client numbers",
+      retention: "churn and retention",
+      classes: "how full your classes are",
+      bookings: "your bookings",
+      instructors: "your instructors",
+      marketing: "your emails and campaigns",
+      trends: "the day-by-day trend",
+    }
+    return `Looking at ${what[parsed.data.section]} (${periodLabel(parsed.data.days).toLowerCase()})`
+  }
+  if (name === "make_report_pdf") return "Making your report"
+  return "Looking that up"
+}
+
+export type AssistantToolResult = { content: string; isError: boolean }
+
+export async function runAssistantTool(ctx: AssistantToolContext, name: string, input: unknown): Promise<AssistantToolResult> {
+  if (name === "get_studio_figures") {
+    const parsed = FiguresInput.safeParse(input)
+    if (!parsed.success) return { content: "That look-up wasn't understood. Use one of the listed sections and periods.", isError: true }
+    const { section, days } = parsed.data
+    const report = await reportFor(ctx, days)
+    return {
+      isError: false,
+      content: toAssistantJson({
+        period: periodLabel(days),
+        range: report.payload.range ?? null,
+        timeZone: report.timeZone,
+        reportsLink: reportsLinkFor(section),
+        ...(report.partial ? { warning: "Reports could only load part of the figures just now. Say so, and suggest trying again in a minute." } : {}),
+        section,
+        figures: sectionOf(report.payload, section),
+      }),
+    }
+  }
+
+  if (name === "make_report_pdf") {
+    const parsed = ReportInput.safeParse(input)
+    if (!parsed.success) return { content: "That report isn't available. The only report so far is churn_retention.", isError: true }
+    const { days } = parsed.data
+    const report = await reportFor(ctx, days)
+    if (report.partial) return { content: "Reports could only load part of the figures just now, so no report was made. Suggest trying again in a minute.", isError: true }
+    ctx.showFile({
+      title: "Churn and retention",
+      subtitle: `${periodLabel(days)} · PDF`,
+      url: `/api/studio/assistant/reports/churn-retention?days=${days}`,
+    })
+    return {
+      isError: false,
+      content: toAssistantJson({
+        shownToOwner: "A download button for the PDF is now in the chat.",
+        period: periodLabel(days),
+        reportsLink: reportsLinkFor("retention"),
+        mainFigures: { clients: report.payload.clients ?? null, retention: headlineFields(report.payload.retention), cancelledBookings: report.payload.bookings?.cancelled ?? null },
+      }),
+    }
+  }
+
+  return { content: "That isn't something the assistant can do.", isError: true }
+}

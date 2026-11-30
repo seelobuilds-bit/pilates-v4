@@ -1,0 +1,177 @@
+import Anthropic from "@anthropic-ai/sdk"
+import { addAssistantUsage, emptyAssistantUsage, type AssistantUsage } from "./pricing"
+import { ASSISTANT_SYSTEM_PROMPT } from "./prompt"
+import { ASSISTANT_TOOLS, describeToolCall, runAssistantTool, type AssistantFileCard, type AssistantToolContext } from "./tools"
+import type { AssistantRunStatus, AssistantToolCallLog } from "./log"
+
+// One question, start to finish: Claude reads it, asks for look-ups from the fixed list in
+// tools.ts, and writes the answer. The loop is ours so that every step can be capped, timed
+// and logged. Nothing here can change the studio's data.
+
+const DEFAULT_MODEL = "claude-opus-5-5"
+// If the model declines a request on safety grounds, the API retries it on another model itself.
+const FALLBACK_BETA = "server-side-fallback-2026-07-01"
+const MAX_STEPS = 6
+const MAX_LOOKUPS = 10
+
+export type AssistantEvent =
+  | { t: "status"; text: string }
+  | { t: "delta"; text: string }
+  | { t: "file"; file: AssistantFileCard }
+
+export type AssistantTurnResult = {
+  status: AssistantRunStatus
+  answer: string
+  model: string
+  usage: AssistantUsage
+  toolCalls: AssistantToolCallLog[]
+}
+
+export function assistantModel() {
+  return process.env.ASSISTANT_MODEL?.trim() || DEFAULT_MODEL
+}
+
+function friendlyFailure(error: unknown) {
+  if (error instanceof Anthropic.RateLimitError) return "I'm getting a lot of questions right now. Please try again in a minute."
+  if (error instanceof Anthropic.APIConnectionError) return "I couldn't reach the AI just now. Please try again in a minute."
+  if (error instanceof Anthropic.APIError) {
+    console.warn(`[assistant] AI call failed (${error.status ?? "no status"})`)
+    return "Something went wrong on my side. Please try again in a minute."
+  }
+  console.warn(`[assistant] turn failed (${error instanceof Error ? `${error.name}: ${error.message}` : "unknown"})`)
+  return "Something went wrong on my side. Please try again in a minute."
+}
+
+export async function runAssistantTurn(input: {
+  studioId: string
+  studioContext: string
+  history: ReadonlyArray<{ question: string; answer: string }>
+  question: string
+  emit: (event: AssistantEvent) => void
+  signal: AbortSignal
+  /** When the loop must be finished by (ms since epoch), so the route never runs out of time mid-answer. */
+  deadline: number
+}): Promise<AssistantTurnResult> {
+  const model = assistantModel()
+  const usage = emptyAssistantUsage()
+  const toolCalls: AssistantToolCallLog[] = []
+  let answer = ""
+  let servedBy = model
+
+  const apiKey = process.env.ANTHROPIC_API_KEY?.trim()
+  if (!apiKey) {
+    return { status: "FAILED", answer: "The assistant isn't set up yet. Ask CURRENT to finish the set-up.", model, usage, toolCalls }
+  }
+  const anthropic = new Anthropic({ apiKey, timeout: 60_000, maxRetries: 1 })
+
+  const ctx: AssistantToolContext = {
+    studioId: input.studioId,
+    reports: new Map(),
+    showFile: (file) => input.emit({ t: "file", file }),
+  }
+
+  const messages: Anthropic.Beta.BetaMessageParam[] = []
+  for (const turn of input.history) {
+    messages.push({ role: "user", content: turn.question })
+    messages.push({ role: "assistant", content: turn.answer })
+  }
+  messages.push({ role: "user", content: input.question })
+
+  try {
+    for (let step = 0; step < MAX_STEPS; step += 1) {
+      if (input.signal.aborted) break
+      if (Date.now() > input.deadline) {
+        answer ||= "That took longer than I'm allowed. Try asking for one thing at a time."
+        return { status: "FAILED", answer, model: servedBy, usage, toolCalls }
+      }
+
+      const stream = anthropic.beta.messages.stream(
+        {
+          model,
+          max_tokens: 6000,
+          betas: [FALLBACK_BETA],
+          fallbacks: "default",
+          // The fixed instructions first (saved between questions), the studio's details after.
+          system: [
+            { type: "text", text: ASSISTANT_SYSTEM_PROMPT, cache_control: { type: "ephemeral" } },
+            { type: "text", text: input.studioContext },
+          ],
+          // Short factual answers from look-ups: low effort is enough and keeps each question to a few cents.
+          output_config: { effort: "low" },
+          tools: ASSISTANT_TOOLS,
+          messages,
+        },
+        { signal: input.signal }
+      )
+      let stepText = ""
+      stream.on("text", (delta) => {
+        stepText += delta
+        input.emit({ t: "delta", text: delta })
+      })
+      const message = await stream.finalMessage()
+      servedBy = message.model || servedBy
+      addAssistantUsage(usage, {
+        inputTokens: message.usage.input_tokens,
+        outputTokens: message.usage.output_tokens,
+        cacheReadTokens: message.usage.cache_read_input_tokens ?? 0,
+        cacheWriteTokens: message.usage.cache_creation_input_tokens ?? 0,
+      })
+      answer += stepText
+
+      if (message.stop_reason === "refusal") {
+        const text = "I can't help with that one. If you need a hand, tap \"Talk to the CURRENT team\" above."
+        if (!answer) input.emit({ t: "delta", text })
+        return { status: "DECLINED", answer: answer || text, model: servedBy, usage, toolCalls }
+      }
+
+      const toolUses = message.content.filter((block): block is Anthropic.Beta.BetaToolUseBlock => block.type === "tool_use")
+      if (toolUses.length === 0 || message.stop_reason !== "tool_use") {
+        if (message.stop_reason === "max_tokens") {
+          const text = "\n\n(My answer was cut short. Ask me for one part at a time.)"
+          input.emit({ t: "delta", text })
+          answer += text
+        }
+        break
+      }
+
+      // The assistant's own turn goes back exactly as it came, then every look-up's result in one message.
+      messages.push({ role: "assistant", content: message.content })
+      const results: Anthropic.Beta.BetaToolResultBlockParam[] = []
+      for (const toolUse of toolUses) {
+        if (toolCalls.length >= MAX_LOOKUPS) {
+          results.push({ type: "tool_result", tool_use_id: toolUse.id, is_error: true, content: "Too many look-ups for one question. Answer with what you have." })
+          continue
+        }
+        input.emit({ t: "status", text: describeToolCall(toolUse.name, toolUse.input) })
+        const started = Date.now()
+        let result: { content: string; isError: boolean }
+        try {
+          result = await runAssistantTool(ctx, toolUse.name, toolUse.input)
+        } catch (error) {
+          console.warn(`[assistant] look-up ${toolUse.name} failed (${error instanceof Error ? `${error.name}: ${error.message}` : "unknown"})`)
+          result = { content: "That look-up failed just now. Tell the owner you couldn't get those figures and to try again in a minute.", isError: true }
+        }
+        toolCalls.push({ name: toolUse.name, input: toolUse.input, ok: !result.isError, ms: Date.now() - started })
+        results.push({ type: "tool_result", tool_use_id: toolUse.id, content: result.content, ...(result.isError ? { is_error: true } : {}) })
+      }
+      messages.push({ role: "user", content: results })
+      // A sentence written before a look-up is followed by more text: keep them apart.
+      if (stepText && !stepText.endsWith("\n")) {
+        input.emit({ t: "delta", text: "\n\n" })
+        answer += "\n\n"
+      }
+    }
+  } catch (error) {
+    if (input.signal.aborted) return { status: "FAILED", answer, model: servedBy, usage, toolCalls }
+    const text = friendlyFailure(error)
+    input.emit({ t: "delta", text: answer ? `\n\n${text}` : text })
+    return { status: "FAILED", answer: answer ? `${answer}\n\n${text}` : text, model: servedBy, usage, toolCalls }
+  }
+
+  if (!answer.trim()) {
+    answer = "I couldn't put an answer together for that. Try asking it another way."
+    input.emit({ t: "delta", text: answer })
+    return { status: "FAILED", answer, model: servedBy, usage, toolCalls }
+  }
+  return { status: "DONE", answer, model: servedBy, usage, toolCalls }
+}

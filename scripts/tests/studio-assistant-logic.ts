@@ -1,0 +1,66 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+import { parseAssistantInline, parseAssistantMarkdown } from "../../src/lib/assistant/markdown"
+import { addAssistantUsage, assistantCostMicroUsd, emptyAssistantUsage, microUsdToUsd } from "../../src/lib/assistant/pricing"
+import { headlineFields, isSafeAssistantLink, toAssistantJson, trimForAssistant } from "../../src/lib/assistant/shape"
+
+// Cost: a typical question on the default model is a few cents, and sums stay whole numbers.
+const usage = addAssistantUsage(emptyAssistantUsage(), { inputTokens: 9000, outputTokens: 900 })
+addAssistantUsage(usage, { cacheReadTokens: 2000 })
+assert.equal(assistantCostMicroUsd("claude-opus-5-5", usage), 9000 * 4 + 900 * 20 + 2000 * 0.2)
+assert.equal(microUsdToUsd(assistantCostMicroUsd("claude-opus-5-5", usage)), 0.05)
+assert.ok(assistantCostMicroUsd("some-new-model", usage) > assistantCostMicroUsd("claude-opus-5-5", usage), "an unknown model is priced high, never free")
+assert.equal(assistantCostMicroUsd(null, emptyAssistantUsage()), 0)
+
+// Contact details never reach the model; long lists are cut and say so.
+const trimmed = trimForAssistant({
+  atRiskList: Array.from({ length: 40 }, (_, index) => ({ name: `Client ${index}`, email: "a@b.ie", phoneNumber: "0871234567", visits: index })),
+  note: "write to kelly@balancestudios.ie today",
+  stripeCustomerId: "cus_123",
+}) as { atRiskList: unknown[]; note: string; stripeCustomerId?: string }
+assert.equal(trimmed.atRiskList.length, 31)
+assert.deepEqual(trimmed.atRiskList[0], { name: "Client 0", visits: 0 })
+assert.equal(trimmed.atRiskList[30], "[10 more rows not shown]")
+assert.equal(trimmed.note, "write to [email hidden] today")
+assert.equal(trimmed.stripeCustomerId, undefined)
+assert.deepEqual(headlineFields({ churnRate: 6.2, churnDefinition: "inactive clients / total clients", atRiskList: [1], email: "x@y.ie" }), {
+  churnRate: 6.2,
+  churnDefinition: "inactive clients / total clients",
+})
+const big = toAssistantJson({ rows: Array.from({ length: 500 }, (_, index) => ({ index, text: "x".repeat(300) })) }, 6000)
+assert.ok(big.length <= 6000, "a look-up result always fits its size limit")
+assert.ok(!toAssistantJson({ a: Number.NaN }).includes("NaN"))
+
+// Links: pages inside the studio dashboard only.
+for (const good of ["/studio", "/studio/reports?tab=retention", "/studio/marketing/campaigns", "/studio/clients#top"]) {
+  assert.ok(isSafeAssistantLink(good), good)
+}
+for (const bad of ["https://evil.example/studio", "//evil.example", "/studio//evil.example", "javascript:alert(1)", "/hq/studios", "/api/studio/clients", "/studio/../hq", "/studio?next=https://x.y"]) {
+  assert.ok(!isSafeAssistantLink(bad), bad)
+}
+
+// Markdown: only safe links become links; nothing else is trusted.
+assert.deepEqual(parseAssistantInline("Churn is **6.2%**. [See it](/studio/reports?tab=retention) or [here](https://evil.example)"), [
+  { type: "text", text: "Churn is " },
+  { type: "bold", text: "6.2%" },
+  { type: "text", text: ". " },
+  { type: "link", href: "/studio/reports?tab=retention", text: "See it" },
+  { type: "text", text: " or " },
+  { type: "text", text: "here" },
+])
+const blocks = parseAssistantMarkdown("Two things:\n\n- one\n- two\n\n| Class | Fill |\n| --- | --- |\n| Reformer | 81% |\n\n<script>alert(1)</script>")
+assert.deepEqual(blocks.map((block) => block.type), ["paragraph", "list", "table", "paragraph"])
+assert.equal(blocks[2].type === "table" && blocks[2].rows.length, 1)
+
+// The tool list: nothing in it can name a studio, and nothing in it writes.
+const tools = readFileSync(join(process.cwd(), "src/lib/assistant/tools.ts"), "utf8")
+const toolList = tools.slice(tools.indexOf("export const ASSISTANT_TOOLS"), tools.indexOf("function reportFor"))
+assert.ok(toolList.length > 200)
+assert.doesNotMatch(toolList, /studioId|subdomain|studio_id|sql|query:/i, "no tool takes a studio or a database question")
+assert.equal((toolList.match(/strict: true/g) || []).length, (toolList.match(/\bname: "/g) || []).length, "every tool has a strict input")
+assert.doesNotMatch(tools, /\.(create|update|upsert|delete|deleteMany|updateMany|createMany|\$executeRaw)\(/, "tools only read")
+const figures = readFileSync(join(process.cwd(), "src/lib/assistant/figures.ts"), "utf8")
+assert.doesNotMatch(figures, /writeStudioReportSnapshot|\.(create|update|upsert|delete)\(/, "the figures loader only reads")
+
+console.log("Studio assistant logic passed")
