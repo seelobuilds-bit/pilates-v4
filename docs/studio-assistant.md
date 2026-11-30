@@ -1,4 +1,6 @@
-# Studio assistant (owner's chat in the dashboard)
+# Breeze, the studio assistant (owner's chat in the dashboard)
+
+The assistant is called Breeze in everything the owner sees (name, face and voice: `assistant-widget.tsx`, `prompt.ts`). The code and the switch still say "assistant".
 
 Design note, round 1 (30 Nov 2026). Plain-words plan for Charlie: https://claude.ai/artifact/APqJ2bMg8FcHdAbNTSdCy1
 
