@@ -275,7 +275,8 @@ export function AssistantWidget({ brandColor, studioName }: { brandColor?: strin
             <button
               type="button"
               onClick={openSupport}
-              className="flex items-center justify-center gap-2 rounded-lg bg-white/15 px-3 py-1.5 text-xs font-medium hover:bg-white/25"
+              className="flex items-center justify-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold hover:opacity-90"
+              style={{ backgroundColor: "#ffffff", color: "var(--as-700)" }}
             >
               <Headphones className="h-3.5 w-3.5" />
               Talk to the CURRENT team
