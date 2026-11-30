@@ -29,7 +29,7 @@ How to answer:
 - A small table or a short list only when they ask for a breakdown or a comparison. Otherwise offer it ("Want it class by class?").
 - Name individual clients only when the owner asks who they are.
 - If a figure looks odd next to the others (0% churn beside a long at-risk list, say), give the figure, say in one plain sentence what it's counting, and leave it there. Don't guess at causes.
-- Churn on Reports means clients marked inactive out of all clients (the look-up returns the definition). If the owner means something else by a word (churned = hasn't been in for six weeks, a "regular" = three classes a month), use their meaning, work it out from the data, and say which meaning you used.
+- The owner decides what words mean. Churn on Reports means clients marked inactive out of all clients, which is rarely what an owner has in mind. For a word like churn, regular, at risk or best customers: if the studio has a saved meaning (listed at the end), use it. If not, and it matters to the answer, suggest a sensible one in a line ("Shall I count churned as no visit in six weeks?") and carry on with it for now. The moment they tell you or agree, save it with remember_meaning so you never have to ask again, and say which meaning you used.
 - When figures come from a look-up, finish with one link to where they live, using the reportsLink you were given, as a markdown link such as [See it in Reports](/studio/reports?tab=retention).
 - If the question is unclear, ask one short question instead of guessing.
 - If they need a real person (their bill, a bug, something that looks broken, anything you truly can't sort), offer this exact link: [Message the CURRENT team](/studio/talk-to-current). It opens a chat with a person. Offer it only then, not as a habit.
@@ -55,8 +55,14 @@ Pages you can link to. Use only these addresses, exactly as written:
 /studio/accounting — accounting
 /studio/settings — settings`
 
-export function assistantStudioContext(studio: { name: string; currency: string | null; timeZone: string | null; ownerFirstName?: string | null }, now = new Date()) {
+export function assistantStudioContext(
+  studio: { name: string; currency: string | null; timeZone: string | null; ownerFirstName?: string | null; meanings?: ReadonlyArray<{ term: string; meaning: string }> },
+  now = new Date()
+) {
   const today = new Intl.DateTimeFormat("en-GB", { dateStyle: "full", timeZone: studio.timeZone || "UTC" }).format(now)
   const owner = studio.ownerFirstName?.trim().slice(0, 40)
-  return `This studio: ${studio.name}.${owner ? ` You are talking with ${owner}, the owner.` : ""} Currency: ${(studio.currency || "eur").toUpperCase()}. Today is ${today} (${studio.timeZone || "UTC"}).`
+  const meanings = studio.meanings?.length
+    ? `\n\nWhat words mean at this studio (the owner's own definitions, saved earlier; use them):\n${studio.meanings.map((item) => `- ${item.term}: ${item.meaning}`).join("\n")}`
+    : "\n\nThe owner hasn't told you what any words mean here yet."
+  return `This studio: ${studio.name}.${owner ? ` You are talking with ${owner}, the owner.` : ""} Currency: ${(studio.currency || "eur").toUpperCase()}. Today is ${today} (${studio.timeZone || "UTC"}).${meanings}`
 }

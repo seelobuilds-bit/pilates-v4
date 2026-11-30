@@ -51,6 +51,7 @@ export async function runAssistantTurn(input: {
   history: ReadonlyArray<{ question: string; answer: string }>
   question: string
   saveReport: AssistantToolContext["saveReport"]
+  rememberMeaning: AssistantToolContext["rememberMeaning"]
   proposeCampaign: (proposal: CampaignProposal) => ReturnType<AssistantToolContext["proposeCampaign"]>
   /** Present only where the database side of the free look-up is in place. */
   runQuery?: AssistantToolContext["runQuery"]
@@ -78,6 +79,7 @@ export async function runAssistantTurn(input: {
     reports: new Map(),
     showFile: (file) => input.emit({ t: "file", file }),
     saveReport: input.saveReport,
+    rememberMeaning: input.rememberMeaning,
     proposeCampaign: async (proposal) => {
       const result = await input.proposeCampaign(proposal)
       if (result.ok) input.emit({ t: "action", action: result.card })

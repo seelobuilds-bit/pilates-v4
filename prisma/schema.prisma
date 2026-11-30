@@ -7305,3 +7305,17 @@ model StudioAssistantAction {
   @@index([studioId, conversationId, status])
 }
 
+/// What a word means at this studio, as its owner told Breeze ("churned" = hasn't been in for
+/// six weeks). Breeze uses these in every later chat for that studio.
+model StudioAssistantMemory {
+  id          String   @id @default(cuid())
+  studioId    String
+  term        String
+  meaning     String
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([studioId, term])
+}
+

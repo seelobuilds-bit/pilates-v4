@@ -933,6 +933,8 @@ const readinessChecks: SqlReadinessCheck[] = [
       { kind: "table", table: "StudioAssistantRun" },
       { kind: "table", table: "StudioAssistantReport" },
       { kind: "table", table: "StudioAssistantAction" },
+      { kind: "table", table: "StudioAssistantMemory" },
+      { kind: "index", name: "StudioAssistantMemory_studioId_term_key" },
       { kind: "index", name: "StudioAssistantAction_studioId_conversationId_status_idx" },
       { kind: "index", name: "StudioAssistantReport_studioId_createdAt_idx" },
       { kind: "index", name: "StudioAssistantRun_studioId_createdAt_idx" },

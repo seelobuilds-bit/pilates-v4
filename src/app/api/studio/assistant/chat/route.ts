@@ -13,8 +13,10 @@ import {
   isAssistantBusyForStudio,
   finishAssistantRun,
   loadAssistantHistory,
+  loadStudioMeanings,
   recordAssistantRun,
   saveAssistantReport,
+  saveStudioMeaning,
   startAssistantRun,
 } from "@/lib/assistant/log"
 import { emptyAssistantUsage } from "@/lib/assistant/pricing"
@@ -78,7 +80,7 @@ export async function POST(request: NextRequest) {
   }
   if (!studio) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
 
-  const dataReady = await isBreezeDataReady()
+  const [dataReady, meanings] = await Promise.all([isBreezeDataReady(), loadStudioMeanings(owner.studioId)])
   // Keeps the function alive until the job has finished and saved, even when the browser has
   // stopped listening. Never left to run loose: a paused job would hold database connections.
   let jobFinished: () => void = () => undefined
@@ -131,10 +133,11 @@ export async function POST(request: NextRequest) {
         send({ t: "run", id: runId })
         const result = await runAssistantTurn({
           studioId: owner.studioId,
-          studioContext: assistantStudioContext({ name: studio.name, currency: studio.stripeCurrency, timeZone: studio.timezone, ownerFirstName: owner.firstName }),
+          studioContext: assistantStudioContext({ name: studio.name, currency: studio.stripeCurrency, timeZone: studio.timezone, ownerFirstName: owner.firstName, meanings }),
           history,
           question,
           saveReport: (spec) => saveAssistantReport(owner, spec),
+          rememberMeaning: (term, meaning) => saveStudioMeaning(owner, term, meaning),
           proposeCampaign: async (proposal) => {
             // Campaigns belong to the Marketing module: a studio without it gets a plain no.
             if (await requireStudioFeatureGate(owner.studioId, "marketingEnabled", "Marketing")) {
