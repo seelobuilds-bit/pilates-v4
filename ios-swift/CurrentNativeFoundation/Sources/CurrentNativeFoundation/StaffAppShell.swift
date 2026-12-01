@@ -112,7 +112,8 @@ struct StaffAppShell: View {
                     .padding(.bottom, 2)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            if breezeOn, !keyboardVisible, !showBreeze {
+            // Today has Breeze's own card, so the floating orb is on the other tabs.
+            if breezeOn, tab != .today, !keyboardVisible, !showBreeze {
                 BreezeFloatingButton(palette: palette, busy: breeze.isAsking) { openBreeze(nil) }
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .padding(.trailing, 18)
@@ -125,6 +126,8 @@ struct StaffAppShell: View {
                     palette: palette,
                     firstName: sessionUser?.firstName ?? "",
                     initialQuestion: breezeQuestion,
+                    studioKey: context.studioSubdomain,
+                    userKey: sessionUser?.id ?? "owner",
                     onClose: closeBreeze
                 )
                 .transition(.asymmetric(

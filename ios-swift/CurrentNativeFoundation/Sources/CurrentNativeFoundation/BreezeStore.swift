@@ -174,6 +174,14 @@ struct BreezeClient: Sendable {
         return (decoded.state ?? (approve ? "approved" : "dismissed"), decoded.outcomes)
     }
 
+    /// Flags one of Breeze's answers for the CURRENT team to look at.
+    func report(runId: String, reason: String, note: String?) async throws {
+        var body: [String: Any] = ["runId": runId, "reason": reason]
+        if let note, !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { body["note"] = String(note.prefix(1000)) }
+        let (data, response) = try await session.data(for: request("api/mobile/breeze/report", method: "POST", body: body))
+        _ = try checked(data, response)
+    }
+
     /// Downloads a report Breeze made into a temporary PDF file for the viewer.
     func downloadReport(_ file: BreezeFile) async throws -> URL {
         let path = file.url.hasPrefix("/") ? String(file.url.dropFirst()) : file.url
@@ -239,6 +247,9 @@ final class BreezeChatStore: ObservableObject {
     @Published private(set) var deciding: Set<String> = []
 
     let client: BreezeClient
+    /// The job id of each answer still shown under its temporary id (for Report).
+    private var runIds: [String: String] = [:]
+    @Published private(set) var reported: Set<String> = []
     private var askTask: Task<Void, Never>?
     private var pollTask: Task<Void, Never>?
 
@@ -340,7 +351,7 @@ final class BreezeChatStore: ObservableObject {
     private func apply(_ event: BreezeEvent, to localId: String) {
         guard let index = turns.firstIndex(where: { $0.id == localId }) else { return }
         switch event {
-        case .run: break
+        case let .run(id): runIds[localId] = id
         case let .status(text): statusText = text
         case let .delta(text):
             statusText = nil
@@ -361,6 +372,23 @@ final class BreezeChatStore: ObservableObject {
         if turns[index].status == "RUNNING" { turns[index].status = "DONE" }
         if turns[index].answer.isEmpty, turns[index].files.isEmpty, turns[index].actions.isEmpty {
             turns[index].answer = "Sorry, I lost my train of thought. Could you ask me that again?"
+        }
+    }
+
+    /// The job id behind an answer, once the server has given one.
+    func runId(for turn: BreezeTurn) -> String? {
+        turn.id.hasPrefix("local-") ? runIds[turn.id] : turn.id
+    }
+
+    func report(_ turn: BreezeTurn, reason: String, note: String?) async -> Bool {
+        guard let runId = runId(for: turn) else { return false }
+        do {
+            try await client.report(runId: runId, reason: reason, note: note)
+            reported.insert(turn.id)
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
         }
     }
 
@@ -509,5 +537,23 @@ enum BreezeMarkdown {
         guard let pattern = try? NSRegularExpression(pattern: "\\[([^\\]]+)\\]\\(\(NSRegularExpression.escapedPattern(for: teamLink))\\)"),
               let match = pattern.firstMatch(in: source, range: NSRange(location: 0, length: (source as NSString).length)) else { return nil }
         return (source as NSString).substring(with: match.range(at: 1))
+    }
+}
+
+// MARK: Permission
+
+/// Breeze sends the owner's question and studio information to Anthropic. The owner says yes on
+/// this phone before the first question (App Review 5.1.2(i)); "Stop Breeze using AI" takes it back.
+enum BreezeConsent {
+    static let privacyPolicyURL = URL(string: "https://www.thecurrent.app/privacy-policy")!
+
+    static func key(studio: String, user: String) -> String { "breeze.aiConsent.\(studio).\(user)" }
+
+    static func isGiven(studio: String, user: String, defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: key(studio: studio, user: user))
+    }
+
+    static func set(_ given: Bool, studio: String, user: String, defaults: UserDefaults = .standard) {
+        if given { defaults.set(true, forKey: key(studio: studio, user: user)) } else { defaults.removeObject(forKey: key(studio: studio, user: user)) }
     }
 }

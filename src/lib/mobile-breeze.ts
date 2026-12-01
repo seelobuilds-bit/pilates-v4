@@ -122,3 +122,24 @@ export function relayBreezeAnswer(source: Response, owner: OwnerIds, conversatio
 
   return new Response(stream, { status: source.status, headers: source.headers })
 }
+
+const REPORT_REASONS: Record<string, string> = {
+  wrong: "It's wrong",
+  offensive: "It's offensive",
+  unsafe: "It's harmful or unsafe",
+  other: "Something else",
+}
+
+/** The support message the CURRENT team sees when an owner reports a Breeze answer. */
+export function breezeReportMessage(input: { reason: string; note?: string; question: string; answer: string; runId: string }) {
+  const answer = input.answer.length > 3000 ? `${input.answer.slice(0, 3000)}…` : input.answer
+  return [
+    `Breeze answer reported from the app: ${REPORT_REASONS[input.reason] ?? input.reason}.`,
+    input.note ? `Owner's note: ${input.note}` : null,
+    `Question: ${input.question}`,
+    `Answer: ${answer || "(no text)"}`,
+    `Run: ${input.runId}`,
+  ]
+    .filter(Boolean)
+    .join("\n\n")
+}
