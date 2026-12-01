@@ -204,8 +204,9 @@ assert.deepEqual(
   [],
   "a placeholder is never published as a fingerprint"
 )
-const missingPlayKeys = appLinks.appsMissingPlaySigningKey()
-if (missingPlayKeys.length) console.warn(`NOTE: Google Play app signing key still missing for: ${missingPlayKeys.join(", ")} (src/lib/app-links.ts)`)
+// Phones that installed an app from Google Play only open QR codes in it when Google's own signing key is listed.
+assert.deepEqual(appLinks.appsMissingPlaySigningKey(), [], "every studio app lists its Google Play app signing key")
+for (const link of assetLinks) assert.ok(link.target.sha256_cert_fingerprints.length >= 2, "Play signing key and upload key both listed")
 
 // The Android app reads only its own studio's QR links on our site; everything else goes to the normal router.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
