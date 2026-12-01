@@ -186,7 +186,8 @@ struct StaffClientsScreen: View {
         guard person.totalBookings > 0 else { return "No bookings yet" }
         var parts = ["\(person.totalBookings) class\(person.totalBookings == 1 ? "" : "es")"]
         if let last = person.lastBookingAt.flatMap(StaffFormat.parse) {
-            parts.append("last \(MemberFormat.day(last))")
+            let day = MemberFormat.day(last)
+            parts.append("last \(Calendar.current.isDateInToday(last) || Calendar.current.isDateInTomorrow(last) ? day.lowercased() : day)")
         }
         return parts.joined(separator: " · ")
     }
@@ -357,10 +358,12 @@ struct StaffClientScreen: View {
 
     private func stats(_ person: MobileClientDetailResponse.Client) -> some View {
         let s = person.stats
-        let came = s.totalBookings > 0 ? Double(s.completedBookings) / Double(max(s.totalBookings - s.cancelledBookings, 1)) : 0
         return LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-            StaffStatTile(label: "Classes booked", value: "\(s.totalBookings)", detail: person.lastBookingAt.flatMap(StaffFormat.parse).map { "Last \(MemberFormat.day($0))" }, systemImage: "calendar", palette: palette)
-            StaffStatTile(label: "Turned up", value: "\(s.completedBookings)", detail: s.noShowBookings > 0 ? "Didn't come \(s.noShowBookings)" : "Never missed one", systemImage: "checkmark.circle.fill", palette: palette, progress: s.totalBookings > 0 ? min(came, 1) : nil)
+            StaffStatTile(label: "Classes booked", value: "\(s.totalBookings)", detail: person.lastBookingAt.flatMap(StaffFormat.parse).map { date in
+                let day = MemberFormat.day(date)
+                return "Latest \(Calendar.current.isDateInToday(date) || Calendar.current.isDateInTomorrow(date) ? day.lowercased() : day)"
+            }, systemImage: "calendar", palette: palette)
+            StaffStatTile(label: "Turned up", value: "\(s.completedBookings)", detail: s.noShowBookings > 0 ? "Didn't come \(s.noShowBookings)" : (s.completedBookings > 0 ? "Never missed one" : nil), systemImage: "checkmark.circle.fill", palette: palette)
             StaffStatTile(label: "Credits left", value: "\(person.credits)", detail: nil, systemImage: "ticket.fill", palette: palette)
             StaffStatTile(label: "Spent", value: StaffFormat.money(s.totalSpent, currency: currency), detail: s.cancelledBookings > 0 ? "Cancelled \(s.cancelledBookings)" : nil, systemImage: "banknote.fill", palette: palette)
         }
