@@ -212,9 +212,9 @@ function Tile({ tile, theme }: { tile: TileData; theme: StaffTheme }) {
       <View style={[styles.tileIcon, { backgroundColor: theme.soft }]}><Ionicons name={tile.icon} size={18} color={theme.deep} /></View>
       {typeof tile.ring === "number" && <Ring progress={tile.ring} size={30} thickness={4} color={theme.brand} track={theme.soft} />}
     </View>
-    <Text numberOfLines={1} adjustsFontSizeToFit style={{ color: theme.text, fontSize: 30, fontWeight: "800", letterSpacing: -1.1, marginTop: 12 }}>{tile.value}</Text>
-    <Text numberOfLines={1} style={{ color: theme.text, fontSize: 13, fontWeight: "700", marginTop: 2 }}>{tile.label}</Text>
-    <Text numberOfLines={1} style={{ color: theme.muted, fontSize: 12, fontWeight: "500", marginTop: 1 }}>{tile.detail}</Text>
+    <Text numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.2} style={{ color: theme.text, fontSize: 30, fontWeight: "800", letterSpacing: -1.1, marginTop: 12 }}>{tile.value}</Text>
+    <Text numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.2} style={{ color: theme.text, fontSize: 13, fontWeight: "700", marginTop: 2 }}>{tile.label}</Text>
+    <Text numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.2} style={{ color: theme.muted, fontSize: 12, fontWeight: "500", marginTop: 1 }}>{tile.detail || " "}</Text>
   </View>
 }
 
@@ -272,8 +272,9 @@ const styles = StyleSheet.create({
   liveDot: { width: 8, height: 8, borderRadius: 4 },
   heroButton: { flexDirection: "row", gap: 8, alignSelf: "flex-start", height: 48, paddingHorizontal: 22, borderRadius: 24, alignItems: "center", justifyContent: "center" },
   emptyHero: { marginTop: 20, marginHorizontal: 20, borderRadius: 30, paddingVertical: 26, paddingHorizontal: 22, gap: 12 },
-  tiles: { flexDirection: "row", flexWrap: "wrap", gap: 12, paddingHorizontal: 20, paddingTop: 16 },
-  tile: { flexBasis: "47%", flexGrow: 1, borderRadius: 24, padding: 16 },
+  tiles: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", rowGap: 12, paddingHorizontal: 20, paddingTop: 16 },
+  // Same width and height for all four tiles, whatever the numbers or text size.
+  tile: { flexGrow: 0, flexShrink: 0, width: "48.4%", height: 150, borderRadius: 24, padding: 16, overflow: "hidden" },
   tileIcon: { width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center" },
   messages: { marginHorizontal: 16, marginTop: 6, borderRadius: 24, overflow: "hidden" },
   thread: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 13, paddingHorizontal: 16, minHeight: 68 },
