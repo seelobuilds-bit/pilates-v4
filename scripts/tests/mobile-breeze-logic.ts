@@ -1,3 +1,4 @@
+/// <reference path="../../src/types/next-auth.d.ts" />
 import assert from "node:assert/strict"
 import { readdirSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
@@ -44,7 +45,7 @@ async function main() {
   assert.ok(base.indexOf("mobileOwnerSessionOverride()") < base.indexOf("getServerSession("), "the checked app owner is read first")
 
   // --- The session exists only inside runAsMobileOwner, including its async work ---------------
-  const fake = { expires: "2099-01-01T00:00:00.000Z", user: { id: "u1", email: "o@example.com", role: "OWNER", firstName: "O", lastName: "", studioId: "s1", studioName: "S", teacherId: null } } as Session
+  const fake = { expires: "2099-01-01T00:00:00.000Z", user: { id: "u1", email: "o@example.com", role: "OWNER", firstName: "O", lastName: "", studioId: "s1", studioName: "S", teacherId: null } } as unknown as Session
   assert.equal(mobileOwnerSessionOverride(), null)
   const seen = await runAsMobileOwner(fake, async () => {
     await new Promise((resolve) => setTimeout(resolve, 5))
