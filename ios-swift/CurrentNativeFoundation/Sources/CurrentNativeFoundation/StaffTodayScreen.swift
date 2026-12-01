@@ -19,6 +19,8 @@ struct StaffTodayScreen: View {
     let onOpenProfile: () -> Void
     let onOpenInbox: () -> Void
     let onOpenSchedule: () -> Void
+    /// Breeze's card (owners whose studio has Breeze on).
+    let breezeEntry: AnyView?
 
     @StateObject private var takings: StaffFiguresStore
     @State private var openClass: StaffClass?
@@ -40,7 +42,8 @@ struct StaffTodayScreen: View {
         inbox: InboxStore?,
         onOpenProfile: @escaping () -> Void,
         onOpenInbox: @escaping () -> Void,
-        onOpenSchedule: @escaping () -> Void
+        onOpenSchedule: @escaping () -> Void,
+        breezeEntry: AnyView? = nil
     ) {
         self.role = role
         self.context = context
@@ -56,6 +59,7 @@ struct StaffTodayScreen: View {
         self.onOpenProfile = onOpenProfile
         self.onOpenInbox = onOpenInbox
         self.onOpenSchedule = onOpenSchedule
+        self.breezeEntry = breezeEntry
         _takings = StateObject(wrappedValue: StaffFiguresStore(baseURL: context.baseURL, token: context.token))
     }
 
@@ -81,6 +85,13 @@ struct StaffTodayScreen: View {
                     StaffErrorCard(message: message, palette: palette) { await refresh() }
                         .padding(.horizontal, 16)
                         .padding(.top, 18)
+                }
+
+                if let breezeEntry {
+                    breezeEntry
+                        .padding(.horizontal, 16)
+                        .padding(.top, 18)
+                        .transition(.move(edge: .top).combined(with: .opacity))
                 }
 
                 hero
