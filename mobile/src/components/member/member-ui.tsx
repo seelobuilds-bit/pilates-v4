@@ -1,19 +1,37 @@
-import { useEffect, useRef, useState } from "react"
-import { ActivityIndicator, Animated, Easing, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, View, useWindowDimensions, type StyleProp, type ViewStyle } from "react-native"
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react"
+import { ActivityIndicator, Animated, Easing, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, useWindowDimensions, type StyleProp, type ViewStyle } from "react-native"
 import { Ionicons } from "@expo/vector-icons"
 import { Image } from "expo-image"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
+import { useAndroidKeyboardInset } from "@/src/hooks/use-android-keyboard-inset"
 import { purchaseConsent, recurringDisclosure, savedCardDisclosure } from "@/src/lib/client-booking"
 import { memberShadow, rgba, type MemberTheme } from "./member-theme"
 
-/** A bottom sheet over a dimmed backdrop that slides up (react-native Animated + Modal only). */
+/** Scrolls the sheet so the field being typed in sits above the keyboard (Android; nothing on iPhone). */
+const MemberSheetRevealContext = createContext<() => void>(() => {})
+
+/** For text fields inside a MemberSheet: call from onFocus so a field tapped while the keyboard is already up is shown. */
+export function useMemberSheetReveal() {
+  return useContext(MemberSheetRevealContext)
+}
+
+/**
+ * A bottom sheet over a dimmed backdrop that slides up (react-native Animated + Modal only).
+ * On Android the app draws edge to edge and a Modal is its own window, so the keyboard would cover
+ * the bottom of the sheet: while it is up the sheet sits on top of it and scrolls the field in use into view.
+ */
 export function MemberSheet({ visible, onClose, theme, children, label }: {
   visible: boolean; onClose: () => void; theme: MemberTheme; children: React.ReactNode; label: string
 }) {
   const insets = useSafeAreaInsets()
   const { height } = useWindowDimensions()
+  const keyboard = useAndroidKeyboardInset()
   const progress = useRef(new Animated.Value(0)).current
   const [shown, setShown] = useState(visible)
+  const scrollRef = useRef<ScrollView>(null)
+  const contentRef = useRef<View>(null)
+  const scrollTop = useRef(0)
+  const viewHeight = useRef(0)
 
   useEffect(() => {
     if (visible) {
@@ -26,18 +44,42 @@ export function MemberSheet({ visible, onClose, theme, children, label }: {
     }
   }, [progress, visible])
 
+  const reveal = useCallback(() => {
+    if (Platform.OS !== "android") return
+    // Wait a moment for the sheet to settle above the keyboard before measuring.
+    setTimeout(() => {
+      const input = TextInput.State.currentlyFocusedInput?.()
+      const content = contentRef.current
+      if (!input || !content) return
+      input.measureLayout(content, (_x, y, _width, fieldHeight) => {
+        const top = scrollTop.current
+        const visibleHeight = viewHeight.current
+        if (y < top + 12) scrollRef.current?.scrollTo({ y: Math.max(0, y - 12), animated: true })
+        else if (y + fieldHeight > top + visibleHeight - 12) scrollRef.current?.scrollTo({ y: y + fieldHeight - visibleHeight + 24, animated: true })
+      }, () => {})
+    }, 120)
+  }, [])
+
+  useEffect(() => { if (keyboard > 0) reveal() }, [keyboard, reveal])
+
   const translateY = progress.interpolate({ inputRange: [0, 1], outputRange: [height, 0] })
+  // With the keyboard up the sheet sits on top of it and keeps clear of the status bar.
+  const maxHeight = keyboard > 0 ? Math.min(height * 0.92, height - keyboard - insets.top - 12) : height * 0.92
   return <Modal visible={shown} transparent animationType="none" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
     <View style={StyleSheet.absoluteFill}>
       <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(0,0,0,0.44)", opacity: progress }]}>
         <Pressable accessibilityRole="button" accessibilityLabel="Close" style={StyleSheet.absoluteFill} onPress={onClose} />
       </Animated.View>
       <Animated.View accessibilityViewIsModal accessibilityLabel={label}
-        style={[styles.sheet, { backgroundColor: theme.canvas, maxHeight: height * 0.92, paddingBottom: insets.bottom + 18, transform: [{ translateY }] }]}>
+        style={[styles.sheet, { backgroundColor: theme.canvas, bottom: keyboard, maxHeight, paddingBottom: keyboard > 0 ? 12 : insets.bottom + 18, transform: [{ translateY }] }]}>
         <View style={[styles.handle, { backgroundColor: theme.line }]} />
-        <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={styles.sheetContent} bounces={false} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-          {children}
-        </ScrollView>
+        <MemberSheetRevealContext.Provider value={reveal}>
+          <ScrollView ref={scrollRef} style={{ flexGrow: 0 }} contentContainerStyle={styles.sheetContent} bounces={false} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
+            scrollEventThrottle={32} onScroll={(event) => { scrollTop.current = event.nativeEvent.contentOffset.y }}
+            onLayout={(event) => { viewHeight.current = event.nativeEvent.layout.height }}>
+            <View ref={contentRef} collapsable={false}>{children}</View>
+          </ScrollView>
+        </MemberSheetRevealContext.Provider>
       </Animated.View>
     </View>
   </Modal>
