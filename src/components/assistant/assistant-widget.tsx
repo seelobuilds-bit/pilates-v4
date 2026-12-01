@@ -318,7 +318,7 @@ function ChangeActionCard({ card, onDecided }: { card: ChangeCard; onDecided: (c
                 Not now
               </button>
             </div>
-            <p className="text-[11px]" style={{ color: "#9ca3af" }}>Nothing changes until you approve. It runs exactly as if you'd done it in the dashboard.</p>
+            <p className="text-[11px]" style={{ color: "#9ca3af" }}>Nothing changes until you approve. It runs exactly as if you&apos;d done it in the dashboard.</p>
           </>
         )}
       </div>

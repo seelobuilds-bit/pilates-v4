@@ -157,7 +157,7 @@ for (const entry of STUDIO_ACTIONS) {
   assert.ok(entry.path.startsWith("/api/") && !entry.path.startsWith("/api/studio/assistant"), `${entry.id}: Breeze can't run its own routes`)
   assert.doesNotMatch(entry.path, /\/api\/(hq|cron|webhooks?|auth|sales)\//, `${entry.id}: no HQ, cron, webhook or sign-in routes`)
 }
-const someNormal = STUDIO_ACTIONS.find((entry) => entry.risk === "normal" && !entry.notForBreeze && /\[id\]/.test(entry.path))
+const someNormal = STUDIO_ACTIONS.find((entry) => entry.risk === "normal" && !entry.notForBreeze && !entry.match && (entry.path.match(/\[/g) || []).length === 1 && entry.path.includes("[id]"))
 assert.ok(someNormal, "the catalogue has ordinary actions on one record")
 if (someNormal) {
   assert.ok(checkStep({ action: someNormal.id, params: { id: "cm3abc123" }, body: {}, label: "Do it" }, { moneyAllowed: false }).ok)
@@ -190,6 +190,21 @@ assert.deepEqual(restoreKeptValues({ supportEmail: "«kept:1»", phone: "«kept:
 })
 if (someNormal) {
   assert.ok(!checkStep({ action: someNormal.id, params: { id: "cm3abc123" }, body: { supportEmail: "«kept:9»" }, label: "x" }, { moneyAllowed: false }).ok, "a placeholder that can't be filled is refused, never saved")
+}
+// Shared addresses: the body decides, so a charge can't be passed off as a pause.
+const mp = { clientId: "cm3client1", planId: "cm3plan1" }
+assert.ok(checkStep({ action: "membership.pause", params: mp, body: { action: "pause" }, label: "Pause" }, { moneyAllowed: false }).ok, "a pause is an ordinary change")
+assert.ok(!checkStep({ action: "membership.pause", params: mp, body: { action: "end_pause_now" }, label: "Pause" }, { moneyAllowed: false }).ok, "a body that charges is refused under another name")
+assert.ok(!checkStep({ action: "membership.endPauseNow", params: mp, body: { action: "end_pause_now" }, label: "End" }, { moneyAllowed: false }).ok, "ending a pause charges: money")
+assert.ok(!checkStep({ action: "settings.cancellation.window", params: {}, body: { nonRefundableCancellationHours: 12, currency: "usd" }, label: "x" }, { moneyAllowed: false }).ok, "a sneaked-in currency change counts as money")
+assert.ok(checkStep({ action: "settings.cancellation.window", params: {}, body: { nonRefundableCancellationHours: 12 }, label: "x" }, { moneyAllowed: false }).ok)
+assert.ok(!checkStep({ action: "booking.add.credit", params: { classId: "cm3class1" }, body: { mode: "existing_card", clientId: "cm3client1" }, label: "x" }, { moneyAllowed: true }).ok, "the named action must match its body")
+for (const entry of STUDIO_ACTIONS) {
+  const siblings = STUDIO_ACTIONS.filter((other) => other.method === entry.method && other.path === entry.path && other.id !== entry.id)
+  const risky = siblings.some((other) => other.risk !== entry.risk || other.notForBreeze)
+  if (risky && (entry.risk === "money" || entry.notForBreeze || entry.risk === "sends")) {
+    assert.ok(entry.match || entry.id === "campaign.launch", `${entry.id} shares its address with gentler actions, so it needs a match`)
+  }
 }
 assert.match(runSource, /DENY_READ/, "payment, key and connection pages are never read back")
 

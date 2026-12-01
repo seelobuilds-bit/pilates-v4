@@ -24,6 +24,36 @@ const PARAM_VALUE = /^[A-Za-z0-9_:.-]{1,120}$/
 const RISK_ORDER: StudioActionRisk[] = ["normal", "sends", "destructive", "connection", "money"]
 
 const byId = new Map<string, StudioActionEntry>(STUDIO_ACTIONS.map((entry) => [entry.id, entry]))
+const byRoute = new Map<string, StudioActionEntry[]>()
+for (const entry of STUDIO_ACTIONS) {
+  const key = `${entry.method} ${entry.path}`
+  byRoute.set(key, [...(byRoute.get(key) ?? []), entry])
+}
+
+/** True when the body carries the fields that pick this action ("*" = present at all). */
+export function bodyMatches(body: unknown, match: Record<string, string | boolean>) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return false
+  const record = body as Record<string, unknown>
+  return Object.entries(match).every(([key, want]) => (want === "*" ? record[key] !== undefined : record[key] === want))
+}
+
+/**
+ * What a body at this address really does. Several actions can share one address (pause and
+ * "end the pause and charge the card" both post to membership-actions): the action Breeze names
+ * must match its body, and if the body also matches a riskier action there, that risk counts.
+ */
+export function judgeStep(entry: StudioActionEntry, body: unknown): { ok: true; risk: StudioActionRisk } | { ok: false; problem: string } {
+  if (entry.match && !bodyMatches(body, entry.match)) {
+    return { ok: false, problem: `"${entry.name}" needs these fields in its body exactly: ${JSON.stringify(entry.match).replace(/"\*"/g, "(any value)")}.` }
+  }
+  let risk = entry.risk
+  for (const other of byRoute.get(`${entry.method} ${entry.path}`) ?? []) {
+    if (other.id === entry.id || !other.match || !bodyMatches(body, other.match)) continue
+    if (other.notForBreeze) return { ok: false, problem: `That body would do "${other.name}", which the owner does themselves. Link ${other.page}.` }
+    risk = maxRisk([risk, other.risk])
+  }
+  return { ok: true, risk }
+}
 
 export function studioActionById(id: string) {
   return byId.get(id) ?? null
@@ -147,9 +177,6 @@ export function checkStep(step: z.infer<typeof StepInput>, options: { moneyAllow
   const entry = byId.get(step.action)
   if (!entry) return { ok: false, problem: `"${step.action}" isn't an action. Use find_studio_action to get the right id.` }
   if (entry.notForBreeze) return { ok: false, problem: `"${entry.name}" is one the owner does themselves (${entry.notForBreeze}). Tell them in a line and link ${entry.page}.` }
-  if (entry.risk === "money" && !options.moneyAllowed) {
-    return { ok: false, problem: `"${entry.name}" moves money, and this studio has kept that for the owner's own hands. Tell them in a few friendly words, give the details they'll need, and link ${entry.page}.` }
-  }
   const params: Record<string, string> = {}
   for (const name of entry.path.match(/\[([^\]]+)\]/g) ?? []) {
     const key = name.slice(1, -1).replace(/^\.\.\./, "")
@@ -170,6 +197,11 @@ export function checkStep(step: z.infer<typeof StepInput>, options: { moneyAllow
   const bodyText = body === null ? "" : JSON.stringify(body)
   if (bodyText.includes("«kept:")) return { ok: false, problem: "Some «kept:N» values are from an earlier question and can't be filled back in. Call read_current_values again now, then propose with the new values." }
   if (bodyText.length > MAX_BODY_CHARS) return { ok: false, problem: "That step's body is too big. Split it into smaller steps." }
+  const judged = judgeStep(entry, body)
+  if (!judged.ok) return judged
+  if (judged.risk === "money" && !options.moneyAllowed) {
+    return { ok: false, problem: `"${entry.name}" moves money, and this studio has kept that for the owner's own hands. Tell them in a few friendly words, give the details they'll need, and link ${entry.page}.` }
+  }
   return {
     ok: true,
     step: {
@@ -181,7 +213,7 @@ export function checkStep(step: z.infer<typeof StepInput>, options: { moneyAllow
       params,
       body,
       label: step.label,
-      risk: entry.risk,
+      risk: judged.risk,
     },
   }
 }

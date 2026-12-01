@@ -3,7 +3,7 @@ import { db } from "@/lib/db"
 import { isStudioFeatureOn } from "@/lib/studio-features/store"
 import { AssistantActionError } from "./actions"
 import { STUDIO_ACTION_ROUTE_LOADERS } from "./catalogue/route-loaders.generated"
-import { ACTIONS_SWITCH, MONEY_SWITCH, stateOf, studioActionById, type KeptValues, type StepOutcome, type StoredStep, type StoredStudioAction } from "./studio-actions"
+import { ACTIONS_SWITCH, judgeStep, MONEY_SWITCH, stateOf, studioActionById, type KeptValues, type StepOutcome, type StoredStep, type StoredStudioAction } from "./studio-actions"
 
 // The Approve half of Breeze's actions (see studio-actions.ts for the whole design). Only the
 // owner's own click on a card reaches this, through POST /api/studio/assistant/actions/[id].
@@ -82,7 +82,13 @@ export async function approveStudioAction(owner: { studioId: string; userId: str
   }
   if (!Array.isArray(stored?.steps) || stored.steps.length === 0) throw new AssistantActionError("That one can't be used any more. Ask Breeze to prepare it again.", 409)
   if (!(await isStudioFeatureOn(owner.studioId, ACTIONS_SWITCH))) throw new AssistantActionError("Breeze is set to read only for this studio.", 403)
-  const movesMoney = stored.steps.some((step) => studioActionById(step.action)?.risk === "money")
+  // Judged again now from the catalogue and each body, never from what was stored.
+  const judged = stored.steps.map((step) => {
+    const entry = studioActionById(step.action)
+    return entry ? judgeStep(entry, step.body) : ({ ok: false, problem: "gone" } as const)
+  })
+  if (judged.some((result) => !result.ok)) throw new AssistantActionError("That one can't be used any more. Ask Breeze to prepare it again.", 409)
+  const movesMoney = judged.some((result) => result.ok && result.risk === "money")
   if (movesMoney) {
     if (!(await isStudioFeatureOn(owner.studioId, MONEY_SWITCH))) throw new AssistantActionError("Refunds and charges from the chat are switched off for this studio. Do it from the page instead.", 403)
     if (!options.moneyConfirmed) throw new AssistantActionError("Tick the box to confirm this moves money first.", 400)
