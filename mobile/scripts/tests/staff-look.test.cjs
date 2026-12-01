@@ -117,3 +117,16 @@ test('figures: change words, bars and date ranges', () => {
   assert.deepEqual(logic.lastDaysRange(7, new Date(2026, 11, 1, 15)), { startDate: '2026-11-25', endDate: '2026-12-01' })
   assert.deepEqual(logic.lastDaysRange(1, new Date(2026, 11, 1, 15)), { startDate: '2026-12-01', endDate: '2026-12-01' })
 })
+
+test('figures: picked dates are what the server is asked for, and picking new dates reloads', () => {
+  // December 2026: on iPhone the picked dates never reached the server (the screen kept the
+  // 7-day numbers). Android must keep asking for exactly the picked days and reload on a change.
+  const screen = fs.readFileSync(path.resolve(mobile, 'src/components/staff/staff-figures.tsx'), 'utf8')
+  assert.match(screen, /days === "custom"\s*\?\s*\{ startDate: dayKey\(custom\.start\), endDate: dayKey\(custom\.end\) \}/)
+  assert.match(screen, /\}, \[custom, days, token\]\)/, 'the loader depends on the picked dates, so picking reloads')
+  assert.match(screen, /onApply=\{\(next\) => \{ setCustom\(next\); setDays\("custom"\)/)
+  const api = fs.readFileSync(path.resolve(mobile, 'src/lib/api.ts'), 'utf8')
+  const reports = api.slice(api.indexOf('reports(token: string'), api.indexOf('schedule(token: string'))
+  assert.match(reports, /startDate: params\?\.startDate/)
+  assert.match(reports, /endDate: params\?\.endDate/)
+})
