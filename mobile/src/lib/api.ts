@@ -45,6 +45,8 @@ import type {
   MobileBookingCatalogEntry,
   MobileBookingOption,
   MobileCreditPurchaseResponse,
+  MobileCreditPurchaseConfirmation,
+  MobileGiftRecipient,
   MobileProviderCheckoutCompletion,
   MobilePaymentsResponse,
   MobileCreatePaymentResponse,
@@ -841,14 +843,16 @@ export const mobileApi = {
     })
   },
 
-  purchaseCredits(token: string, offer: MobileBookingCatalogEntry, options: { purchaseAttemptId: string; autoRenew: boolean; savePaymentMethod: boolean; recurringConsentAccepted: boolean }) {
+  /** Buys credits for yourself, or (with `gift`) a gift voucher: the booking page's own purchase route either way. */
+  purchaseCredits(token: string, offer: MobileBookingCatalogEntry, options: { purchaseAttemptId: string; autoRenew: boolean; savePaymentMethod: boolean; recurringConsentAccepted: boolean; gift?: MobileGiftRecipient }) {
     return request<MobileCreditPurchaseResponse>(`/api/booking/${encodeURIComponent(mobileConfig.studioSubdomain)}/create-credit-purchase-intent`, {
       method: "POST", token,
       body: JSON.stringify({
         locationId: offer.location.id, classTypeId: offer.classType.id,
         bookingType: offer.bookingOption.bookingType, offerId: offer.bookingOption.offerId,
         packSize: offer.bookingOption.credits, currency: offer.bookingOption.currency,
-        purchaseFor: "self", purchaseAttemptId: options.purchaseAttemptId, autoRenew: options.autoRenew,
+        purchaseFor: options.gift ? "gift" : "self", purchaseAttemptId: options.purchaseAttemptId, autoRenew: options.gift ? false : options.autoRenew,
+        giftRecipient: options.gift,
         returnSource: "book", checkoutPresentation: "EMBEDDED_WEB", nativeReturnUrl: `${mobileConfig.urlScheme}://stripe-redirect`,
         customerSavedMethodConsent: options.savePaymentMethod ? { accepted: true, version: 1 } : undefined,
         recurringConsent: options.recurringConsentAccepted ? { accepted: true, version: 1 } : undefined,
@@ -857,7 +861,7 @@ export const mobileApi = {
   },
 
   confirmCreditPurchase(token: string, params: { checkoutId?: string; paymentIntentId?: string; paymentId?: string }) {
-    return request<{ success: boolean; creditsPurchased?: number; balanceAfter?: number }>(`/api/booking/${encodeURIComponent(mobileConfig.studioSubdomain)}/confirm-credit-purchase`, {
+    return request<MobileCreditPurchaseConfirmation>(`/api/booking/${encodeURIComponent(mobileConfig.studioSubdomain)}/confirm-credit-purchase`, {
       method: "POST", token, body: JSON.stringify(params),
     })
   },

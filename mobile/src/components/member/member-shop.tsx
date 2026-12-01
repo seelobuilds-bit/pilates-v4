@@ -43,7 +43,7 @@ export function MemberShop() {
   const theme = useMemberTheme()
   const { token, bootstrap, user, refreshBootstrap } = useAuth()
   const booking = useMemberBooking()
-  const { refresh, loading, allOffers, creditLocations, creditSnapshot, effectiveLocation, giftPage, openOffer, openGiftVouchers, sheetOffer } = booking
+  const { refresh, loading, allOffers, creditLocations, creditSnapshot, effectiveLocation, giftPage, giftOffers, openOffer, openGiftVouchers, sheetOffer } = booking
   const [plans, setPlans] = useState<MobileClientPlan[]>([])
   const [plansSnapshot, setPlansSnapshot] = useState<MobileClientCreditSnapshot | null>(null)
   const [plansLoading, setPlansLoading] = useState(true)
@@ -190,7 +190,7 @@ export function MemberShop() {
         </View>
       </>}
 
-      {!!giftPage && <Pressable accessibilityRole="button" accessibilityLabel="Gift vouchers" accessibilityHint="Opens the studio's gift voucher page"
+      {!!giftPage && <Pressable accessibilityRole="button" accessibilityLabel="Gift vouchers" accessibilityHint={giftOffers.length > 0 ? "Buy a gift voucher in the app" : "Opens the studio's gift voucher page"}
         onPress={() => { haptic.tap(); void openGiftVouchers().then(setNotice) }}
         style={[styles.giftRow, { backgroundColor: theme.surface }, memberShadow.card]}>
         <View style={[styles.giftIcon, { backgroundColor: theme.soft }]}><Ionicons name="gift-outline" size={21} color={theme.deep} /></View>

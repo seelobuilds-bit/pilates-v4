@@ -118,11 +118,13 @@ final class MemberCheckoutFlow: ObservableObject {
 
     // MARK: Buying a pack or membership (mirrors ClientBookingsLiveScreen.startCreditPurchase)
 
+    /// With `gift`, the same purchase bought as a gift voucher (the booking page's "As a gift").
     func startCreditPurchase(
         offer: NativeBookingOffer,
         autoRenew: Bool,
         savePaymentMethod: Bool,
-        recurringConsentAccepted: Bool
+        recurringConsentAccepted: Bool,
+        gift: MobileGiftRecipient? = nil
     ) async {
         guard !isWorking else { return }
         isWorking = true
@@ -137,7 +139,8 @@ final class MemberCheckoutFlow: ObservableObject {
             autoRenew: autoRenew,
             savePaymentMethod: savePaymentMethod,
             recurringConsentAccepted: recurringConsentAccepted,
-            availableDate: availableDate
+            availableDate: availableDate,
+            gift: gift
         )
         if let pendingPaymentSheet = store.pendingPaymentSheet {
             paymentSheetPayload = pendingPaymentSheet
@@ -145,7 +148,9 @@ final class MemberCheckoutFlow: ObservableObject {
 #if os(iOS)
         if
             let providerCheckout = store.pendingProviderCheckout,
-            let hostedURL = try? providerCheckout.validatedInAppURLForCreditPurchase()
+            let hostedURL = try? (gift == nil
+                ? providerCheckout.validatedInAppURLForCreditPurchase()
+                : providerCheckout.validatedInAppURLForGiftPurchase())
         {
             providerCheckoutClassSessionID = nil
             providerCheckoutCreditOfferID = offer.id

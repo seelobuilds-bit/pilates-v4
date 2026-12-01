@@ -32,6 +32,8 @@ struct MemberAppShell: View {
     @State private var selectedDate = Date()
     @State private var sheetCard: NativeBookingCard?
     @State private var sheetOffer: NativeBookingOffer?
+    /// The gift voucher sheet (newer servers sell the gift in the app; older ones open the booking page).
+    @State private var showGift = false
     @State private var showInbox = false
     @State private var didPickStartDay = false
     @Environment(\.scenePhase) private var scenePhase
@@ -104,15 +106,32 @@ struct MemberAppShell: View {
                 onClose: { sheetOffer = nil }
             )
         }
+        .sheet(isPresented: $showGift, onDismiss: { Task { await reload(force: false) } }) {
+            if let gifts = MemberGiftLogic.settings(in: bookings.snapshot) {
+                MemberGiftSheet(
+                    offers: MemberGiftLogic.giftableOffers(in: bookings.snapshot),
+                    settings: gifts,
+                    ownEmail: sessionUser?.email,
+                    palette: palette,
+                    theme: theme,
+                    store: bookings,
+                    context: context,
+                    availableDate: selectedDate,
+                    onClose: { showGift = false }
+                )
+            }
+        }
         .sheet(isPresented: $showInbox) {
-            InboxLiveScreen(
+            // Members have one conversation with their studio, so Messages opens straight into it.
+            LookChatScreen(
                 context: context,
-                role: .client,
-                theme: theme,
-                typography: plainTypography,
-                title: "Messages",
-                summary: "Chat with your studio.",
-                store: inbox
+                mode: .member(
+                    studioName: appMetadata?.appDisplayName ?? sessionUser?.studio.name ?? "",
+                    logoURL: theme.logoURL
+                ),
+                clientId: nil,
+                palette: palette,
+                onClose: { showInbox = false }
             )
             .environment(\.memberShortLinks, true)
             .environment(\.nativeTypography, plainTypography)
@@ -203,6 +222,10 @@ struct MemberAppShell: View {
                     sheetOffer = offer
                 },
                 giftVoucherURL: ClientBookingsLiveScreen.giftVoucherPageURL(baseURL: context.baseURL, studioSubdomain: context.studioSubdomain),
+                onGift: {
+                    MemberHaptics.tap()
+                    showGift = true
+                },
                 onRefresh: {
                     await reload(force: true)
                     await plans.load()
@@ -771,13 +794,22 @@ private struct MemberInboxButtonLive: View {
     @ObservedObject var store: InboxStore
     let palette: MemberPalette
     let action: () -> Void
+    /// When the member last opened Messages (the phone remembers it; see `MemberInboxSeen`).
+    @AppStorage(MemberInboxSeen.key) private var lastSeenAt: Double = 0
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
+        let studioWroteSince = MemberInboxSeen.hasUnread(latestStudioMessageAt: store.latestStudioMessageAt, lastSeenAt: lastSeenAt)
         MemberInboxButtonFace(
-            unread: (store.snapshot?.threads ?? []).reduce(0) { $0 + $1.unreadCount },
+            unread: (store.snapshot?.threads ?? []).reduce(0) { $0 + $1.unreadCount } + (studioWroteSince ? 1 : 0),
             palette: palette,
             action: action
         )
+        .onChange(of: scenePhase) { _, phase in
+            // Back in the app: look for replies, so the dot is right.
+            guard phase == .active, !store.isLoading else { return }
+            Task { await store.load(title: "Inbox", summary: "Chat with your studio.") }
+        }
     }
 }
 
@@ -1081,6 +1113,8 @@ private struct MemberShopScreen: View {
     let studioKey: String
     let onBuy: (NativeBookingOffer) -> Void
     let giftVoucherURL: URL?
+    /// Opens the in-app gift sheet. Used only when the server offers in-app gifts and something is giftable.
+    let onGift: () -> Void
     let onRefresh: () async -> Void
 
     @State private var group: Group = .memberships
@@ -1097,6 +1131,7 @@ private struct MemberShopScreen: View {
         studioKey: String,
         onBuy: @escaping (NativeBookingOffer) -> Void,
         giftVoucherURL: URL?,
+        onGift: @escaping () -> Void = {},
         onRefresh: @escaping () async -> Void
     ) {
         self.palette = palette
@@ -1105,6 +1140,7 @@ private struct MemberShopScreen: View {
         self.studioKey = studioKey
         self.onBuy = onBuy
         self.giftVoucherURL = giftVoucherURL
+        self.onGift = onGift
         self.onRefresh = onRefresh
         _storedLocation = AppStorage(wrappedValue: "", "CurrentNative.member.location.\(studioKey)")
     }
@@ -1188,7 +1224,12 @@ private struct MemberShopScreen: View {
 
                 if let snapshot, ClientBookingsRootScreen.showsGiftVouchers(in: snapshot), let giftVoucherURL {
                     Button {
-                        openURL(giftVoucherURL)
+                        // Sold right here when the server offers it; otherwise the booking page opens, as before.
+                        if !MemberGiftLogic.giftableOffers(in: snapshot).isEmpty {
+                            onGift()
+                        } else {
+                            openURL(giftVoucherURL)
+                        }
                     } label: {
                         HStack {
                             VStack(alignment: .leading, spacing: 3) {

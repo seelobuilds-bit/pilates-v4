@@ -9,7 +9,8 @@ import { bookingUsesCredit, purchaseConsent } from "@/src/lib/client-booking"
 import { confirmBookingCheckout } from "@/src/lib/confirm-booking-checkout"
 import { clearMobileBookingPaymentAttemptId, getMobileBookingPaymentAttemptId } from "@/src/lib/provider-checkout"
 import { creditLocationChoices, giftVoucherPageUrl } from "@/src/components/client-bookings"
-import type { MobileBookingCatalogEntry, MobileBookingOption, MobileBookingPaymentSheet, MobileScheduleItem, MobileScheduleResponse } from "@/src/types/mobile"
+import { giftAttemptKey, giftableOffers, inAppGiftSettings } from "./gift-logic"
+import type { MobileBookingCatalogEntry, MobileBookingOption, MobileBookingPaymentSheet, MobileCreditPurchaseConfirmation, MobileGiftRecipient, MobileInAppGiftVouchers, MobileScheduleItem, MobileScheduleResponse } from "@/src/types/mobile"
 
 // The new member look's data. It is a second caller of the payment path the Bookings screen
 // (client-bookings.tsx) uses: the same calls, in the same order, with the same arguments and the
@@ -41,12 +42,18 @@ type MemberBookingValue = {
   allOffers: MobileBookingCatalogEntry[]
   creditLocations: { id: string; name: string }[]
   giftPage: string | null
+  /** In-app gift settings from the server; null = open the booking page (older server or gifts off). */
+  giftSettings: MobileInAppGiftVouchers | null
+  /** What can be bought as a gift in the app. Empty = open the booking page instead. */
+  giftOffers: MobileBookingCatalogEntry[]
   refresh: () => Promise<void>
   spacesFor: (item: MobileScheduleItem) => number
   clampQuantity: (item: MobileScheduleItem, quantity: number) => number
   creditCovers: (item: MobileScheduleItem, quantity: number) => boolean
   book: (item: MobileScheduleItem, quantity: number, option?: MobileBookingOption, consent?: Consent) => Promise<BookOutcome | undefined>
   purchase: (offer: MobileBookingCatalogEntry, consent: Consent) => Promise<boolean>
+  /** Pays for a gift voucher with the Shop's purchase path; resolves with the studio's confirmation. */
+  purchaseGift: (offer: MobileBookingCatalogEntry, recipient: MobileGiftRecipient) => Promise<MobileCreditPurchaseConfirmation | null>
   joinWaitlist: (item: MobileScheduleItem) => Promise<boolean>
   cancel: (item: MobileScheduleItem) => Promise<string | null>
   openGiftVouchers: () => Promise<string | null>
@@ -57,6 +64,8 @@ type MemberBookingValue = {
   sheetOffer: MobileBookingCatalogEntry | null
   openOffer: (offer: MobileBookingCatalogEntry) => void
   closeOffer: () => void
+  giftSheetOpen: boolean
+  closeGift: () => void
 }
 
 const MemberBookingContext = createContext<MemberBookingValue | null>(null)
@@ -75,6 +84,7 @@ export function MemberBookingProvider({ children }: { children: React.ReactNode 
   const [busy, setBusy] = useState(false)
   const [sheetItem, setSheetItem] = useState<MobileScheduleItem | null>(null)
   const [sheetOffer, setSheetOffer] = useState<MobileBookingCatalogEntry | null>(null)
+  const [giftSheetOpen, setGiftSheetOpen] = useState(false)
   const mutation = useRef(false)
   const generation = useRef(0)
 
@@ -116,6 +126,12 @@ export function MemberBookingProvider({ children }: { children: React.ReactNode 
   )
   const creditLocations = useMemo(() => creditLocationChoices(allOffers), [allOffers])
   const giftPage = bookingSettings?.giftVouchersEnabled === true ? giftVoucherPageUrl(mobileConfig.apiBaseUrl, mobileConfig.studioSubdomain) : null
+  const giftSettings = useMemo(() => inAppGiftSettings(bookingSettings), [bookingSettings])
+  // Gifts come from the full catalogue (the studio's offers at every location), never the Shop's filter.
+  const giftOffers = useMemo(
+    () => giftableOffers(giftSettings, catalog?.bookingCatalog || available?.bookingCatalog || []),
+    [available?.bookingCatalog, catalog?.bookingCatalog, giftSettings]
+  )
 
   const spacesFor = useCallback((item: MobileScheduleItem) => Math.max(1, Math.min(10, item.remainingSpots ?? Math.max(0, item.capacity - item.bookedCount))), [])
   const clampQuantity = useCallback((item: MobileScheduleItem, quantity: number) => Math.max(1, Math.min(quantity || 1, spacesFor(item))), [spacesFor])
@@ -217,36 +233,52 @@ export function MemberBookingProvider({ children }: { children: React.ReactNode 
     })
   }, [clampQuantity, confirmBooking, mutate, present, presentCard, presentWeb, token])
 
+  /**
+   * One credit purchase, for yourself or as a gift: the same call, the same card sheet or secure page,
+   * and the same confirmation. `key` keeps the attempt id so a retry reuses the same checkout.
+   */
+  const runCreditPurchase = useCallback(async (offer: MobileBookingCatalogEntry, consent: Consent, key: string, gift?: MobileGiftRecipient) => {
+    if (!token) throw new Error("Please sign in again.")
+    const result = await mobileApi.purchaseCredits(token, offer, { purchaseAttemptId: await getMobileBookingPaymentAttemptId(key), ...consent, gift })
+    if (result.checkout) {
+      if (result.checkout.status === "FAILED" || result.checkout.status === "CANCELED") await clearMobileBookingPaymentAttemptId(key)
+      await present(result.checkout, gift ? "GIFT_CREDIT_PURCHASE" : "CREDIT_PURCHASE", result.paymentId)
+    }
+    else {
+      if (!result.clientSecret || !result.paymentIntentId || !result.paymentId || !result.publishableKey || !result.amount || !result.currency) throw new Error("The studio did not return a supported card checkout.")
+      const sheet: MobileBookingPaymentSheet = {
+        paymentIntentClientSecret: result.clientSecret, paymentIntentId: result.paymentIntentId, paymentId: result.paymentId,
+        publishableKey: result.publishableKey, merchantDisplayName: result.merchantDisplayName || mobileConfig.studioName,
+        amount: result.amount, currency: result.currency, connectedAccountId: result.connectedAccountId,
+        customerId: result.customerId, customerEphemeralKeySecret: result.customerEphemeralKeySecret,
+        returnUrl: mobileConfig.urlScheme + "://stripe-redirect",
+      }
+      await presentCard(sheet)
+    }
+    const confirmed = await mobileApi.confirmCreditPurchase(token, {
+      checkoutId: result.checkout?.checkoutId, paymentIntentId: result.checkout ? undefined : result.paymentIntentId, paymentId: result.paymentId,
+    })
+    if (!confirmed.success) throw new Error(gift ? "Payment is still being confirmed. Do not pay again; the studio will see the gift shortly." : "Payment is still being confirmed. Do not pay again; refresh your credits shortly.")
+    await clearMobileBookingPaymentAttemptId(key)
+    return confirmed
+  }, [present, presentCard, token])
+
   const purchase = useCallback(async (offer: MobileBookingCatalogEntry, consent: Consent) => {
     const done = await mutate(async () => {
-      if (!token) throw new Error("Please sign in again.")
       // Encode catalog IDs because SecureStore keys cannot contain colons or slashes.
       const key = "credit." + Array.from((user?.id || "") + ":" + offer.id).map((char) => char.charCodeAt(0).toString(16).padStart(4, "0")).join("")
-      const result = await mobileApi.purchaseCredits(token, offer, { purchaseAttemptId: await getMobileBookingPaymentAttemptId(key), ...consent })
-      if (result.checkout) {
-        if (result.checkout.status === "FAILED" || result.checkout.status === "CANCELED") await clearMobileBookingPaymentAttemptId(key)
-        await present(result.checkout, "CREDIT_PURCHASE", result.paymentId)
-      }
-      else {
-        if (!result.clientSecret || !result.paymentIntentId || !result.paymentId || !result.publishableKey || !result.amount || !result.currency) throw new Error("The studio did not return a supported card checkout.")
-        const sheet: MobileBookingPaymentSheet = {
-          paymentIntentClientSecret: result.clientSecret, paymentIntentId: result.paymentIntentId, paymentId: result.paymentId,
-          publishableKey: result.publishableKey, merchantDisplayName: result.merchantDisplayName || mobileConfig.studioName,
-          amount: result.amount, currency: result.currency, connectedAccountId: result.connectedAccountId,
-          customerId: result.customerId, customerEphemeralKeySecret: result.customerEphemeralKeySecret,
-          returnUrl: mobileConfig.urlScheme + "://stripe-redirect",
-        }
-        await presentCard(sheet)
-      }
-      const confirmed = await mobileApi.confirmCreditPurchase(token, {
-        checkoutId: result.checkout?.checkoutId, paymentIntentId: result.checkout ? undefined : result.paymentIntentId, paymentId: result.paymentId,
-      })
-      if (!confirmed.success) throw new Error("Payment is still being confirmed. Do not pay again; refresh your credits shortly.")
-      await clearMobileBookingPaymentAttemptId(key)
+      await runCreditPurchase(offer, consent, key)
       return true
     })
     return done === true
-  }, [mutate, present, presentCard, token, user?.id])
+  }, [mutate, runCreditPurchase, user?.id])
+
+  const purchaseGift = useCallback(async (offer: MobileBookingCatalogEntry, recipient: MobileGiftRecipient) => {
+    // A gift never renews and never saves the buyer's card.
+    const consent: Consent = { autoRenew: false, recurringConsentAccepted: false, savePaymentMethod: false }
+    const done = await mutate(() => runCreditPurchase(offer, consent, giftAttemptKey(user?.id || "", offer.id, recipient), recipient))
+    return done ?? null
+  }, [mutate, runCreditPurchase, user?.id])
 
   /** The Bookings screen's own question and cancel call. Resolves with the studio's message, or null if kept. */
   const cancel = useCallback((item: MobileScheduleItem) => new Promise<string | null>((resolve, reject) => {
@@ -264,6 +296,8 @@ export function MemberBookingProvider({ children }: { children: React.ReactNode 
   }), [mutate, token])
 
   const openGiftVouchers = useCallback(async () => {
+    // Newer servers sell the gift right here; otherwise (or with nothing giftable) the booking page opens.
+    if (giftOffers.length > 0) { setGiftSheetOpen(true); return null }
     if (!giftPage) return null
     try {
       await WebBrowser.openBrowserAsync(giftPage, { presentationStyle: WebBrowser.WebBrowserPresentationStyle.PAGE_SHEET })
@@ -271,7 +305,7 @@ export function MemberBookingProvider({ children }: { children: React.ReactNode 
     } catch {
       return "The gift voucher page couldn't open. Please try again."
     }
-  }, [giftPage])
+  }, [giftOffers.length, giftPage])
 
   /** The freshest copy of a class from what has loaded (the chosen day, the week ahead, then bookings). */
   const findItem = useCallback((id: string) => {
@@ -284,11 +318,12 @@ export function MemberBookingProvider({ children }: { children: React.ReactNode 
   const value = useMemo<MemberBookingValue>(() => ({
     date, setDate, locationId, setLocationId: chooseLocation, available, upcoming, lookahead, loading, error, busy,
     creditSnapshot, bookingSettings, locations, effectiveLocation, mustChooseLocation, allLocationsAllowed,
-    allOffers, creditLocations, giftPage, refresh: load, spacesFor, clampQuantity, creditCovers,
-    book, purchase, joinWaitlist, cancel, openGiftVouchers, findItem,
+    allOffers, creditLocations, giftPage, giftSettings, giftOffers, refresh: load, spacesFor, clampQuantity, creditCovers,
+    book, purchase, purchaseGift, joinWaitlist, cancel, openGiftVouchers, findItem,
     sheetItem, openClass: setSheetItem, closeClass: () => setSheetItem(null),
     sheetOffer, openOffer: setSheetOffer, closeOffer: () => setSheetOffer(null),
-  }), [allLocationsAllowed, allOffers, available, book, bookingSettings, busy, cancel, chooseLocation, clampQuantity, creditCovers, creditLocations, creditSnapshot, date, effectiveLocation, error, findItem, giftPage, joinWaitlist, load, loading, locationId, locations, lookahead, mustChooseLocation, openGiftVouchers, purchase, sheetItem, sheetOffer, spacesFor, upcoming])
+    giftSheetOpen, closeGift: () => setGiftSheetOpen(false),
+  }), [allLocationsAllowed, allOffers, available, book, bookingSettings, busy, cancel, chooseLocation, clampQuantity, creditCovers, creditLocations, creditSnapshot, date, effectiveLocation, error, findItem, giftOffers, giftPage, giftSettings, giftSheetOpen, joinWaitlist, load, loading, locationId, locations, lookahead, mustChooseLocation, openGiftVouchers, purchase, purchaseGift, sheetItem, sheetOffer, spacesFor, upcoming])
 
   return <MemberBookingContext.Provider value={value}>{children}</MemberBookingContext.Provider>
 }

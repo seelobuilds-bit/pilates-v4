@@ -319,6 +319,11 @@ jobs:
       - name: Gift claim password recovery regression
         run: pnpm test:gifts:forgot-password
 
+      - name: Gift vouchers in the apps regression
+        run: |
+          pnpm test:gifts:in-app
+          pnpm --dir mobile test:gift-voucher
+
       - name: Refunded payment credit safety regression
         run: pnpm test:stripe:refunded-credit-safety
 

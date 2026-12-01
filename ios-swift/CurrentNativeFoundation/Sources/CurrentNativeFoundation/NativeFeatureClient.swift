@@ -18,6 +18,41 @@ public struct MobileBookingSettings: Decodable, Equatable, Sendable {
     public let buyCreditsOnlyEnabled: Bool?
     /// The studio sells gift vouchers (Bookings shows "Gift vouchers"). Missing from older servers.
     public var giftVouchersEnabled: Bool? = nil
+    /// Newer servers: the gift can be bought in the app (the booking page's own purchase route).
+    /// Missing = keep opening the booking page.
+    public var inAppGiftVouchers: MobileInAppGiftVouchers? = nil
+}
+
+/// What the app needs to sell a gift voucher itself. The server re-checks every rule when paying.
+public struct MobileInAppGiftVouchers: Decodable, Equatable, Sendable {
+    public let inApp: Bool
+    public let singleCredits: Bool
+    public let classPacks: Bool
+    public let personalMessage: Bool
+    public var claimExpiresAfterDays: Int? = nil
+
+    public init(inApp: Bool, singleCredits: Bool, classPacks: Bool, personalMessage: Bool, claimExpiresAfterDays: Int? = nil) {
+        self.inApp = inApp
+        self.singleCredits = singleCredits
+        self.classPacks = classPacks
+        self.personalMessage = personalMessage
+        self.claimExpiresAfterDays = claimExpiresAfterDays
+    }
+}
+
+/// Who a gift voucher is for, sent exactly as the booking page sends it.
+public struct MobileGiftRecipient: Encodable, Equatable, Sendable {
+    public let firstName: String
+    public let lastName: String
+    public let email: String
+    public let message: String
+
+    public init(firstName: String, lastName: String, email: String, message: String) {
+        self.firstName = firstName
+        self.lastName = lastName
+        self.email = email
+        self.message = message
+    }
 }
 
 public struct MobileWaitlistStatus: Decodable, Sendable {
@@ -450,6 +485,11 @@ public struct MobileCreditPurchaseCompletion: Decodable, Sendable {
     public let locationName: String?
     public let offerLabel: String?
     public let balanceAfter: Int?
+    /// "giftPurchase" for a gift voucher.
+    public var kind: String? = nil
+    public var recipientEmail: String? = nil
+    /// False when the payment went through but the gift email still needs sending by the studio.
+    public var delivered: Bool? = nil
 }
 
 public struct MobileClientPlanCancelMutationResponse: Decodable, Sendable {
@@ -1990,6 +2030,18 @@ public protocol NativeFeatureClientProtocol: Sendable {
         paymentIntentId: String?,
         paymentId: String?
     ) async throws -> MobileCreditPurchaseCompletion
+    /// A gift voucher: the same purchase route as `purchaseCredits`, with `purchaseFor: "gift"`.
+    func purchaseGiftCredits(
+        baseURL: URL,
+        bearerToken: String,
+        studioSubdomain: String,
+        locationId: String,
+        classTypeId: String,
+        option: MobileBookingOption,
+        purchaseAttemptId: String,
+        recipient: MobileGiftRecipient,
+        nativeReturnUrl: String?
+    ) async throws -> MobileCreditPurchaseResponse
     func cancelBooking(baseURL: URL, bearerToken: String, bookingId: String) async throws -> MobileBookingMutationResponse
     func fetchClientPlans(baseURL: URL, bearerToken: String) async throws -> MobileClientPlansResponse
     func fetchPaymentMethods(baseURL: URL, bearerToken: String) async throws -> MobilePaymentMethodsResponse
@@ -2077,6 +2129,20 @@ public extension NativeFeatureClientProtocol {
         paymentId: String?
     ) async throws -> MobileCreditPurchaseCompletion {
         throw NativeBootstrapClientError.message("Credit purchase confirmation is not available in this client.")
+    }
+
+    func purchaseGiftCredits(
+        baseURL: URL,
+        bearerToken: String,
+        studioSubdomain: String,
+        locationId: String,
+        classTypeId: String,
+        option: MobileBookingOption,
+        purchaseAttemptId: String,
+        recipient: MobileGiftRecipient,
+        nativeReturnUrl: String?
+    ) async throws -> MobileCreditPurchaseResponse {
+        throw NativeBootstrapClientError.message("Gift vouchers are not available in this client.")
     }
 }
 
@@ -2333,6 +2399,43 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
                 recurringConsent: recurringConsentAccepted
                     ? .init(accepted: true, version: 1)
                     : nil
+            )
+        )
+        return try await send(url: url, method: "POST", bearerToken: bearerToken, body: body)
+    }
+
+    public func purchaseGiftCredits(
+        baseURL: URL,
+        bearerToken: String,
+        studioSubdomain: String,
+        locationId: String,
+        classTypeId: String,
+        option: MobileBookingOption,
+        purchaseAttemptId: String,
+        recipient: MobileGiftRecipient,
+        nativeReturnUrl: String? = nil
+    ) async throws -> MobileCreditPurchaseResponse {
+        let url = baseURL.appending(
+            path: "/api/booking/\(studioSubdomain)/create-credit-purchase-intent"
+        )
+        // A gift never renews and never saves the buyer's card.
+        let body = try JSONEncoder().encode(
+            CreditPurchasePayload(
+                locationId: locationId,
+                classTypeId: classTypeId,
+                bookingType: option.bookingType,
+                offerId: option.offerId,
+                packSize: option.credits,
+                autoRenew: false,
+                purchaseFor: "gift",
+                purchaseAttemptId: purchaseAttemptId,
+                currency: option.currency,
+                returnSource: "book",
+                checkoutPresentation: "EMBEDDED_WEB",
+                nativeReturnUrl: nativeReturnUrl,
+                customerSavedMethodConsent: nil,
+                recurringConsent: nil,
+                giftRecipient: recipient
             )
         )
         return try await send(url: url, method: "POST", bearerToken: bearerToken, body: body)
@@ -2736,6 +2839,8 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
         let nativeReturnUrl: String?
         let customerSavedMethodConsent: Consent?
         let recurringConsent: Consent?
+        /// Only on a gift; left out of the body otherwise.
+        var giftRecipient: MobileGiftRecipient? = nil
     }
 
     private struct CreditPurchaseConfirmationPayload: Encodable {

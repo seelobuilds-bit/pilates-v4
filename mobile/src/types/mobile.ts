@@ -326,9 +326,38 @@ export interface MobileScheduleResponse {
     buyCreditsOnlyEnabled?: boolean
     /** The studio sells gift vouchers: Bookings shows "Gift vouchers" (the booking page's ?gift=1). */
     giftVouchersEnabled?: boolean
+    /** Newer servers: sell the gift in the app (same purchase route as the booking page). Missing = link out. */
+    inAppGiftVouchers?: MobileInAppGiftVouchers | null
     publicAvailabilityDisplay?: string
     lowAvailabilityThreshold?: number
   }
+}
+
+export interface MobileInAppGiftVouchers {
+  inApp: true
+  singleCredits: boolean
+  classPacks: boolean
+  personalMessage: boolean
+  claimExpiresAfterDays: number | null
+}
+
+/** Who a gift voucher is for, exactly as the booking page sends it. */
+export interface MobileGiftRecipient {
+  firstName: string
+  lastName: string
+  email: string
+  message: string
+}
+
+export interface MobileCreditPurchaseConfirmation {
+  success: boolean
+  creditsPurchased?: number
+  balanceAfter?: number
+  /** "giftPurchase" when the purchase was a gift voucher. */
+  kind?: string
+  recipientEmail?: string | null
+  /** False when the payment went through but the gift email still needs sending by the studio. */
+  delivered?: boolean
 }
 
 export interface MobileClientCreditSnapshot {

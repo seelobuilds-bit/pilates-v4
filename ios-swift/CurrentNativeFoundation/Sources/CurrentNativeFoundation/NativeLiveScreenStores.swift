@@ -260,6 +260,9 @@ public final class InboxStore: ObservableObject {
     @Published public private(set) var snapshot: InboxSnapshot?
     @Published public private(set) var isLoading = false
     @Published public private(set) var errorMessage: String?
+    /// Members only: when the studio last wrote to them. The new member look compares it with
+    /// when they last opened Messages to show a dot on Home (the server keeps no "read" for members).
+    @Published public private(set) var latestStudioMessageAt: Date?
 
     private let client: NativeFeatureClientProtocol
     private let baseURL: URL
@@ -278,6 +281,10 @@ public final class InboxStore: ObservableObject {
         do {
             let response = try await client.fetchInbox(baseURL: baseURL, bearerToken: token)
             snapshot = NativeLiveMapper.inbox(from: response, title: title, summary: summary)
+            latestStudioMessageAt = (response.messages ?? [])
+                .filter { $0.direction == "OUTBOUND" }
+                .compactMap { NativeLiveMapper.parseISODate($0.createdAt) }
+                .max()
             errorMessage = nil
         } catch {
             guard !nativeRequestWasCancelled(error) else { return }
@@ -574,6 +581,10 @@ public final class ClientBookingsStore: ObservableObject {
     private var catalogLoadedAt: Date?
     public private(set) var pendingPaymentSheetClassSessionID: String?
     public private(set) var pendingCreditPurchaseOfferID: String?
+    /// The attempt key of the purchase in progress (a pack's, or a gift's own per recipient).
+    private var pendingCreditPurchaseAttemptKey: String?
+    /// Set after a gift voucher is paid: false when the studio still needs to send the gift email.
+    public private(set) var lastGiftDelivered: Bool?
 
     public init(
         baseURL: URL,
@@ -853,42 +864,65 @@ public final class ClientBookingsStore: ObservableObject {
         autoRenew: Bool = false,
         savePaymentMethod: Bool = false,
         recurringConsentAccepted: Bool = false,
-        availableDate: Date = Date()
+        availableDate: Date = Date(),
+        gift: MobileGiftRecipient? = nil
     ) async -> Bool {
         mutatingCardId = offer.id
         defer { mutatingCardId = nil }
         pendingPaymentSheet = nil
         pendingPaymentSheetClassSessionID = nil
         pendingCreditPurchaseOfferID = nil
+        pendingCreditPurchaseAttemptKey = nil
         pendingProviderCheckout = nil
         pendingWebCheckoutURL = nil
+        lastGiftDelivered = nil
 
         do {
-            let attemptKey = "credit-purchase:\(offer.id)"
+            // A gift keeps its own attempt per recipient, so Pay again for the same gift reuses the
+            // same checkout, and a different recipient starts a fresh one (as on the booking page).
+            let attemptKey = gift.map { MemberGiftLogic.attemptKey(offerID: offer.id, recipient: $0) }
+                ?? "credit-purchase:\(offer.id)"
             let purchaseAttemptID = attemptStore.attemptID(for: attemptKey)
             let returnURL = Self.nativeStripeReturnURL()
-            let recurringPaymentRequested = offer.option.recurring || autoRenew
-            let customerSavedMethodRequested =
-                !recurringPaymentRequested &&
-                (offer.option.customerSavedMethodAvailable == true || savePaymentMethod)
-            let response = try await client.purchaseCredits(
-                baseURL: baseURL,
-                bearerToken: token,
-                studioSubdomain: studioSubdomain,
-                locationId: offer.locationId,
-                classTypeId: offer.classTypeId,
-                option: offer.option,
-                purchaseAttemptId: purchaseAttemptID,
-                autoRenew: autoRenew,
-                savePaymentMethod: customerSavedMethodRequested,
-                recurringConsentAccepted:
-                    recurringPaymentRequested || recurringConsentAccepted,
-                nativeReturnUrl: returnURL
-            )
+            let response: MobileCreditPurchaseResponse
+            if let gift {
+                // Same route as the booking page's "As a gift": never renews, never saves the card.
+                response = try await client.purchaseGiftCredits(
+                    baseURL: baseURL,
+                    bearerToken: token,
+                    studioSubdomain: studioSubdomain,
+                    locationId: offer.locationId,
+                    classTypeId: offer.classTypeId,
+                    option: offer.option,
+                    purchaseAttemptId: purchaseAttemptID,
+                    recipient: gift,
+                    nativeReturnUrl: returnURL
+                )
+            } else {
+                let recurringPaymentRequested = offer.option.recurring || autoRenew
+                let customerSavedMethodRequested =
+                    !recurringPaymentRequested &&
+                    (offer.option.customerSavedMethodAvailable == true || savePaymentMethod)
+                response = try await client.purchaseCredits(
+                    baseURL: baseURL,
+                    bearerToken: token,
+                    studioSubdomain: studioSubdomain,
+                    locationId: offer.locationId,
+                    classTypeId: offer.classTypeId,
+                    option: offer.option,
+                    purchaseAttemptId: purchaseAttemptID,
+                    autoRenew: autoRenew,
+                    savePaymentMethod: customerSavedMethodRequested,
+                    recurringConsentAccepted:
+                        recurringPaymentRequested || recurringConsentAccepted,
+                    nativeReturnUrl: returnURL
+                )
+            }
 
             if let checkout = response.checkout {
                 pendingProviderCheckout = checkout
                 pendingCreditPurchaseOfferID = offer.id
+                pendingCreditPurchaseAttemptKey = attemptKey
                 switch checkout.status {
                 case "FAILED", "CANCELED":
                     attemptStore.clearAttemptID(for: attemptKey)
@@ -901,11 +935,13 @@ public final class ClientBookingsStore: ObservableObject {
                     )
                 case "REQUIRES_ACTION":
                     if checkout.presentation?.kind == "NATIVE_STRIPE" {
-                        pendingPaymentSheet = try checkout.nativeStripePaymentSheetForCreditPurchase(
-                            paymentId: response.paymentId
-                        )
-                    } else {
+                        pendingPaymentSheet = gift == nil
+                            ? try checkout.nativeStripePaymentSheetForCreditPurchase(paymentId: response.paymentId)
+                            : try checkout.nativeStripePaymentSheetForGiftPurchase(paymentId: response.paymentId)
+                    } else if gift == nil {
                         _ = try checkout.validatedInAppURLForCreditPurchase()
+                    } else {
+                        _ = try checkout.validatedInAppURLForGiftPurchase()
                     }
                     errorMessage = nil
                     return false
@@ -923,6 +959,7 @@ public final class ClientBookingsStore: ObservableObject {
             if let paymentSheet = try response.legacyPaymentSheet(returnUrl: returnURL) {
                 pendingPaymentSheet = paymentSheet
                 pendingCreditPurchaseOfferID = offer.id
+                pendingCreditPurchaseAttemptKey = attemptKey
                 errorMessage = nil
                 return false
             }
@@ -995,9 +1032,11 @@ public final class ClientBookingsStore: ObservableObject {
             guard completion.success else {
                 throw NativeBootstrapClientError.message("The credit purchase was not completed.")
             }
-            attemptStore.clearAttemptID(for: "credit-purchase:\(offerID)")
+            attemptStore.clearAttemptID(for: pendingCreditPurchaseAttemptKey ?? "credit-purchase:\(offerID)")
+            recordGiftDelivery(completion)
             pendingPaymentSheet = nil
             pendingCreditPurchaseOfferID = nil
+            pendingCreditPurchaseAttemptKey = nil
             errorMessage = nil
             await load(availableDate: availableDate)
             return true
@@ -1100,9 +1139,11 @@ public final class ClientBookingsStore: ObservableObject {
                     paymentId: nil
                 )
                 if completion.success {
-                    attemptStore.clearAttemptID(for: "credit-purchase:\(offerID)")
+                    attemptStore.clearAttemptID(for: pendingCreditPurchaseAttemptKey ?? "credit-purchase:\(offerID)")
+                    recordGiftDelivery(completion)
                     pendingProviderCheckout = nil
                     pendingCreditPurchaseOfferID = nil
+                    pendingCreditPurchaseAttemptKey = nil
                     errorMessage = nil
                     await load(availableDate: availableDate)
                     return true
@@ -1125,6 +1166,10 @@ public final class ClientBookingsStore: ObservableObject {
 
     public func setPaymentError(_ message: String) {
         errorMessage = message
+    }
+
+    private func recordGiftDelivery(_ completion: MobileCreditPurchaseCompletion) {
+        lastGiftDelivered = completion.kind == "giftPurchase" ? (completion.delivered ?? true) : nil
     }
 
     public func cancel(bookingId: String, availableDate: Date = Date()) async -> Bool {
@@ -1818,7 +1863,10 @@ enum NativeLiveMapper {
                 isOutgoing: isClient ? writtenByMember : !writtenByMember,
                 senderLabel: isClient && writtenByMember
                     ? "You"
-                    : (name ?? (writtenByMember ? title : response.studio.name))
+                    : (name ?? (writtenByMember ? title : response.studio.name)),
+                createdAt: parseISODate(message.createdAt),
+                channel: message.channel,
+                subject: message.subject?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
             )
         }
         return InboxThreadSnapshot(
