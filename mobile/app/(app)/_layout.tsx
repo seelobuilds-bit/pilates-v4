@@ -11,6 +11,7 @@ import { MemberAppGate } from "@/src/components/member/member-app"
 import { MemberTabBar } from "@/src/components/member/member-tab-bar"
 import { isMemberNewLook, memberTabBarSpace } from "@/src/components/member/member-theme"
 import { StaffTabBar } from "@/src/components/staff/staff-tab-bar"
+import { BreezeProvider } from "@/src/components/staff/breeze"
 import { isStaffNewLook, staffTabBarSpace } from "@/src/components/staff/staff-theme"
 import { useAndroidKeyboardInset } from "@/src/hooks/use-android-keyboard-inset"
 
@@ -70,6 +71,8 @@ export default function AppLayout() {
       {/* The banner already sits under the status bar, so screens below it must not pad for it again. */}
       <SafeAreaInsetsContext.Provider value={viewingAs ? { ...insets, top: 0 } : insets}>
       <MemberAppGate key={token ? token.slice(-16) : "signed-out"} enabled={memberLook}>
+      {/* Breeze, the owner's assistant (new team look only; draws nothing unless the server says it is on). */}
+      <BreezeProvider key={token ? `breeze-${token.slice(-16)}` : "breeze-signed-out"} enabled={staffLook && isOwner(role)}>
     <Tabs
       // A new login (owner, or the side they switched to) starts on fresh screens.
       key={token ? token.slice(-16) : "signed-out"}
@@ -490,6 +493,7 @@ export default function AppLayout() {
         }}
       />
     </Tabs>
+      </BreezeProvider>
       </MemberAppGate>
       </SafeAreaInsetsContext.Provider>
     </View>

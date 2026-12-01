@@ -2,6 +2,7 @@ import { mobileConfig } from "@/src/lib/config"
 import { withQuery } from "@/src/lib/query-path"
 import { RECEIPT_REGISTER_TIMEOUT_MS, type MobileReceipt, type MobileReceiptUploadLink } from "@/src/lib/receipt-upload"
 import type { MobilePromotionPreview, MobileSpecialOfferResponse } from "@/src/components/member/special-offer-logic"
+import type { BreezeChatSummary, BreezeTurn } from "@/src/components/staff/breeze-logic"
 import type {
   MobileBootstrapResponse,
   MobileClassFlowContentDetailResponse,
@@ -186,6 +187,26 @@ export const mobileApi = {
   // Makes the member's link the first time (Refer a friend screen only), like the website's "Get my link".
   createReferralLink(token: string) {
     return request<MobileReferralResponse>("/api/mobile/referrals", { method: "POST", token })
+  },
+  // Breeze, the owner's assistant (owners only). 404 = off for this studio, so the app shows nothing.
+  breezeStatus(token: string) {
+    return request<{ on: boolean; ready: boolean }>("/api/mobile/breeze", { method: "GET", token })
+  },
+  breezeConversations(token: string) {
+    return request<{ conversations?: BreezeChatSummary[] }>("/api/mobile/breeze/conversations", { method: "GET", token })
+  },
+  breezeConversation(token: string, conversationId: string) {
+    return request<{ turns?: BreezeTurn[] }>(`/api/mobile/breeze/conversations/${encodeURIComponent(conversationId)}`, { method: "GET", token })
+  },
+  breezeReport(token: string, body: { runId: string; reason: "wrong" | "offensive" | "unsafe" | "other"; note?: string }) {
+    return request<{ ok?: boolean }>("/api/mobile/breeze/report", { method: "POST", token, body: JSON.stringify(body) })
+  },
+  // An approved card can run up to 30 dashboard steps, so it gets the server's full two minutes.
+  breezeDecide(token: string, actionId: string, body: { decision: "approve" | "dismiss"; moneyConfirmed?: true }) {
+    return request<{ ok?: boolean; state?: string; outcomes?: unknown; page?: string; url?: string }>(
+      `/api/mobile/breeze/actions/${encodeURIComponent(actionId)}`,
+      { method: "POST", token, body: JSON.stringify(body), timeoutMs: 125_000 }
+    )
   },
   // Owners only: whether to show "Add a receipt" (studio owner, Reports and Accounting on).
   // Teachers, members and "View as" get { enabled: false }.

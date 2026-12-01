@@ -689,6 +689,14 @@ jobs:
         timeout-minutes: 5
         run: pnpm --dir mobile test:staff-look
 
+      - name: Breeze in the owner app regression
+        timeout-minutes: 5
+        run: pnpm test:mobile-breeze
+
+      - name: Breeze in the owner app (Android logic)
+        timeout-minutes: 5
+        run: pnpm --dir mobile test:breeze
+
       - name: Vault access and plan currency regression
         timeout-minutes: 5
         run: pnpm test:vault:access-security

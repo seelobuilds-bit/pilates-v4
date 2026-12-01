@@ -15,6 +15,7 @@ import { classPhase, daySummary, fillRatio, heroClass, initials, plural, startsI
 import { classPhoto, rgba, staffAppSettings, staffShadow, staffTabBarSpace, staffType, useStaffTheme, type StaffTheme } from "./staff-theme"
 import { Avatar, ClassRow, FillBar, PressCard, Ring, SectionHeader, StatusShade } from "./staff-ui"
 import { useStaffSchedule } from "./use-staff-schedule"
+import { BreezeTodayCard } from "./breeze"
 
 export function openClassRoute(item: MobileScheduleItem, photo: string | null) {
   return `/(app)/schedule/${encodeURIComponent(item.id)}${photo ? `?photo=${encodeURIComponent(photo)}` : ""}`
@@ -111,6 +112,8 @@ export function StaffToday() {
       <Text style={{ color: theme.muted, fontSize: 15, fontWeight: "600" }}>{longDay(new Date(now))}</Text>
       <Text accessibilityRole="header" style={[staffType.display, { color: theme.text, marginTop: 4 }]}>{greeting(new Date(now))}{user?.firstName ? `, ${user.firstName}` : ""}</Text>
     </View>
+
+    {isOwner && <BreezeTodayCard firstName={user?.firstName} />}
 
     {!!error && <View style={[styles.errorBox, { backgroundColor: rgba(theme.danger, 0.09) }]}>
       <Ionicons name="alert-circle" size={18} color={theme.danger} />
