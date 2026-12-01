@@ -299,22 +299,20 @@ struct BreezeChatScreen: View {
             }
         }
         .sheet(isPresented: $showChats) { chatsSheet }
-        .confirmationDialog("What's wrong with this answer?", isPresented: Binding(get: { reportTurn != nil }, set: { if !$0 { reportTurn = nil } }), titleVisibility: .visible) {
-            ForEach([("wrong", "It's wrong"), ("offensive", "It's offensive"), ("unsafe", "It's harmful or unsafe"), ("other", "Something else")], id: \.0) { reason in
-                Button(reason.1) {
-                    guard let turn = reportTurn else { return }
-                    reportTurn = nil
-                    Task {
-                        if await store.report(turn, reason: reason.0, note: nil) {
-                            MemberHaptics.success()
-                            thanked = turn.id
-                        }
+        .sheet(item: $reportTurn) { turn in
+            BreezeReportSheet(palette: palette) { reason, note in
+                reportTurn = nil
+                Task {
+                    if await store.report(turn, reason: reason, note: note) {
+                        MemberHaptics.success()
+                        thanked = turn.id
                     }
                 }
+            } onCancel: {
+                reportTurn = nil
             }
-            Button("Cancel", role: .cancel) { reportTurn = nil }
-        } message: {
-            Text("The CURRENT team will look at it and use it to make Breeze better.")
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
         }
 #if canImport(QuickLook)
         .quickLookPreview($report)
@@ -1202,6 +1200,60 @@ struct BreezeConsentView: View {
                 .font(.system(size: 16))
                 .foregroundStyle(palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+#endif
+
+#if canImport(SwiftUI)
+/// Tell the CURRENT team an answer was wrong or not OK.
+struct BreezeReportSheet: View {
+    let palette: MemberPalette
+    let onSend: (String, String?) -> Void
+    let onCancel: () -> Void
+
+    @State private var reason = "wrong"
+    @State private var note = ""
+    private let reasons = [("wrong", "It's wrong"), ("offensive", "It's offensive"), ("unsafe", "It's harmful or unsafe"), ("other", "Something else")]
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    ForEach(reasons, id: \.0) { item in
+                        Button {
+                            MemberHaptics.select()
+                            reason = item.0
+                        } label: {
+                            HStack {
+                                Text(item.1).foregroundStyle(palette.ink)
+                                Spacer()
+                                if reason == item.0 {
+                                    Image(systemName: "checkmark").font(.system(size: 14, weight: .bold)).foregroundStyle(palette.deep)
+                                }
+                            }
+                        }
+                    }
+                } header: {
+                    Text("What's wrong with this answer?")
+                } footer: {
+                    Text("The CURRENT team will look at it and use it to make Breeze better.")
+                }
+                Section("Anything to add? (optional)") {
+                    TextField("Tell us more", text: $note, axis: .vertical)
+                        .lineLimit(2...5)
+                }
+            }
+            .navigationTitle("Report")
+#if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+#endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel) }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Send") { onSend(reason, note.isEmpty ? nil : note) }.bold()
+                }
+            }
         }
     }
 }
