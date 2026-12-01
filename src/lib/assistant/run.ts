@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk"
+import { createStepTextGate } from "./working-notes"
 import { addAssistantUsage, emptyAssistantUsage, type AssistantUsage } from "./pricing"
 import { ASSISTANT_SYSTEM_PROMPT } from "./prompt"
 import { ASSISTANT_TIERS, assistantModelFor, pickAssistantTier } from "./routing"
@@ -135,11 +136,9 @@ export async function runAssistantTurn(input: {
         },
         { signal: input.signal }
       )
-      let stepText = ""
-      stream.on("text", (delta) => {
-        stepText += delta
-        input.emit({ t: "delta", text: delta })
-      })
+      // Held back until the step ends, so a short working note before a look-up never reaches the owner.
+      const gate = createStepTextGate((text) => input.emit({ t: "delta", text }))
+      stream.on("text", (delta) => gate.push(delta))
       const message = await stream.finalMessage()
       servedBy = message.model || servedBy
       addAssistantUsage(usage, {
@@ -148,6 +147,9 @@ export async function runAssistantTurn(input: {
         cacheReadTokens: message.usage.cache_read_input_tokens ?? 0,
         cacheWriteTokens: message.usage.cache_creation_input_tokens ?? 0,
       })
+      const toolUses = message.content.filter((block): block is Anthropic.Beta.BetaToolUseBlock => block.type === "tool_use")
+      const lookUpFollows = toolUses.length > 0 && message.stop_reason === "tool_use"
+      const stepText = gate.end(!lookUpFollows)
       answer += stepText
 
       if (message.stop_reason === "refusal") {
@@ -156,8 +158,7 @@ export async function runAssistantTurn(input: {
         return { status: "DECLINED", answer: answer || text, model: servedBy, usage, toolCalls }
       }
 
-      const toolUses = message.content.filter((block): block is Anthropic.Beta.BetaToolUseBlock => block.type === "tool_use")
-      if (toolUses.length === 0 || message.stop_reason !== "tool_use") {
+      if (!lookUpFollows) {
         if (message.stop_reason === "max_tokens") {
           const text = "\n\n(My answer was cut short. Ask me for one part at a time.)"
           input.emit({ t: "delta", text })
