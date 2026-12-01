@@ -18,7 +18,7 @@ const sections = [
     title: "2. Information we process",
     paragraphs: [
       "Account and contact data may include your name, email address, phone number, role, login credentials in protected form, studio relationship and account identifiers.",
-      "Studio-service data may include class bookings, attendance, cancellations, waitlists, credits, memberships, purchase history, invoices, receipts, store orders, messages, preferences, forms, waivers and content progress where those features are enabled by your studio.",
+      "Studio-service data may include class bookings, attendance, cancellations, waitlists, credits, memberships, purchase history, invoices, receipts, store orders, gift vouchers (including the name, email address and message entered for the person receiving a gift), messages, preferences, forms, waivers and content progress where those features are enabled by your studio.",
       "Payment data may include the amount, currency, status, provider, transaction reference, refund history and limited card details such as brand and last four digits. Full card numbers and card security codes are handled by the selected payment provider, such as Stripe, Mollie or another provider disclosed at checkout, and are not stored by CURRENT.",
       "App and device data may include push notification tokens, device or installation identifiers, app version, operating system, security events, diagnostic logs and product interactions needed to operate and protect the service.",
       "Website analytics may include pages viewed, approximate location derived from network information, browser/device information, referral source and interaction data. CURRENT uses first-party analytics and Microsoft Clarity on production web pages to understand performance and usability. The native iOS apps do not use data for cross-company advertising tracking.",
@@ -35,6 +35,7 @@ const sections = [
     title: "4. Who receives information",
     paragraphs: [
       "We share data only as needed with the studio connected to your account; payment processors and merchant providers; hosting, database, email, messaging, notification, analytics and support suppliers; professional advisers; and public authorities or other parties when required by law or necessary to protect rights, safety and security.",
+      "Breeze, the assistant for studio owners, uses AI from Anthropic, PBC. When a studio owner asks Breeze something, the question and the studio information needed to answer it (for example classes, bookings, attendance, client names, payments and notes the studio has written) are sent to Anthropic so it can work out the answer. Breeze can't see passwords or card details, and client email addresses and phone numbers are hidden from it. Anthropic handles this information for us under its business terms and does not use it to train its AI models. Breeze is only used when a studio owner chooses to use it: the app asks the owner's permission before the first question, and the owner can withdraw it at any time.",
       "We do not sell personal data. We do not share native-app data for third-party advertising or track users across other companies' apps and websites for advertising purposes. Suppliers must process data under appropriate contractual and security obligations.",
     ],
   },
@@ -55,7 +56,7 @@ const sections = [
     title: "7. Security and international processing",
     paragraphs: [
       "We use reasonable technical and organisational safeguards, including access controls, encrypted connections, protected credentials, tenant separation and payment-provider tokenisation. No system can guarantee absolute security. Tell us promptly if you believe an account has been compromised.",
-      "Our suppliers may process data outside your country. Where required, we use recognised transfer safeguards and contractual protections.",
+      "Our suppliers may process data outside your country. Where required, we use recognised transfer safeguards and contractual protections. Anthropic, which powers Breeze, may process information in the United States.",
     ],
   },
   {
@@ -84,7 +85,7 @@ export default function PrivacyPolicyPage() {
           </Link>
           <h1 className="mt-4 text-3xl font-semibold tracking-tight sm:text-4xl">Privacy Policy</h1>
           <p className="mt-3 text-base leading-7 text-stone-600">PV SUNSOLUTIONS LIMITED, trading as The Current App</p>
-          <p className="mt-2 text-sm text-stone-500">Effective and last updated: 3 September 2026</p>
+          <p className="mt-2 text-sm text-stone-500">Effective and last updated: 1 December 2026</p>
         </header>
 
         <div className="space-y-8">
