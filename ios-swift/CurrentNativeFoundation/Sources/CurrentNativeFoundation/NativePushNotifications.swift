@@ -749,6 +749,23 @@ public final class NativePushAppDelegate: NSObject, UIApplicationDelegate, UNUse
         return true
     }
 
+    /// A scanned QR code that launches the app arrives with the new window. It is kept for the first
+    /// screen (NativeIncomingLinkInbox) in case the SwiftUI link handlers miss it on a cold start.
+    /// The returned configuration is SwiftUI's own, unchanged.
+    public func application(
+        _ application: UIApplication,
+        configurationForConnecting connectingSceneSession: UISceneSession,
+        options: UIScene.ConnectionOptions
+    ) -> UISceneConfiguration {
+        for activity in options.userActivities where activity.activityType == NSUserActivityTypeBrowsingWeb {
+            if let url = activity.webpageURL { NativeIncomingLinkInbox.shared.add(url) }
+        }
+        for context in options.urlContexts {
+            NativeIncomingLinkInbox.shared.add(context.url)
+        }
+        return UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)
+    }
+
     public func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         NativePushRegistrar.shared.didRegister(deviceToken: deviceToken)
     }

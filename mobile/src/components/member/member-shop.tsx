@@ -43,7 +43,7 @@ export function MemberShop() {
   const theme = useMemberTheme()
   const { token, bootstrap, user, refreshBootstrap } = useAuth()
   const booking = useMemberBooking()
-  const { refresh, loading, allOffers, creditLocations, creditSnapshot, effectiveLocation, giftPage, giftOffers, openOffer, openGiftVouchers, sheetOffer } = booking
+  const { refresh, loading, allOffers, creditLocations, creditSnapshot, effectiveLocation, giftPage, giftOffers, openOffer, openGiftVouchers, sheetOffer, discountCode, clearDiscountCode } = booking
   const [plans, setPlans] = useState<MobileClientPlan[]>([])
   const [plansSnapshot, setPlansSnapshot] = useState<MobileClientCreditSnapshot | null>(null)
   const [plansLoading, setPlansLoading] = useState(true)
@@ -148,6 +148,17 @@ export function MemberShop() {
       </View> : <View style={[styles.walletEmpty, { backgroundColor: theme.soft }]}>
         <Text style={{ color: theme.text, fontSize: 20, fontWeight: "800", letterSpacing: -0.4 }}>{snapshot || !(loading || plansLoading) ? "Nothing to book with yet" : "Checking your credits"}</Text>
         {allOffers.length > 0 && <Text style={{ color: theme.muted, fontSize: 15, fontWeight: "500" }}>Pick a membership or a pack below.</Text>}
+      </View>}
+
+      {!!discountCode && <View style={[styles.codeBanner, { backgroundColor: theme.soft }]}>
+        <View style={[styles.codeIcon, { backgroundColor: theme.brand }]}><Ionicons name="pricetag" size={17} color={theme.onBrand} /></View>
+        <View style={{ flex: 1 }}>
+          <Text style={{ color: theme.text, fontSize: 16, fontWeight: "700" }}>Code {discountCode} is ready</Text>
+          <Text style={{ color: theme.muted, fontSize: 13, fontWeight: "500", lineHeight: 18 }}>Choose what to buy. We&apos;ll take the discount off before you pay.</Text>
+        </View>
+        <Pressable accessibilityRole="button" accessibilityLabel="Remove code" hitSlop={10} onPress={clearDiscountCode}>
+          <Ionicons name="close" size={18} color={theme.muted} />
+        </Pressable>
       </View>}
 
       <View style={{ paddingHorizontal: 16, gap: 10 }}>
@@ -271,6 +282,8 @@ function ProductCard({ entry, theme, best, showClassType, onPress }: { entry: Mo
 const styles = StyleSheet.create({
     wallet: { marginTop: 16, marginHorizontal: 24, paddingTop: 22, paddingBottom: 20, paddingHorizontal: 22, borderRadius: 30, marginBottom: 6 },
     walletEmpty: { marginTop: 16, marginHorizontal: 24, padding: 22, borderRadius: 30, gap: 4, marginBottom: 6 },
+    codeBanner: { flexDirection: "row", alignItems: "center", gap: 12, marginHorizontal: 16, marginTop: 14, padding: 14, borderRadius: 20 },
+    codeIcon: { width: 38, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center" },
     sectionTitle: { paddingHorizontal: 24, paddingTop: 26, paddingBottom: 12 },
     catalogHeader: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 24, paddingTop: 28 },
     locationPill: { height: 44, paddingLeft: 12, paddingRight: 14, borderRadius: 22, flexDirection: "row", alignItems: "center", gap: 6 },

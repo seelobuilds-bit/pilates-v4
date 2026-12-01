@@ -70,9 +70,13 @@ test('gifts pay through the booking page purchase route and the Shop payment cod
   assert.match(api, /autoRenew: options\.gift \? false : options\.autoRenew/)
   const hook = read('src/components/member/use-member-booking.tsx')
   // Packs and gifts share one purchase routine: the same call, card sheet / secure page and confirmation.
-  assert.equal((hook.match(/mobileApi\.purchaseCredits\(/g) || []).length, 1)
-  assert.equal((hook.match(/mobileApi\.confirmCreditPurchase\(/g) || []).length, 1)
-  assert.match(hook, /gift \? "GIFT_CREDIT_PURCHASE" : "CREDIT_PURCHASE"/)
+  // Since Dec 2026 it lives in src/lib/run-credit-purchase.ts, shared with the special offer screen.
+  const run = read('src/lib/run-credit-purchase.ts')
+  assert.equal((hook.match(/mobileApi\.purchaseCredits\(/g) || []).length, 0)
+  assert.equal((run.match(/mobileApi\.purchaseCredits\(/g) || []).length, 1)
+  assert.equal((run.match(/mobileApi\.confirmCreditPurchase\(/g) || []).length, 1)
+  assert.match(hook, /runSharedCreditPurchase\(\{ token, present, presentCard \}/)
+  assert.match(run, /gift \? "GIFT_CREDIT_PURCHASE" : "CREDIT_PURCHASE"/)
   assert.match(hook, /savePaymentMethod: false/)
   // Old behaviour kept: with nothing giftable in the app, the booking page opens.
   assert.match(hook, /if \(giftOffers\.length > 0\) \{ setGiftSheetOpen\(true\); return null \}/)

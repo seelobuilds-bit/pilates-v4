@@ -375,6 +375,7 @@
     "test:promotions": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/promotions-logic.ts",
     "test:offers:special-links": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/special-offers-logic.ts",
     "test:offers:one-class-a-day": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/one-class-a-day-credits-logic.ts",
+    "test:offers:in-app": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/special-offer-in-app-logic.ts",
     "test:offers:booking-page": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/special-offer-booking-logic.ts",
     "test:offers:welcome": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/welcome-offer-config-logic.ts",
     "test:offers:booking-flow-editing": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/booking-flow-editing-logic.ts",

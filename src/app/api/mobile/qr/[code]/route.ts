@@ -4,9 +4,12 @@ import { db } from "@/lib/db"
 import { normalizeQrShortCode, parseQrAppScreens } from "@/lib/qr-code-logic"
 import { isMissingQrCodeTable, resolveQrAppOpenForCode } from "@/lib/qr-codes"
 import { getAppBaseUrl } from "@/lib/studio-links"
+import { isStudioFeatureOn } from "@/lib/studio-features/store"
 
 // A studio's phone app opened a scanned QR code link (www.thecurrent.app/{studio}/q/{code}) instead
-// of the browser. The app asks here what to show: one class, the timetable, or the web page.
+// of the browser. The app asks here what to show: one class, the timetable, a special offer, the
+// Shop with a discount code, or the web page. The offer and discount screens are part of the new
+// member look, so they are offered only while the studio's apps.memberNewLook switch is on.
 // No sign-in needed: a QR code is public, and the app asks for sign-in itself before booking.
 //
 // The scan is counted here only when the app shows the screen itself. For "web" the app opens the
@@ -35,6 +38,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       return null
     })
   if (!code) return NextResponse.json({ error: "This QR code link is not valid." }, { status: 404, headers: NO_STORE })
+
+  if ((screens.has("offer") || screens.has("discount")) && !(await isStudioFeatureOn(code.studioId, "apps.memberNewLook").catch(() => false))) {
+    screens.delete("offer")
+    screens.delete("discount")
+  }
 
   const target = await resolveQrAppOpenForCode(code, code.studio.subdomain, device, { subdomain: appSubdomain, screens }).catch(
     (error) => {

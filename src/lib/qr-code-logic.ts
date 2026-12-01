@@ -140,13 +140,19 @@ export function resolveQrTarget(input: QrTargetInput) {
   })
 }
 
-/** What the studio's phone app can show itself when it opens a QR code link. */
-export const QR_APP_SCREENS = ["class", "schedule"] as const
+/**
+ * What the studio's phone app can show itself when it opens a QR code link. "offer" (a special
+ * offer screen) and "discount" (the Shop with a discount code) are asked for only by apps from
+ * December 2026 on, and only while the studio's new member look is on (src/app/api/mobile/qr).
+ */
+export const QR_APP_SCREENS = ["class", "schedule", "offer", "discount"] as const
 export type QrAppScreen = (typeof QR_APP_SCREENS)[number]
 
 export type QrAppOpen =
   | { open: "class"; classSessionId: string; startsAt: string | null }
   | { open: "schedule"; locationId: string | null }
+  | { open: "offer"; offerToken: string }
+  | { open: "discount"; promotionCode: string; locationId: string | null }
   | { open: "web" }
 
 export function parseQrAppScreens(value: unknown): Set<QrAppScreen> {
@@ -156,8 +162,9 @@ export function parseQrAppScreens(value: unknown): Set<QrAppScreen> {
 
 /**
  * Where a scan goes when the studio's own app opened the link. The apps can show one class and
- * the timetable; everything else (special offers, discount codes, another studio's code) opens the
- * web page inside the app, exactly as a scan without the app would, so no price or code is lost.
+ * the timetable, and newer apps a special offer and the Shop with a discount code. Everything else
+ * (an app that doesn't list the screen, an event with a code, another studio's code) opens the web
+ * page inside the app, exactly as a scan without the app would, so no price or code is lost.
  */
 export function resolveQrAppOpen(
   input: QrTargetInput,
@@ -170,10 +177,23 @@ export function resolveQrAppOpen(
   // Paused codes open the plain booking page, and "download our app" codes have done their job.
   if (input.stopped || input.destination === "APP_DOWNLOAD") return schedule(null)
 
-  if (input.destination === "SPECIAL_OFFER") return input.offerLinkToken ? web : schedule(null)
+  if (input.destination === "SPECIAL_OFFER") {
+    if (!input.offerLinkToken) return schedule(null)
+    return app.screens.has("offer") ? { open: "offer", offerToken: input.offerLinkToken } : web
+  }
 
-  // The apps can't take a discount code yet, so codes that carry one keep the web booking page.
-  if (input.promotionCode) return web
+  // A live event with a code keeps the web page (the apps book a class without codes). Any other
+  // code opens the Shop with the code when the app can, else the web booking page.
+  if (input.promotionCode) {
+    if (input.destination === "EVENT" && input.event) return web
+    return app.screens.has("discount")
+      ? {
+          open: "discount",
+          promotionCode: input.promotionCode,
+          locationId: input.destination === "BOOKING_PAGE" ? input.locationId : null,
+        }
+      : web
+  }
 
   if (input.destination === "EVENT" && input.event) {
     return app.screens.has("class")
