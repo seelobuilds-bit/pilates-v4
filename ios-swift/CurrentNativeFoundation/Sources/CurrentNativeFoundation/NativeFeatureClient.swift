@@ -72,6 +72,9 @@ public struct MobileScheduleItem: Decodable, Sendable, Identifiable {
     public let classType: MobileScheduleClassType
     public let teacher: MobileScheduleTeacher
     public let location: MobileScheduleLocation
+    /// Staff only, while the studio's new team look is on: people checked in and people waiting.
+    public var checkedInCount: Int? = nil
+    public var waitlistCount: Int? = nil
 }
 
 public struct MobileBookingOption: Decodable, Equatable, Sendable, Identifiable {
@@ -280,6 +283,13 @@ public struct MobileReportsResponse: Decodable, Sendable {
     public let range: MobileReportRange
     public let metrics: [MobileReportMetric]
     public let highlights: [MobileReportHighlight]
+    /// The same figures split by day or week, oldest first (for charts). Older servers leave it out.
+    public var series: [MobileReportSeriesPoint]? = nil
+}
+
+public struct MobileReportSeriesPoint: Decodable, Sendable {
+    public let label: String
+    public let metrics: [String: Double]
 }
 
 public struct MobileReportRange: Decodable, Sendable {

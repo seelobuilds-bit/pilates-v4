@@ -2397,7 +2397,7 @@ struct WorkspaceLiveScreen: View {
     }
 }
 
-private struct WorkspaceModuleLiveScreen: View {
+struct WorkspaceModuleLiveScreen: View {
     let role: AppRole
     let context: NativeAuthenticatedContext?
     let module: NativeModuleCard
