@@ -6,6 +6,7 @@ import { addAssistantUsage, assistantCostMicroUsd, assistantMonthlyCapMicroUsd, 
 import { ReportSpecSchema } from "../../src/lib/assistant/report-spec"
 import { assistantModelFor, pickAssistantTier } from "../../src/lib/assistant/routing"
 import { headlineFields, isSafeAssistantLink, toAssistantJson, trimForAssistant } from "../../src/lib/assistant/shape"
+import { WORKING_NOTE_MAX_CHARS, createStepTextGate } from "../../src/lib/assistant/working-notes"
 import { STUDIO_ACTIONS } from "../../src/lib/assistant/catalogue/actions"
 import { STUDIO_ACTION_ROUTE_LOADERS } from "../../src/lib/assistant/catalogue/route-loaders.generated"
 import { changeLines, checkStep, restoreKeptValues, studioActionHistoryLine } from "../../src/lib/assistant/studio-actions"
@@ -227,6 +228,35 @@ assert.equal(isAssistantCapReached(25_000_000, 25_000_000), true)
   const limit = staff.slice(staff.indexOf('key: "staff.ownerAssistantMonthlyLimit"'), staff.indexOf('key: "staff.ownerAssistantActions"'))
   assert.match(limit, /default: 0,/, "the monthly limit must default to 0 (no limit)")
   assert.match(limit, /min: 0,/, "0 (no limit) must be allowed")
+}
+
+// Working notes before a look-up never reach the owner (bug seen on staging, 1 Dec 2026).
+{
+  const shown: string[] = []
+  const gate = createStepTextGate((text) => shown.push(text))
+  for (const piece of ["Need the current ", "booking config so it ", "isn't wiped."]) gate.push(piece)
+  assert.equal(gate.end(false), "", "a short note before a look-up is dropped")
+  assert.deepEqual(shown, [])
+  for (const piece of ["You have ", "42 classes this week."]) gate.push(piece)
+  assert.equal(gate.end(true), "You have 42 classes this week.", "the final step is the answer")
+  assert.deepEqual(shown, ["You have 42 classes this week."])
+
+  shown.length = 0
+  const long = "Here is what I found. " + "x".repeat(WORKING_NOTE_MAX_CHARS)
+  gate.push(long.slice(0, 50))
+  assert.deepEqual(shown, [], "nothing shown while it could still be a note")
+  gate.push(long.slice(50))
+  gate.push(" More.")
+  assert.equal(shown.join(""), long + " More.", "long writing streams live once it is past a note")
+  assert.equal(gate.end(false), long + " More.", "real writing before a card is kept")
+
+  shown.length = 0
+  gate.push("Two things first:\n- one")
+  assert.equal(gate.end(false), "Two things first:\n- one", "more than one line is real writing")
+  gate.push("Checking that.")
+  assert.equal(gate.end(false), "", "the gate starts fresh each step")
+  const run = readFileSync(join(process.cwd(), "src/lib/assistant/run.ts"), "utf8")
+  assert.ok(run.includes("createStepTextGate") && !/stream\.on\("text",[^)]*\)\s*=>\s*\{[^}]*emit/.test(run), "run.ts must send text through the gate")
 }
 
 console.log("Studio assistant logic passed")
