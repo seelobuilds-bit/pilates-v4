@@ -5,6 +5,8 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDime
 import { useAuth } from "@/src/context/auth-context"
 import { getStudioPrimaryColor, mobileTheme, withOpacity } from "@/src/lib/theme"
 import { getWorkspaceFeatures, type WorkspaceFeature } from "@/src/lib/workspace-links"
+import { StaffStudio } from "@/src/components/staff/staff-studio"
+import { isStaffNewLook } from "@/src/components/staff/staff-theme"
 
 const GROUP_ORDER: WorkspaceFeature["group"][] = [
   "Overview",
@@ -16,7 +18,14 @@ const GROUP_ORDER: WorkspaceFeature["group"][] = [
   "Settings",
 ]
 
-export default function WorkspaceScreen() {
+export default function WorkspaceRoute() {
+  const { user, bootstrap } = useAuth()
+  // The new team look's Studio. Off = the workspace screen exactly as before.
+  if (isStaffNewLook(user?.role, bootstrap)) return <StaffStudio />
+  return <WorkspaceScreen />
+}
+
+function WorkspaceScreen() {
   const { user, bootstrap } = useAuth()
   const router = useRouter()
   const { width } = useWindowDimensions()

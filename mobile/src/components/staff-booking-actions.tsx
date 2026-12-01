@@ -8,11 +8,24 @@ import type { MobileStaffMoveTarget } from "@/src/types/mobile"
 // The server does the work with the studio's own staff cancel and credit booking, so the class
 // credit goes back on cancel and moves with the client on a move.
 
-const CANCELLABLE = new Set(["CONFIRMED", "COMPLETED", "NO_SHOW"])
+export const CANCELLABLE = new Set(["CONFIRMED", "COMPLETED", "NO_SHOW"])
 // When one of these comes back the class list changed even though the move did not finish.
-const CHANGED_KINDS = new Set(["PUT_BACK", "CANCELLED_CREDIT_KEPT", "CANCELLED_NO_CREDIT"])
+export const CHANGED_KINDS = new Set(["PUT_BACK", "CANCELLED_CREDIT_KEPT", "CANCELLED_NO_CREDIT"])
 
-function formatSlot(target: MobileStaffMoveTarget) {
+// The confirm words, shared with the new team look's class screen so both ask the same thing.
+export function cancelBookingQuestion(clientName: string) {
+  return `Take ${clientName} out of this class? Their class credit goes back to them. A card payment is not refunded automatically.`
+}
+
+export function moveBookingQuestion(clientName: string, target: MobileStaffMoveTarget) {
+  return `Move ${clientName} to ${target.className}, ${formatSlot(target)}? Their credit moves with them.`
+}
+
+export function movedMessage(clientName: string, target: MobileStaffMoveTarget) {
+  return `${clientName} moved to ${target.className}, ${formatSlot(target)}, with the same credit.`
+}
+
+export function formatSlot(target: MobileStaffMoveTarget) {
   const start = new Date(target.startTime)
   const end = new Date(target.endTime)
   if (Number.isNaN(start.getTime())) return target.startTime
@@ -45,7 +58,7 @@ export function StaffBookingActions({
   const [targets, setTargets] = useState<MobileStaffMoveTarget[]>([])
 
   const cancel = useCallback(() => {
-    Alert.alert("Cancel booking?", `Take ${clientName} out of this class? Their class credit goes back to them. A card payment is not refunded automatically.`, [
+    Alert.alert("Cancel booking?", cancelBookingQuestion(clientName), [
       { text: "Keep booking", style: "cancel" },
       {
         text: "Cancel booking",
@@ -80,7 +93,7 @@ export function StaffBookingActions({
 
   const moveTo = useCallback(
     (target: MobileStaffMoveTarget) => {
-      Alert.alert("Move booking?", `Move ${clientName} to ${target.className}, ${formatSlot(target)}? Their credit moves with them.`, [
+      Alert.alert("Move booking?", moveBookingQuestion(clientName, target), [
         { text: "Not now", style: "cancel" },
         {
           text: "Move",
@@ -90,7 +103,7 @@ export function StaffBookingActions({
               .staffMoveBooking(token, sessionId, bookingId, target.id)
               .then(() => {
                 setPickerOpen(false)
-                onChanged(`${clientName} moved to ${target.className}, ${formatSlot(target)}, with the same credit.`, "success")
+                onChanged(movedMessage(clientName, target), "success")
               })
               .catch((error) => {
                 const payload = error instanceof ApiError ? (error.payload as { kind?: string } | null) : null

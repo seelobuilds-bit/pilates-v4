@@ -293,6 +293,15 @@ export const mobileApi = {
     })
   },
 
+  // Check in, no-show or back to booked (owners, and teachers for their own classes).
+  updateAttendance(token: string, sessionId: string, bookingId: string, status: "CONFIRMED" | "COMPLETED" | "NO_SHOW") {
+    return request<{ bookingId: string; status: "CONFIRMED" | "COMPLETED" | "NO_SHOW" }>(`/api/mobile/schedule/${sessionId}/bookings/${bookingId}`, {
+      method: "PATCH",
+      token,
+      body: JSON.stringify({ status }),
+    })
+  },
+
   staffCancelBooking(token: string, sessionId: string, bookingId: string) {
     return request<MobileStaffCancelBookingResponse>(`/api/mobile/schedule/${sessionId}/bookings/${bookingId}`, {
       method: "DELETE",
