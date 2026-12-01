@@ -319,6 +319,15 @@ jobs:
       - name: Gift claim password recovery regression
         run: pnpm test:gifts:forgot-password
 
+      - name: Special offers in the apps regression
+        run: |
+          pnpm test:offers:in-app
+          pnpm --dir mobile test:special-offer
+      - name: Gift vouchers in the apps regression
+        run: |
+          pnpm test:gifts:in-app
+          pnpm --dir mobile test:gift-voucher
+
       - name: Refunded payment credit safety regression
         run: pnpm test:stripe:refunded-credit-safety
 
@@ -671,6 +680,14 @@ jobs:
       - name: Studio assistant safety and logic regression
         timeout-minutes: 5
         run: pnpm test:studio-assistant
+
+      - name: Team app new look regression
+        timeout-minutes: 5
+        run: pnpm test:staff-app-new-look
+
+      - name: Team app new look (Android logic)
+        timeout-minutes: 5
+        run: pnpm --dir mobile test:staff-look
 
       - name: Vault access and plan currency regression
         timeout-minutes: 5

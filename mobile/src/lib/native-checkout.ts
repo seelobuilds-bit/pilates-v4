@@ -1,7 +1,7 @@
 import type { MobileBookingPaymentSheet, MobileProviderCheckoutEnvelope } from "../types/mobile"
 import { requireSecureMobileCheckoutUrl } from "./secure-checkout-url"
 
-export function resolveNativeCheckout(checkout: MobileProviderCheckoutEnvelope, purpose: "BOOKING" | "CREDIT_PURCHASE", paymentId: string | undefined, apiBaseUrl: string): { kind: "stripe"; paymentSheet: MobileBookingPaymentSheet } | { kind: "web"; url: string } | { kind: "confirm" } {
+export function resolveNativeCheckout(checkout: MobileProviderCheckoutEnvelope, purpose: "BOOKING" | "CREDIT_PURCHASE" | "GIFT_CREDIT_PURCHASE", paymentId: string | undefined, apiBaseUrl: string): { kind: "stripe"; paymentSheet: MobileBookingPaymentSheet } | { kind: "web"; url: string } | { kind: "confirm" } {
   if (checkout.version !== 1 || checkout.purpose !== purpose || !/^[A-Za-z0-9_-]{8,200}$/.test(checkout.checkoutId)) {
     throw new Error("The studio returned an unsupported payment checkout.")
   }

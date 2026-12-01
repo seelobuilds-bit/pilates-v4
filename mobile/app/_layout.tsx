@@ -2,21 +2,28 @@ import { Stack, useRouter, useSegments } from "expo-router"
 import { StatusBar } from "expo-status-bar"
 import * as Notifications from "expo-notifications"
 import { useEffect, useMemo, useRef, useState } from "react"
-import { ActivityIndicator, View } from "react-native"
+import { View } from "react-native"
+import * as SplashScreen from "expo-splash-screen"
+import { FadingBrandSplash } from "@/src/components/brand-splash"
+import { useAndroidKeyboardInset } from "@/src/hooks/use-android-keyboard-inset"
 import { AuthProvider, useAuth } from "@/src/context/auth-context"
 import { CheckoutProvider } from "@/src/context/checkout-context"
 import { useIncomingLinks } from "@/src/hooks/use-incoming-links"
 import { isAllowedAppRoute, parseRequestedAppRoute, resolveActiveAppRouteRedirect, resolvePostLoginRoute, type AppRoute } from "@/src/lib/auth-routing"
 import { configurePushPresentation, routeFromPushPayload } from "@/src/lib/push"
-import { getStudioPrimaryColor, getStudioThemeColors } from "@/src/lib/theme"
+import { getStudioThemeColors } from "@/src/lib/theme"
 import { isMemberNewLook } from "@/src/components/member/member-theme"
+import { SpecialOfferHost } from "@/src/components/member/special-offer-screen"
+
+// The phone's own start screen stays up until the studio's look is known, then the studio's loading screen takes over.
+SplashScreen.preventAutoHideAsync().catch(() => undefined)
 
 function RootNavigator() {
   const router = useRouter()
   const segments = useSegments()
-  const { bootstrap, loading, user } = useAuth()
+  const { bootstrap, loading, user, signingOut, brandReady } = useAuth()
   const themeColors = getStudioThemeColors()
-  const primaryColor = getStudioPrimaryColor()
+  const keyboardInset = useAndroidKeyboardInset()
   const [postLoginRoute, setPostLoginRoute] = useState<AppRoute | null>(null)
   const [pendingPushRoute, setPendingPushRoute] = useState<AppRoute | null>(null)
   const handledNotificationIdRef = useRef<string | null>(null)
@@ -39,7 +46,8 @@ function RootNavigator() {
     const inAuthGroup = firstSegment === "(auth)"
 
     if (!user && !inAuthGroup) {
-      setPostLoginRoute((existing) => existing ?? pendingPushRoute ?? requestedAppRoute)
+      // After signing out there is nothing to come back to: straight to sign-in, nothing remembered.
+      if (!signingOut) setPostLoginRoute((existing) => existing ?? pendingPushRoute ?? requestedAppRoute)
       if (pendingPushRoute) {
         setPendingPushRoute(null)
       }
@@ -62,7 +70,33 @@ function RootNavigator() {
         router.replace(redirectTarget as never)
       }
     }
-  }, [loading, pendingPushRoute, postLoginRoute, requestedAppRoute, routeContext, router, segments, user])
+  }, [loading, pendingPushRoute, postLoginRoute, requestedAppRoute, routeContext, router, segments, signingOut, user])
+
+  // Belt and braces: if a sign-out's move to sign-in got lost while the screens were being rebuilt, try once more.
+  const segmentsRef = useRef(segments)
+  segmentsRef.current = segments
+  useEffect(() => {
+    if (loading || user) return
+    const timer = setTimeout(() => {
+      if (segmentsRef.current[0] !== "(auth)") router.replace("/(auth)/login")
+    }, 1200)
+    return () => clearTimeout(timer)
+  }, [loading, router, user])
+
+  useEffect(() => {
+    if (!brandReady) return
+    SplashScreen.hideAsync().catch(() => undefined)
+  }, [brandReady])
+
+  useEffect(() => {
+    // Never leave the phone's start screen up, whatever happens.
+    const timer = setTimeout(() => { SplashScreen.hideAsync().catch(() => undefined) }, 3000)
+    return () => clearTimeout(timer)
+  }, [])
+
+  const lastCaption = useRef<string | undefined>(undefined)
+  if (signingOut) lastCaption.current = "Signing out"
+  else if (loading) lastCaption.current = undefined
 
   useEffect(() => {
     if (!memberNewLook || !landedOnDefaultStartRef.current) return
@@ -118,15 +152,14 @@ function RootNavigator() {
     }
   }, [routeContext])
 
-  if (loading) {
-    return (
-      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: themeColors.canvas }}>
-        <ActivityIndicator size="large" color={primaryColor} />
-      </View>
-    )
-  }
-
-  return <Stack screenOptions={{ headerShown: false }} />
+  return (
+    <View style={{ flex: 1, backgroundColor: themeColors.canvas, paddingBottom: keyboardInset }}>
+      {loading ? null : <Stack screenOptions={{ headerShown: false, animation: "fade", contentStyle: { backgroundColor: themeColors.canvas } }} />}
+      <FadingBrandSplash visible={loading || signingOut} caption={lastCaption.current} />
+      {/* A scanned offer QR code or offer link: the app's own offer screen, signed in or not. */}
+      <SpecialOfferHost />
+    </View>
+  )
 }
 
 export default function RootLayout() {

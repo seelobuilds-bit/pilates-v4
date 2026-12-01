@@ -14,6 +14,8 @@ import {
 } from "@/src/lib/provider-checkout"
 import { getStudioPrimaryColor, mobileTheme, withOpacity } from "@/src/lib/theme"
 import type { MobileScheduleDetailResponse } from "@/src/types/mobile"
+import { StaffClass } from "@/src/components/staff/staff-class"
+import { isStaffNewLook } from "@/src/components/staff/staff-theme"
 
 function normalizeCurrencyCode(value: string | null | undefined) {
   const normalized = String(value || "").trim().toUpperCase()
@@ -63,7 +65,14 @@ function formatStatus(status: string) {
   return status.replaceAll("_", " ")
 }
 
-export default function ScheduleSessionDetailScreen() {
+export default function ScheduleSessionScreen() {
+  const { user, bootstrap } = useAuth()
+  // The new team look's class list (owners and instructors only). Members and the old look: the screen below, unchanged.
+  if (isStaffNewLook(user?.role, bootstrap)) return <StaffClass />
+  return <ScheduleSessionDetailScreen />
+}
+
+function ScheduleSessionDetailScreen() {
   const { token, user, bootstrap } = useAuth()
   const { sessionId } = useLocalSearchParams<{ sessionId?: string }>()
   const primaryColor = getStudioPrimaryColor()

@@ -13,10 +13,18 @@ public final class StudioAppConfigStore: ObservableObject {
     @Published public private(set) var errorMessage: String?
     /// The new member look (per-studio switch, sent to members only). Off until the server says otherwise.
     @Published public private(set) var memberApp: NativeMemberAppSettings = .off
+    /// The new team look (per-studio switch, sent to owners and instructors only). Off until the server says otherwise.
+    @Published public private(set) var staffApp: NativeStaffAppSettings = .off
+    /// True once the signed-in person's screens are decided (member or team look loaded, or failed).
+    /// A scanned class waits for it, so screens about to be replaced never take it.
+    @Published public private(set) var lookSettled = false
 
     private let client: NativeBootstrapClientProtocol
     private let fallbackTheme: StudioTheme
     public let baseURL: URL
+    /// Goes up at every sign-out, so an answer for a login that has just ended is dropped
+    /// instead of showing an error or the old person's details.
+    private var sessionGeneration = 0
 
     public init(
         baseURL: URL,
@@ -33,6 +41,14 @@ public final class StudioAppConfigStore: ObservableObject {
             envelope.memberApp?.newLook == true
         {
             applyMemberApp(envelope)
+        }
+        // The same for owners and instructors whose studio has the new team look.
+        if
+            let cached = UserDefaults.standard.data(forKey: "CurrentNative.staffApp.\(baseURL.host ?? "")"),
+            let envelope = try? JSONDecoder().decode(NativeMemberAppEnvelope.self, from: cached),
+            envelope.staffApp?.newLook == true
+        {
+            applyStaffApp(envelope)
         }
     }
 
@@ -98,11 +114,17 @@ public final class StudioAppConfigStore: ObservableObject {
     }
 
     public func loadAuthenticatedConfig(token: String) async {
+        let generation = sessionGeneration
         isLoading = true
         errorMessage = nil
+        lookSettled = false
+        defer { if generation == sessionGeneration { lookSettled = true } }
         do {
-            authenticatedBootstrap = try await client.fetchAuthenticatedBootstrap(baseURL: baseURL, bearerToken: token)
+            let bootstrap = try await client.fetchAuthenticatedBootstrap(baseURL: baseURL, bearerToken: token)
+            guard generation == sessionGeneration else { return }
+            authenticatedBootstrap = bootstrap
         } catch {
+            guard generation == sessionGeneration else { return }
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
         isLoading = false
@@ -110,9 +132,11 @@ public final class StudioAppConfigStore: ObservableObject {
         guard authenticatedBootstrap == nil || authenticatedBootstrap?.role == .client else {
             memberApp = .off
             UserDefaults.standard.removeObject(forKey: memberAppCacheKey)
+            await loadStaffApp(token: token, generation: generation)
             return
         }
-        guard let envelope = try? await client.fetchMemberAppSettings(baseURL: baseURL, bearerToken: token) else { return }
+        guard let envelope = try? await client.fetchMemberAppSettings(baseURL: baseURL, bearerToken: token),
+              generation == sessionGeneration else { return }
         applyMemberApp(envelope)
         // Remembered only while the new look is on, so the app opens straight into it next time.
         if memberApp.newLook, let rawData = envelope.rawData {
@@ -120,6 +144,39 @@ public final class StudioAppConfigStore: ObservableObject {
         } else {
             UserDefaults.standard.removeObject(forKey: memberAppCacheKey)
         }
+    }
+
+    /// Owners and instructors: is the new team look on for this studio? Kept on the phone while it is on,
+    /// so the app opens straight into it next time. A failed read leaves things as they are.
+    private func loadStaffApp(token: String, generation: Int) async {
+        guard let envelope = try? await client.fetchMemberAppSettings(baseURL: baseURL, bearerToken: token),
+              generation == sessionGeneration else { return }
+        applyStaffApp(envelope)
+        if staffApp.newLook, let rawData = envelope.rawData {
+            UserDefaults.standard.set(rawData, forKey: staffAppCacheKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: staffAppCacheKey)
+        }
+    }
+
+    private var staffAppCacheKey: String {
+        "CurrentNative.staffApp.\(baseURL.host ?? "")"
+    }
+
+    private func applyStaffApp(_ envelope: NativeMemberAppEnvelope) {
+        var settings = envelope.staffApp ?? .off
+#if DEBUG
+        // Test builds only: show the new team look against a server that doesn't send the switch yet.
+        if ProcessInfo.processInfo.environment["CURRENT_STAFF_NEW_LOOK"] == "1" {
+            let photos = (ProcessInfo.processInfo.environment["CURRENT_STAFF_PHOTOS"] ?? "")
+                .split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }
+            settings = NativeStaffAppSettings(newLook: true, photos: photos)
+        }
+#endif
+        if settings.newLook {
+            settings.features = envelope.features
+        }
+        staffApp = settings
     }
 
     private var memberAppCacheKey: String {
@@ -157,10 +214,25 @@ public final class StudioAppConfigStore: ObservableObject {
         memberApp = settings
     }
 
+    /// Fetches the studio's sign-in details quietly while someone is signed in, so signing out goes
+    /// straight to a ready sign-in screen instead of waiting on a loading screen.
+    public func prefetchPublicConfig(subdomain: String) async {
+        guard publicBootstrap == nil, !subdomain.isEmpty else { return }
+        if let bootstrap = try? await client.fetchPublicAppConfig(baseURL: baseURL, subdomain: subdomain) {
+            publicBootstrap = bootstrap
+        }
+    }
+
     public func resetSession() {
+        sessionGeneration += 1
+        isLoading = false
+        errorMessage = nil
+        lookSettled = false
         authenticatedBootstrap = nil
         memberApp = .off
         UserDefaults.standard.removeObject(forKey: memberAppCacheKey)
+        staffApp = .off
+        UserDefaults.standard.removeObject(forKey: staffAppCacheKey)
     }
 
     public func clearPublicConfig() {
@@ -307,6 +379,8 @@ public struct NativeAppHostView: View {
     @StateObject private var incomingLinks = NativeIncomingLinkRouter()
     /// A scanned code's web page (a special offer, a discount code), opened once the app is in front.
     @State private var incomingWebPage: URL?
+    /// A special offer to show on the app's offer screen once the app is in front and the login is known.
+    @State private var incomingOffer: NativeOfferOpenRequest?
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
     private let authClient: NativeBootstrapClientProtocol
@@ -367,15 +441,12 @@ public struct NativeAppHostView: View {
                     },
                     features: configStore.features,
                     memberApp: configStore.memberApp,
+                    staffApp: configStore.staffApp,
                     sessionUser: sessionStore.user,
                     appMetadata: configStore.authenticatedBootstrap?.brandingFoundation.app ?? configStore.publicBootstrap?.brandingFoundation.app,
                     appLinks: configStore.authenticatedBootstrap?.links ?? configStore.publicBootstrap?.links,
                     viewSwitch: viewSwitchState,
-                    onSignOut: {
-                        viewCache.removeAll()
-                        configStore.resetSession()
-                        sessionStore.endSession()
-                    }
+                    onSignOut: { signOut() }
                 )
                     // A new login (owner, or the side they switched to) gets fresh screens.
                     .id(sessionStore.token)
@@ -470,26 +541,25 @@ public struct NativeAppHostView: View {
             }
         }
         .background(Color(studioHex: configStore.theme.canvasColorHex).ignoresSafeArea())
+        // Signing in, signing out and loading fade into each other instead of jumping.
+        .animation(.easeInOut(duration: 0.35), value: sessionStore.role == nil)
+        .animation(.easeInOut(duration: 0.35), value: configStore.publicBootstrap == nil)
         .onOpenURL { url in
 #if canImport(StripePaymentSheet)
             StripeAPI.handleURLCallback(with: url)
 #else
             _ = url
 #endif
-            // A scanned QR code for this studio (see NativeIncomingLinks.swift).
-            if let link = NativeIncomingLink.parse(
-                url,
-                studioSubdomain: lockedStudioSubdomain ?? studioSubdomain,
-                hosts: NativeIncomingLink.hosts(baseURL: configStore.baseURL),
-                urlScheme: Self.appURLScheme
-            ) {
-                incomingLinks.receive(
-                    link,
-                    baseURL: configStore.baseURL,
-                    studioSubdomain: lockedStudioSubdomain ?? studioSubdomain,
-                    role: sessionStore.role
-                )
-            }
+            receiveIncomingLink(url)
+        }
+        // iPhones hand a scanned web link over in up to three ways (a link, a web activity, and at
+        // launch through the app delegate); all of them land in receiveIncomingLink, which ignores repeats.
+        .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+            if let url = activity.webpageURL { receiveIncomingLink(url) }
+        }
+        .onReceive(NativeIncomingLinkInbox.shared.$urls) { urls in
+            guard !urls.isEmpty else { return }
+            NativeIncomingLinkInbox.shared.drain().forEach(receiveIncomingLink)
         }
         .environment(\.nativeIncomingLinkRouter, incomingLinks)
         .environment(\.nativePushRegistrar, pushRegistrar)
@@ -499,13 +569,25 @@ public struct NativeAppHostView: View {
         }
         .onChange(of: incomingLinks.waitingToShow) { _, _ in showWaitingIncomingLink() }
         .onChange(of: sessionStore.token) { _, _ in showWaitingIncomingLink() }
+        .onChange(of: configStore.lookSettled) { _, _ in showWaitingIncomingLink() }
         .onChange(of: incomingLinks.webPage) { _, page in
             guard let page else { return }
             incomingLinks.webPage = nil
             incomingWebPage = page
             openIncomingWebPage()
         }
-        .onChange(of: scenePhase) { _, _ in openIncomingWebPage() }
+        .onChange(of: scenePhase) { _, _ in
+            openIncomingWebPage()
+            openIncomingOffer()
+        }
+        .onChange(of: incomingLinks.offerRequest) { _, request in
+            guard let request else { return }
+            incomingLinks.offerRequest = nil
+            incomingOffer = request
+            openIncomingOffer()
+        }
+        .onChange(of: sessionStore.role) { _, _ in openIncomingOffer() }
+        .onChange(of: configStore.lookSettled) { _, _ in openIncomingOffer() }
         .task {
             if let lockedStudioSubdomain {
                 studioSubdomain = lockedStudioSubdomain
@@ -530,19 +612,91 @@ public struct NativeAppHostView: View {
         }
     }
 
-    /// Opens a scanned code's web page once the app is in front: straight after a scan the phone may
-    /// still be handing over from the camera, and a page opened then can be dropped. One more try if
-    /// the phone turns it down.
+    /// A scanned QR code, or another page of this studio on our site (see NativeIncomingLinks.swift).
+    private func receiveIncomingLink(_ url: URL) {
+        guard let link = NativeIncomingLink.parse(
+            url,
+            studioSubdomain: lockedStudioSubdomain ?? studioSubdomain,
+            hosts: NativeIncomingLink.hosts(baseURL: configStore.baseURL),
+            urlScheme: Self.appURLScheme
+        ) else { return }
+        incomingLinks.receive(
+            link,
+            baseURL: configStore.baseURL,
+            studioSubdomain: lockedStudioSubdomain ?? studioSubdomain,
+            role: sessionStore.role
+        )
+    }
+
+    /// Shows a scanned code's web page in a browser sheet inside the app once the app is in front:
+    /// straight after a scan the phone may still be handing over from the camera. If no screen is
+    /// ready yet it tries again for a few seconds, then falls back to Safari so nothing is lost.
     private func openIncomingWebPage() {
         guard scenePhase == .active, let page = incomingWebPage else { return }
         incomingWebPage = nil
-        openURL(page) { accepted in
-            guard !accepted else { return }
-            Task { @MainActor in
-                try? await Task.sleep(for: .seconds(1))
-                openURL(page)
+#if canImport(UIKit) && canImport(SafariServices)
+        Task { @MainActor in
+            for _ in 0..<6 {
+                if NativeInAppBrowser.present(page) { return }
+                try? await Task.sleep(for: .milliseconds(500))
             }
+            openURL(page)
         }
+#else
+        openURL(page)
+#endif
+    }
+
+    /// Shows a special offer on the app's own offer screen, over whatever is open. Signed out it shows
+    /// at once (the screen asks for sign-in only to buy); with a saved login it waits until the login
+    /// is confirmed, so a member never sees "Sign in to buy" by mistake.
+    private func openIncomingOffer() {
+        guard scenePhase == .active, let request = incomingOffer else { return }
+        let signedIn = sessionStore.token != nil
+        if signedIn, sessionStore.role == nil || !configStore.lookSettled { return }
+#if canImport(UIKit)
+        incomingOffer = nil
+        let context: NativeAuthenticatedContext? = sessionStore.token.map {
+            NativeAuthenticatedContext(
+                baseURL: configStore.baseURL,
+                token: $0,
+                studioSubdomain: sessionStore.studioSubdomain ?? studioSubdomain,
+                applePayConfiguration: applePayConfiguration
+            )
+        }
+        let subdomain = lockedStudioSubdomain ?? sessionStore.studioSubdomain ?? studioSubdomain
+        let baseURL = configStore.baseURL
+        let theme = configStore.theme
+        let router = incomingLinks
+        Task { @MainActor in
+            for _ in 0..<6 {
+                let shown = NativeOfferPresenter.present { dismiss in
+                    MemberOfferScreen(
+                        request: request,
+                        studioSubdomain: subdomain,
+                        baseURL: baseURL,
+                        context: context,
+                        theme: theme,
+                        onSignIn: {
+                            router.holdOfferForSignIn(request)
+                            dismiss()
+                        },
+                        onOpenWeb: { url in
+                            NativeOfferPresenter.dismissShown { router.webPage = url }
+                        },
+                        onPurchased: { router.offerPurchased() },
+                        onClose: dismiss
+                    )
+                }
+                if shown { return }
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+            router.webPage = request.webPage
+        }
+#else
+        incomingOffer = nil
+        incomingLinks.webPage = request.webPage
+#endif
     }
 
     /// Someone counts as signed in once their role is known (after sign-in, or once a saved login
@@ -558,8 +712,10 @@ public struct NativeAppHostView: View {
     }
 
     /// A scanned class or timetable waits on the sign-in screen and opens once someone is signed in.
+    /// It also waits until the app has decided which screens to show (the new look arrives a moment
+    /// after sign-in), so the class is not handed to screens that are about to be replaced.
     private func showWaitingIncomingLink() {
-        guard let role = sessionStore.role, sessionStore.token != nil else { return }
+        guard let role = sessionStore.role, sessionStore.token != nil, configStore.lookSettled else { return }
         incomingLinks.showWaiting(role: role, baseURL: configStore.baseURL)
     }
 
@@ -624,6 +780,21 @@ public struct NativeAppHostView: View {
         }
     }
 
+    /// Signing out always lands on the sign-in screen: the old login's late answers are dropped and,
+    /// if the sign-in details aren't here yet, they load behind the branded loading screen.
+    private func signOut() {
+        viewCache.removeAll()
+        authErrorMessage = nil
+        configStore.resetSession()
+        withAnimation(.easeInOut(duration: 0.35)) {
+            sessionStore.endSession()
+        }
+        if configStore.publicBootstrap == nil {
+            let subdomain = lockedStudioSubdomain ?? (sessionStore.studioSubdomain?.isEmpty == false ? sessionStore.studioSubdomain! : studioSubdomain)
+            Task { await configStore.loadPublicConfig(subdomain: subdomain) }
+        }
+    }
+
     /// Returns an error message to show in the sign-in sheet, or nil once the view is open.
     private func signInToView(_ target: AppRole, email: String, password: String) async -> String? {
         guard !sessionStore.isViewingAs, sessionStore.role == .owner, let ownerToken = sessionStore.token else {
@@ -658,6 +829,7 @@ public struct NativeAppHostView: View {
             }
             sessionStore.updateUser(user)
             await configStore.loadAuthenticatedConfig(token: token)
+            await configStore.prefetchPublicConfig(subdomain: lockedStudioSubdomain ?? user.studio.subdomain)
         } catch {
             sessionStore.endSession()
             authErrorMessage = nil
@@ -887,52 +1059,129 @@ struct NativeLockedStudioLoadingView: View {
     let errorMessage: String?
     let onRetry: () async -> Void
 
+    @State private var breathe = false
+
+    private var palette: MemberPalette { MemberPalette(theme: theme) }
+
     var body: some View {
-        VStack(spacing: 24) {
-            Spacer()
+        let palette = palette
+        ZStack {
+            NativeStudioBackdrop(palette: palette)
 
-            NativeBrandMark(
-                displayName: displayName,
-                logoURL: logoURL,
-                theme: theme,
-                typography: typography
-            )
+            VStack(spacing: 26) {
+                Spacer()
 
-            VStack(spacing: 8) {
-                Text(errorMessage == nil ? "Loading your app" : "We couldn't load your app")
-                    .font(NativeTypographyResolver.font(for: .heroTitle, typography: typography))
-                    .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
-                    .multilineTextAlignment(.center)
+                NativeStudioBadge(displayName: displayName, logoURL: logoURL, palette: palette, size: 132)
+                    .scaleEffect(breathe ? 1.03 : 0.97)
+                    .animation(isLoading || errorMessage == nil ? .easeInOut(duration: 1.4).repeatForever(autoreverses: true) : .default, value: breathe)
 
-                Text(errorMessage ?? "Getting Reformed Pilates ready.")
-                    .font(NativeTypographyResolver.font(for: .body, typography: typography))
-                    .foregroundStyle(Color(studioHex: theme.textMutedHex))
-                    .multilineTextAlignment(.center)
-            }
-            .padding(.horizontal, 28)
+                if let errorMessage {
+                    VStack(spacing: 8) {
+                        Text("We couldn't open \(displayName)")
+                            .font(.system(size: 22, weight: .heavy))
+                            .tracking(-0.5)
+                            .foregroundStyle(palette.ink)
+                            .multilineTextAlignment(.center)
+                        Text(errorMessage)
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(palette.muted)
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(.horizontal, 32)
+                    .transition(.opacity)
 
-            if isLoading {
-                ProgressView()
-                    .tint(Color(studioHex: theme.primaryColorHex))
-            } else if errorMessage != nil {
-                Button {
-                    Task { await onRetry() }
-                } label: {
-                    Text("Try again")
-                        .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                        .background(Color(studioHex: theme.primaryColorHex))
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    MemberPrimaryButton(title: "Try again", palette: palette, isWorking: isLoading) {
+                        Task { await onRetry() }
+                    }
+                    .padding(.horizontal, 40)
+                } else {
+                    NativeLoadingDots(color: palette.deep)
+                        .accessibilityLabel("Opening \(displayName)")
                 }
-                .buttonStyle(.plain)
-                .padding(.horizontal, 32)
-            }
 
-            Spacer()
+                Spacer()
+                Spacer()
+            }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .animation(.easeInOut(duration: 0.3), value: errorMessage)
+        .onAppear { breathe = true }
+        // Never sit here doing nothing: if nothing is loading and nothing went wrong, start loading.
+        .task {
+            if !isLoading, errorMessage == nil { await onRetry() }
+        }
+    }
+}
+
+/// The studio's canvas with a soft wash of its colour from the top, behind sign-in and loading.
+struct NativeStudioBackdrop: View {
+    let palette: MemberPalette
+
+    var body: some View {
+        ZStack {
+            palette.canvas
+            LinearGradient(colors: [palette.soft, palette.canvas], startPoint: .top, endPoint: .center)
+            RadialGradient(colors: [palette.brand.opacity(0.18), .clear], center: .topTrailing, startRadius: 20, endRadius: 420)
+        }
+        .ignoresSafeArea()
+    }
+}
+
+/// The studio's logo on a white rounded tile (or its initial on its colour when there's no logo).
+struct NativeStudioBadge: View {
+    let displayName: String
+    let logoURL: URL?
+    let palette: MemberPalette
+    var size: CGFloat = 112
+
+    var body: some View {
+        ZStack {
+            if let logoURL {
+                RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+                    .fill(Color.white)
+                AsyncImage(url: logoURL, transaction: Transaction(animation: .easeOut(duration: 0.25))) { phase in
+                    if let image = phase.image {
+                        image.resizable().scaledToFit().padding(size * 0.16)
+                    } else {
+                        initial.opacity(0.25)
+                    }
+                }
+            } else {
+                RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+                    .fill(palette.brand)
+                initial
+            }
+        }
+        .frame(width: size, height: size)
+        .shadow(color: palette.brand.opacity(0.25), radius: 22, y: 12)
+        .shadow(color: .black.opacity(0.06), radius: 3, y: 1)
+        .accessibilityLabel(displayName)
+    }
+
+    private var initial: some View {
+        Text(String(displayName.prefix(1)).uppercased())
+            .font(.system(size: size * 0.42, weight: .heavy))
+            .foregroundStyle(logoURL == nil ? palette.onBrand : palette.deep)
+    }
+}
+
+/// Three soft dots that take turns, for "opening" moments.
+struct NativeLoadingDots: View {
+    let color: Color
+    @State private var phase = 0
+    private let timer = Timer.publish(every: 0.35, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ForEach(0..<3, id: \.self) { index in
+                Circle()
+                    .fill(color)
+                    .frame(width: 9, height: 9)
+                    .opacity(phase == index ? 1 : 0.3)
+                    .scaleEffect(phase == index ? 1.15 : 0.9)
+            }
+        }
+        .animation(.easeInOut(duration: 0.3), value: phase)
+        .onReceive(timer) { _ in phase = (phase + 1) % 3 }
     }
 }
 
@@ -970,6 +1219,13 @@ struct NativeLoginView: View {
     @State private var marketingEmailOptIn = true
     @State private var marketingSmsOptIn = true
     @State private var validationError: String?
+    @FocusState private var focusedField: NativeLoginField?
+
+    enum NativeLoginField: Hashable {
+        case firstName, lastName, email, phone, password, confirmation
+    }
+
+    private var palette: MemberPalette { MemberPalette(theme: theme) }
 
     init(
         subdomain: Binding<String>,
@@ -1022,116 +1278,137 @@ struct NativeLoginView: View {
     }
 
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(spacing: 0) {
-                header
+        let palette = palette
+        ScrollViewReader { proxy in
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 0) {
+                    header(palette)
 
-                VStack(spacing: 8) {
-                    Text(isRegistering ? "Create your account" : "Sign in")
-                        .font(NativeTypographyResolver.font(for: .heroTitle, typography: typography))
-                        .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
-                        .multilineTextAlignment(.center)
-
-                    Text(isRegistering ? "Join and book without leaving the app." : "Use your existing account details.")
-                        .font(NativeTypographyResolver.font(for: .body, typography: typography))
-                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
-                }
-                .padding(.horizontal, 24)
-                .padding(.bottom, 24)
-
-                VStack(spacing: 16) {
-                    if isRegistering {
-                        HStack(alignment: .top, spacing: 12) {
-                            nativeTextField(label: "First name", placeholder: "First", text: $firstName)
-                            nativeTextField(label: "Last name", placeholder: "Last", text: $lastName)
+                    VStack(spacing: 16) {
+                        VStack(spacing: 4) {
+                            Text(isRegistering ? "Create your account" : "Welcome back")
+                                .font(.system(size: 26, weight: .heavy))
+                                .tracking(-0.8)
+                                .foregroundStyle(palette.ink)
+                            Text(isRegistering ? "Join and book without leaving the app." : "Sign in with your \(appDisplayName ?? studioName ?? "studio") account.")
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundStyle(palette.muted)
+                                .multilineTextAlignment(.center)
                         }
-                    }
+                        .frame(maxWidth: .infinity)
+                        .padding(.bottom, 4)
 
-                    nativeTextField(
-                        label: "Email",
-                        placeholder: "you@example.com",
-                        text: $email,
-                        behavior: .email
-                    )
+                        if isRegistering {
+                            HStack(alignment: .top, spacing: 12) {
+                                nativeTextField(label: "First name", placeholder: "First", text: $firstName, field: .firstName)
+                                nativeTextField(label: "Last name", placeholder: "Last", text: $lastName, field: .lastName)
+                            }
+                        }
 
-                    if isRegistering {
                         nativeTextField(
-                            label: "Phone (optional)",
-                            placeholder: "+353 ...",
-                            text: $phone,
-                            behavior: .phone
+                            label: "Email",
+                            placeholder: "you@example.com",
+                            text: $email,
+                            behavior: .email,
+                            field: .email
                         )
-                    }
 
-                    nativeSecureField(label: "Password", placeholder: isRegistering ? "At least 8 characters" : "Your password", text: $password)
+                        if isRegistering {
+                            nativeTextField(
+                                label: "Phone (optional)",
+                                placeholder: "+353 ...",
+                                text: $phone,
+                                behavior: .phone,
+                                field: .phone
+                            )
+                        }
 
-                    if !isRegistering, onRequestPasswordReset != nil {
+                        nativeSecureField(label: "Password", placeholder: isRegistering ? "At least 8 characters" : "Your password", text: $password, field: .password)
+
+                        if !isRegistering, onRequestPasswordReset != nil {
+                            Button {
+                                validationError = nil
+                                isShowingPasswordReset = true
+                            } label: {
+                                Text("Forgot password?")
+                                    .font(.system(size: 14, weight: .bold))
+                                    .foregroundStyle(palette.deep)
+                                    .frame(minHeight: 36)
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isLoading)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                            .padding(.top, -8)
+                            .accessibilityIdentifier("login.forgot-password")
+                        }
+
+                        if isRegistering {
+                            nativeSecureField(label: "Confirm password", placeholder: "Repeat password", text: $passwordConfirmation, field: .confirmation)
+
+                            VStack(alignment: .leading, spacing: 10) {
+                                Toggle("Email me studio news and offers", isOn: $marketingEmailOptIn)
+                                Toggle("Text me studio news and offers", isOn: $marketingSmsOptIn)
+                                Text("You can switch these off now, or unsubscribe any time.")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(palette.muted)
+                            }
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(palette.ink)
+                            .tint(palette.brand)
+                        }
+
+                        if let visibleError, !visibleError.isEmpty {
+                            HStack(alignment: .top, spacing: 8) {
+                                Image(systemName: "exclamationmark.circle.fill")
+                                Text(visibleError)
+                                    .font(.system(size: 14, weight: .semibold))
+                            }
+                            .foregroundStyle(palette.danger)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .transition(.opacity)
+                        }
+
+                        authenticationButton
+                            .id("login.submit")
+
+                        if isRegistering {
+                            legalNotice
+                        }
+
                         Button {
                             validationError = nil
-                            isShowingPasswordReset = true
+                            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                                mode = isRegistering ? .signIn : .registration
+                            }
                         } label: {
-                            Text("Forgot password?")
-                                .font(NativeTypographyResolver.font(for: .detail, typography: typography))
-                                .foregroundStyle(Color(studioHex: theme.primaryColorHex))
+                            Text(isRegistering ? "Already have an account? Sign in" : "New here? Create an account")
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundStyle(palette.deep)
+                                .frame(minHeight: 44)
                         }
                         .buttonStyle(.plain)
                         .disabled(isLoading)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                        .padding(.top, -6)
-                        .accessibilityIdentifier("login.forgot-password")
                     }
+                    .padding(22)
+                    .background(
+                        RoundedRectangle(cornerRadius: 30, style: .continuous)
+                            .fill(palette.card)
+                            .shadow(color: .black.opacity(0.08), radius: 24, y: 10)
+                    )
+                    .padding(.horizontal, 16)
+                    .padding(.top, -44)
 
-                    if isRegistering {
-                        nativeSecureField(label: "Confirm password", placeholder: "Repeat password", text: $passwordConfirmation)
-
-                        VStack(alignment: .leading, spacing: 10) {
-                            Toggle("Email me studio news and offers", isOn: $marketingEmailOptIn)
-                            Toggle("Text me studio news and offers", isOn: $marketingSmsOptIn)
-                            Text("You can switch these off now, or unsubscribe any time.")
-                                .font(NativeTypographyResolver.font(for: .caption, typography: typography))
-                                .foregroundStyle(Color(studioHex: theme.textMutedHex))
-                        }
-                        .font(NativeTypographyResolver.font(for: .detail, typography: typography))
-                        .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
-                        .tint(Color(studioHex: theme.primaryColorHex))
-                    }
-
-                    if let visibleError, !visibleError.isEmpty {
-                        HStack(alignment: .top, spacing: 8) {
-                            Image(systemName: "exclamationmark.circle.fill")
-                            Text(visibleError)
-                                .font(NativeTypographyResolver.font(for: .detail, typography: typography))
-                        }
-                        .foregroundStyle(.red)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-
-                    authenticationButton
-
-                    if isRegistering {
-                        legalNotice
-                    }
-
-                    Button {
-                        validationError = nil
-                        mode = isRegistering ? .signIn : .registration
-                    } label: {
-                        Text(isRegistering ? "Already have an account? Sign in" : "New here? Create an account")
-                            .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
-                            .foregroundStyle(Color(studioHex: theme.primaryColorHex))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(isLoading)
+                    Spacer(minLength: 40)
                 }
-                .padding(24)
-                .background(Color(studioHex: theme.surfaceColorHex))
-                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-                .shadow(color: Color.black.opacity(0.06), radius: 12, x: 0, y: 4)
-                .padding(.horizontal, 24)
-
-                Spacer(minLength: 40)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            // Whichever field is being typed in moves up into clear view above the keyboard.
+            .onChange(of: focusedField) { _, field in
+                guard let field else { return }
+                withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(field, anchor: .center) }
             }
         }
+        .background(NativeStudioBackdrop(palette: palette))
         .ignoresSafeArea(.container, edges: .top)
         .sheet(isPresented: $isShowingPasswordReset) {
             NativePasswordResetSheet(
@@ -1147,42 +1424,45 @@ struct NativeLoginView: View {
         }
     }
 
-    private var header: some View {
-        LinearGradient(
-            colors: [
-                Color(studioHex: theme.primaryColorHex).opacity(0.08),
-                Color(studioHex: theme.canvasColorHex)
-            ],
-            startPoint: .top,
-            endPoint: .bottom
-        )
-        .frame(height: 140)
+    /// The studio's colour across the top with its logo, the form card tucked over its edge.
+    private func header(_ palette: MemberPalette) -> some View {
+        ZStack(alignment: .top) {
+            palette.brand
+            RadialGradient(colors: [palette.onBrand.opacity(0.18), .clear], center: .topTrailing, startRadius: 10, endRadius: 340)
+            VStack(spacing: 14) {
+                NativeStudioBadge(displayName: appDisplayName ?? studioName ?? "CURRENT", logoURL: logoURL, palette: palette, size: 96)
+                Text(appDisplayName ?? studioName ?? "")
+                    .font(.system(size: 17, weight: .heavy))
+                    .foregroundStyle(palette.onBrand)
+                    .opacity(0.92)
+            }
+            .padding(.top, 84)
+        }
+        .frame(height: 310)
+        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 36, bottomTrailingRadius: 36, style: .continuous))
         .overlay(alignment: .topLeading) {
             if let onBack {
                 Button(action: onBack) {
-                    Label("Back", systemImage: "chevron.left")
-                        .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
-                        .foregroundStyle(Color(studioHex: theme.textMutedHex))
-                        .padding(.top, 60)
-                        .padding(.leading, 24)
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(palette.onBrand)
+                        .frame(width: 44, height: 44)
+                        .background(Circle().fill(palette.onBrand.opacity(0.16)))
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Back")
+                .padding(.top, 56)
+                .padding(.leading, 20)
             }
-        }
-        .overlay(alignment: .bottom) {
-            NativeBrandMark(
-                displayName: appDisplayName ?? studioName ?? "CURRENT",
-                logoURL: logoURL,
-                theme: theme,
-                typography: typography
-            )
-            .padding(.bottom, 16)
         }
     }
 
     private var authenticationButton: some View {
-        Button {
+        let palette = palette
+        let disabled = isMissingRequiredFields && !isLoading
+        return Button {
             validationError = nil
+            focusedField = nil
             Task {
                 if isRegistering {
                     guard validateRegistration() else { return }
@@ -1205,21 +1485,22 @@ struct NativeLoginView: View {
             HStack(spacing: 8) {
                 if isLoading {
                     ProgressView()
-                        .tint(.white)
+                        .tint(palette.onBrand)
                         .controlSize(.small)
                 }
                 Text(isLoading ? (isRegistering ? "Creating account..." : "Signing in...") : (isRegistering ? "Create account" : "Sign in"))
-                    .foregroundStyle(isMissingRequiredFields && !isLoading ? Color(studioHex: theme.textMutedHex) : .white)
             }
-            .font(NativeTypographyResolver.font(for: .bodyStrong, typography: typography))
+            .font(.system(size: 17, weight: .heavy))
+            .foregroundStyle(disabled ? palette.muted : palette.onBrand)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 16)
-            .background(Color(studioHex: isMissingRequiredFields && !isLoading ? theme.subtleColorHex : theme.primaryColorHex))
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .frame(height: 56)
+            .background(Capsule().fill(disabled ? palette.line : palette.brand))
+            .shadow(color: disabled ? .clear : palette.brand.opacity(0.3), radius: 12, y: 6)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MemberPressStyle())
         .disabled(isLoading || isMissingRequiredFields)
         .padding(.top, 4)
+        .animation(.easeOut(duration: 0.2), value: disabled)
     }
 
     @ViewBuilder
@@ -1269,12 +1550,14 @@ struct NativeLoginView: View {
         label: String,
         placeholder: String,
         text: Binding<String>,
-        behavior: NativeFieldBehavior = .standard
+        behavior: NativeFieldBehavior = .standard,
+        field: NativeLoginField
     ) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let palette = palette
+        return VStack(alignment: .leading, spacing: 6) {
             Text(label)
-                .font(NativeTypographyResolver.font(for: .detail, typography: typography))
-                .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(palette.muted)
 
             Group {
                 switch behavior {
@@ -1288,37 +1571,64 @@ struct NativeLoginView: View {
                         .modifier(NativePhoneFieldBehavior())
                 }
             }
-            .font(NativeTypographyResolver.font(for: .body, typography: typography))
-            .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
-            .tint(Color(studioHex: theme.primaryColorHex))
-            .padding(16)
-            .background(Color(studioHex: theme.surfaceColorHex))
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .focused($focusedField, equals: field)
+            .submitLabel(.next)
+            .onSubmit { focusedField = field == .email && !isRegistering ? .password : nextField(after: field) }
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(palette.ink)
+            .tint(palette.deep)
+            .padding(.horizontal, 16)
+            .frame(height: 54)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(palette.canvas))
             .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(focusedField == field ? palette.brand : palette.line, lineWidth: focusedField == field ? 2 : 1)
             )
+            .animation(.easeOut(duration: 0.15), value: focusedField)
         }
+        .id(field)
     }
 
-    private func nativeSecureField(label: String, placeholder: String, text: Binding<String>) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+    private func nativeSecureField(label: String, placeholder: String, text: Binding<String>, field: NativeLoginField) -> some View {
+        let palette = palette
+        return VStack(alignment: .leading, spacing: 6) {
             Text(label)
-                .font(NativeTypographyResolver.font(for: .detail, typography: typography))
-                .foregroundStyle(Color(studioHex: theme.textMutedHex))
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(palette.muted)
 
             SecureField(placeholder, text: text)
-                .font(NativeTypographyResolver.font(for: .body, typography: typography))
-                .foregroundStyle(Color(studioHex: theme.textPrimaryHex))
-                .tint(Color(studioHex: theme.primaryColorHex))
-                .padding(16)
-                .background(Color(studioHex: theme.surfaceColorHex))
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .focused($focusedField, equals: field)
+                .submitLabel(field == .password && !isRegistering ? .go : .next)
+                .onSubmit {
+                    if field == .password && !isRegistering {
+                        focusedField = nil
+                        guard !isMissingRequiredFields, !isLoading else { return }
+                        Task { await onSignIn(email.trimmingCharacters(in: .whitespacesAndNewlines), password) }
+                    } else {
+                        focusedField = nextField(after: field)
+                    }
+                }
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(palette.ink)
+                .tint(palette.deep)
+                .padding(.horizontal, 16)
+                .frame(height: 54)
+                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(palette.canvas))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(Color(studioHex: theme.subtleColorHex), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(focusedField == field ? palette.brand : palette.line, lineWidth: focusedField == field ? 2 : 1)
                 )
+                .animation(.easeOut(duration: 0.15), value: focusedField)
         }
+        .id(field)
+    }
+
+    private func nextField(after field: NativeLoginField) -> NativeLoginField? {
+        let order: [NativeLoginField] = isRegistering
+            ? [.firstName, .lastName, .email, .phone, .password, .confirmation]
+            : [.email, .password]
+        guard let index = order.firstIndex(of: field), index + 1 < order.count else { return nil }
+        return order[index + 1]
     }
 }
 

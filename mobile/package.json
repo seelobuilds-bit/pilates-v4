@@ -14,7 +14,11 @@
     "build:android:preview": "eas build --platform android --profile preview",
     "build:ios:production": "eas build --platform ios --profile production",
     "build:android:production": "eas build --platform android --profile production",
+    "test": "node --test scripts/tests/android-release.test.cjs scripts/tests/staff-look.test.cjs scripts/tests/gift-voucher.test.cjs scripts/tests/chat-logic.test.cjs scripts/tests/special-offer.test.cjs",
+    "test:special-offer": "node --test scripts/tests/special-offer.test.cjs",
+    "test:gift-voucher": "node --test scripts/tests/gift-voucher.test.cjs",
     "test:android": "node --test scripts/tests/android-release.test.cjs",
+    "test:staff-look": "node --test scripts/tests/staff-look.test.cjs",
     "build:android:reformed": "EXPO_NO_DOTENV=1 ANDROID_STUDIO=reformed pnpm dlx eas-cli@24.3.0 build --platform android --profile reformed-android",
     "build:android:riverflow": "EXPO_NO_DOTENV=1 ANDROID_STUDIO=riverflow pnpm dlx eas-cli@24.3.0 build --platform android --profile riverflow-android"
   },

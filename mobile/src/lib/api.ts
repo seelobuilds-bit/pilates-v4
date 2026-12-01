@@ -1,6 +1,7 @@
 import { mobileConfig } from "@/src/lib/config"
 import { withQuery } from "@/src/lib/query-path"
 import { RECEIPT_REGISTER_TIMEOUT_MS, type MobileReceipt, type MobileReceiptUploadLink } from "@/src/lib/receipt-upload"
+import type { MobilePromotionPreview, MobileSpecialOfferResponse } from "@/src/components/member/special-offer-logic"
 import type {
   MobileBootstrapResponse,
   MobileClassFlowContentDetailResponse,
@@ -45,6 +46,8 @@ import type {
   MobileBookingCatalogEntry,
   MobileBookingOption,
   MobileCreditPurchaseResponse,
+  MobileCreditPurchaseConfirmation,
+  MobileGiftRecipient,
   MobileProviderCheckoutCompletion,
   MobilePaymentsResponse,
   MobileCreatePaymentResponse,
@@ -104,9 +107,29 @@ export function setMobileApiUnauthorizedHandler(handler: (() => void) | null) {
   unauthorizedHandler = handler
 }
 
+// Each sign-out starts a new "generation". Anything still on its way from before then is stopped and
+// never reports back, so a screen that is closing can't show an error or sign the next person out.
+let sessionGeneration = 0
+const inFlight = new Set<AbortController>()
+
+export function endApiSession() {
+  sessionGeneration += 1
+  for (const controller of inFlight) controller.abort()
+  inFlight.clear()
+}
+
+function settleNever<T>(): Promise<T> {
+  return new Promise<T>(() => undefined)
+}
+
+/** What a Shop purchase may carry besides the pack, exactly as the booking page sends it. */
+export type MobileCreditPurchaseExtras = { specialOfferToken?: string; promotionCode?: string; promotionAttemptId?: string }
+
 async function request<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
   const { token, headers, timeoutMs, ...rest } = options
   const controller = new AbortController()
+  const generation = sessionGeneration
+  inFlight.add(controller)
   const timeout = setTimeout(() => controller.abort(), timeoutMs ?? 15_000)
 
   try {
@@ -121,6 +144,7 @@ async function request<T>(path: string, options: ApiRequestOptions = {}): Promis
     })
 
     const payload = await response.json().catch(() => ({}))
+    if (generation !== sessionGeneration) return await settleNever<T>()
     if (!response.ok) {
       const message = typeof payload?.error === "string" ? payload.error : "Request failed"
       if (response.status === 401) {
@@ -131,6 +155,7 @@ async function request<T>(path: string, options: ApiRequestOptions = {}): Promis
 
     return payload as T
   } catch (error) {
+    if (generation !== sessionGeneration) return await settleNever<T>()
     if (error instanceof ApiError) {
       throw error
     }
@@ -140,6 +165,7 @@ async function request<T>(path: string, options: ApiRequestOptions = {}): Promis
     throw error
   } finally {
     clearTimeout(timeout)
+    inFlight.delete(controller)
   }
 }
 
@@ -245,6 +271,20 @@ export const mobileApi = {
     })
   },
 
+  // The app's own special offer screen; no sign-in needed to look (src/app/api/mobile/offers/[token]).
+  specialOffer(offerToken: string, token: string | null) {
+    return request<MobileSpecialOfferResponse>(`/api/mobile/offers/${encodeURIComponent(offerToken)}?studio=${encodeURIComponent(mobileConfig.studioSubdomain)}`, {
+      method: "GET", token: token || undefined,
+    })
+  },
+
+  /** Checks a scanned discount code against a Shop purchase. Nothing is held or charged. */
+  previewDiscount(token: string, body: { code: string; bookingType: string; locationId: string; classTypeId: string; currency: string; subtotalMinor: number; checkout: "credits" }) {
+    return request<{ promotion: MobilePromotionPreview }>("/api/mobile/promotions/preview", {
+      method: "POST", token, body: JSON.stringify(body),
+    })
+  },
+
   studioBranding(token: string) {
     return request<MobileStudioBrandingResponse>("/api/mobile/studio/branding", {
       method: "GET",
@@ -290,6 +330,15 @@ export const mobileApi = {
     return request<MobileScheduleDetailResponse>(`/api/mobile/schedule/${sessionId}`, {
       method: "GET",
       token,
+    })
+  },
+
+  // Check in, no-show or back to booked (owners, and teachers for their own classes).
+  updateAttendance(token: string, sessionId: string, bookingId: string, status: "CONFIRMED" | "COMPLETED" | "NO_SHOW") {
+    return request<{ bookingId: string; status: "CONFIRMED" | "COMPLETED" | "NO_SHOW" }>(`/api/mobile/schedule/${sessionId}/bookings/${bookingId}`, {
+      method: "PATCH",
+      token,
+      body: JSON.stringify({ status }),
     })
   },
 
@@ -812,23 +861,29 @@ export const mobileApi = {
     })
   },
 
-  purchaseCredits(token: string, offer: MobileBookingCatalogEntry, options: { purchaseAttemptId: string; autoRenew: boolean; savePaymentMethod: boolean; recurringConsentAccepted: boolean }) {
+  /** Buys credits for yourself, or (with `gift`) a gift voucher: the booking page's own purchase route either way. */
+  purchaseCredits(token: string, offer: MobileBookingCatalogEntry, options: { purchaseAttemptId: string; autoRenew: boolean; savePaymentMethod: boolean; recurringConsentAccepted: boolean; gift?: MobileGiftRecipient; extras?: MobileCreditPurchaseExtras }) {
     return request<MobileCreditPurchaseResponse>(`/api/booking/${encodeURIComponent(mobileConfig.studioSubdomain)}/create-credit-purchase-intent`, {
       method: "POST", token,
       body: JSON.stringify({
         locationId: offer.location.id, classTypeId: offer.classType.id,
         bookingType: offer.bookingOption.bookingType, offerId: offer.bookingOption.offerId,
         packSize: offer.bookingOption.credits, currency: offer.bookingOption.currency,
-        purchaseFor: "self", purchaseAttemptId: options.purchaseAttemptId, autoRenew: options.autoRenew,
+        purchaseFor: options.gift ? "gift" : "self", purchaseAttemptId: options.purchaseAttemptId, autoRenew: options.gift ? false : options.autoRenew,
+        giftRecipient: options.gift,
         returnSource: "book", checkoutPresentation: "EMBEDDED_WEB", nativeReturnUrl: `${mobileConfig.urlScheme}://stripe-redirect`,
         customerSavedMethodConsent: options.savePaymentMethod ? { accepted: true, version: 1 } : undefined,
         recurringConsent: options.recurringConsentAccepted ? { accepted: true, version: 1 } : undefined,
+        // Only from the offer screen (the offer's link token) or a checked discount code; left out otherwise.
+        specialOfferToken: options.gift ? undefined : options.extras?.specialOfferToken,
+        promotionCode: options.gift ? undefined : options.extras?.promotionCode,
+        promotionAttemptId: options.gift ? undefined : options.extras?.promotionAttemptId,
       }),
     })
   },
 
   confirmCreditPurchase(token: string, params: { checkoutId?: string; paymentIntentId?: string; paymentId?: string }) {
-    return request<{ success: boolean; creditsPurchased?: number; balanceAfter?: number }>(`/api/booking/${encodeURIComponent(mobileConfig.studioSubdomain)}/confirm-credit-purchase`, {
+    return request<MobileCreditPurchaseConfirmation>(`/api/booking/${encodeURIComponent(mobileConfig.studioSubdomain)}/confirm-credit-purchase`, {
       method: "POST", token, body: JSON.stringify(params),
     })
   },
@@ -868,10 +923,11 @@ export const mobileApi = {
     })
   },
 
-  logout(token: string) {
+  logout(token: string, timeoutMs?: number) {
     return request<{ success: boolean }>("/api/mobile/auth/logout", {
       method: "POST",
       token,
+      timeoutMs,
     })
   },
 
@@ -889,11 +945,12 @@ export const mobileApi = {
     )
   },
 
-  unregisterPushToken(token: string, params?: { expoPushToken?: string }) {
+  unregisterPushToken(token: string, params?: { expoPushToken?: string }, timeoutMs?: number) {
     return request<{ success: boolean; disabledCount: number }>("/api/mobile/push/unregister", {
       method: "POST",
       token,
       body: JSON.stringify(params || {}),
+      timeoutMs,
     })
   },
 

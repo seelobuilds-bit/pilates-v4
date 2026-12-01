@@ -304,99 +304,105 @@ export default function PaymentsScreen() {
     }
   }, [chargeAmount, chargeDescription, collectionMode, loadPayments, selectedClientId, selectedLocationId, token])
 
+  // The title, search and filters scroll with the list, so a small phone (or large text) still has room for it.
+  const listHeader = (
+    <View style={{ gap: 10, marginBottom: 2 }}>
+        <View style={[styles.headerCard, { borderColor: withOpacity(primaryColor, 0.25), backgroundColor: withOpacity(primaryColor, 0.09) }]}>
+          <Text style={styles.title}>Payments</Text>
+          <Text style={styles.subtitle}>Track payments, refunds, and outcomes</Text>
+        </View>
+
+        {isAllowedRole ? <StatsCards stats={stats} currency={currency} isNarrowScreen={isNarrowScreen} /> : null}
+
+        {isAllowedRole ? (
+          <Pressable style={[styles.actionButton, { backgroundColor: primaryColor }]} onPress={() => void handleToggleCreate()}>
+            <Text style={styles.actionButtonText}>{showCreate ? "Close payment form" : "Create payment"}</Text>
+          </Pressable>
+        ) : null}
+
+        {showCreate ? (
+          <View style={styles.createCard}>
+            <Text style={styles.createTitle}>New client payment</Text>
+            <Text style={styles.createHint}>Choose the exact location so the server can pin the correct studio-owned payment account.</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.choiceRow}>
+              {clients.map((client) => (
+                <Pressable
+                  key={client.id}
+                  style={[styles.choiceButton, selectedClientId === client.id && { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.12) }]}
+                  onPress={() => setSelectedClientId(client.id)}
+                >
+                  <Text style={styles.choiceText}>{client.firstName} {client.lastName}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.choiceRow}>
+              <Pressable
+                style={[styles.choiceButton, selectedLocationId === null && { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.12) }]}
+                onPress={() => setSelectedLocationId(null)}
+              >
+                <Text style={styles.choiceText}>Studio default</Text>
+              </Pressable>
+              {locations.map((location) => (
+                <Pressable
+                  key={location.id}
+                  style={[styles.choiceButton, selectedLocationId === location.id && { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.12) }]}
+                  onPress={() => setSelectedLocationId(location.id)}
+                >
+                  <Text style={styles.choiceText}>{location.name}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+            <TextInput value={chargeAmount} onChangeText={setChargeAmount} keyboardType="decimal-pad" placeholder="Amount" style={styles.searchInput} />
+            <TextInput value={chargeDescription} onChangeText={setChargeDescription} placeholder="Description (optional)" style={styles.searchInput} />
+            <View style={styles.choiceRow}>
+              {(["CARD_ON_FILE", "TAP_TO_PAY"] as const).map((mode) => (
+                <Pressable
+                  key={mode}
+                  style={[styles.choiceButton, collectionMode === mode && { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.12) }]}
+                  onPress={() => setCollectionMode(mode)}
+                >
+                  <Text style={styles.choiceText}>{mode === "CARD_ON_FILE" ? "Card on file" : "Tap to Pay"}</Text>
+                </Pressable>
+              ))}
+            </View>
+            <Pressable style={[styles.actionButton, { backgroundColor: primaryColor }, creating && styles.actionButtonDisabled]} onPress={() => void handleCreatePayment()} disabled={creating}>
+              <Text style={styles.actionButtonText}>{creating ? "Creating..." : "Create safely"}</Text>
+            </Pressable>
+          </View>
+        ) : null}
+
+        <TextInput
+          value={search}
+          onChangeText={setSearch}
+          placeholder="Search payments..."
+          style={styles.searchInput}
+        />
+
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
+          {(["all", "SUCCEEDED", "PENDING", "PROCESSING", "FAILED", "REFUNDED", "PARTIALLY_REFUNDED"] as PaymentFilter[]).map((filter) => (
+            <Pressable
+              key={filter}
+              style={[
+                styles.filterButton,
+                statusFilter === filter && [styles.filterButtonActive, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.14) }],
+              ]}
+              onPress={() => setStatusFilter(filter)}
+            >
+              <Text style={[styles.filterButtonText, statusFilter === filter && [styles.filterButtonTextActive, { color: primaryColor }]]}>
+                {`${filter === "all" ? "All" : statusLabel(filter)} ${statusCounts[filter]}`}
+              </Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+
+        {error ? <Text style={styles.errorText}>{error}</Text> : null}
+        {notice ? <Text style={styles.noticeText}>{notice}</Text> : null}
+    </View>
+  )
+
   return (
     <View style={styles.container}>
-      <View style={[styles.headerCard, { borderColor: withOpacity(primaryColor, 0.25), backgroundColor: withOpacity(primaryColor, 0.09) }]}>
-        <Text style={styles.title}>Payments</Text>
-        <Text style={styles.subtitle}>Track payments, refunds, and outcomes</Text>
-      </View>
-
-      {isAllowedRole ? <StatsCards stats={stats} currency={currency} isNarrowScreen={isNarrowScreen} /> : null}
-
-      {isAllowedRole ? (
-        <Pressable style={[styles.actionButton, { backgroundColor: primaryColor }]} onPress={() => void handleToggleCreate()}>
-          <Text style={styles.actionButtonText}>{showCreate ? "Close payment form" : "Create payment"}</Text>
-        </Pressable>
-      ) : null}
-
-      {showCreate ? (
-        <View style={styles.createCard}>
-          <Text style={styles.createTitle}>New client payment</Text>
-          <Text style={styles.createHint}>Choose the exact location so the server can pin the correct studio-owned payment account.</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.choiceRow}>
-            {clients.map((client) => (
-              <Pressable
-                key={client.id}
-                style={[styles.choiceButton, selectedClientId === client.id && { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.12) }]}
-                onPress={() => setSelectedClientId(client.id)}
-              >
-                <Text style={styles.choiceText}>{client.firstName} {client.lastName}</Text>
-              </Pressable>
-            ))}
-          </ScrollView>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.choiceRow}>
-            <Pressable
-              style={[styles.choiceButton, selectedLocationId === null && { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.12) }]}
-              onPress={() => setSelectedLocationId(null)}
-            >
-              <Text style={styles.choiceText}>Studio default</Text>
-            </Pressable>
-            {locations.map((location) => (
-              <Pressable
-                key={location.id}
-                style={[styles.choiceButton, selectedLocationId === location.id && { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.12) }]}
-                onPress={() => setSelectedLocationId(location.id)}
-              >
-                <Text style={styles.choiceText}>{location.name}</Text>
-              </Pressable>
-            ))}
-          </ScrollView>
-          <TextInput value={chargeAmount} onChangeText={setChargeAmount} keyboardType="decimal-pad" placeholder="Amount" style={styles.searchInput} />
-          <TextInput value={chargeDescription} onChangeText={setChargeDescription} placeholder="Description (optional)" style={styles.searchInput} />
-          <View style={styles.choiceRow}>
-            {(["CARD_ON_FILE", "TAP_TO_PAY"] as const).map((mode) => (
-              <Pressable
-                key={mode}
-                style={[styles.choiceButton, collectionMode === mode && { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.12) }]}
-                onPress={() => setCollectionMode(mode)}
-              >
-                <Text style={styles.choiceText}>{mode === "CARD_ON_FILE" ? "Card on file" : "Tap to Pay"}</Text>
-              </Pressable>
-            ))}
-          </View>
-          <Pressable style={[styles.actionButton, { backgroundColor: primaryColor }, creating && styles.actionButtonDisabled]} onPress={() => void handleCreatePayment()} disabled={creating}>
-            <Text style={styles.actionButtonText}>{creating ? "Creating..." : "Create safely"}</Text>
-          </Pressable>
-        </View>
-      ) : null}
-
-      <TextInput
-        value={search}
-        onChangeText={setSearch}
-        placeholder="Search payments..."
-        style={styles.searchInput}
-      />
-
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
-        {(["all", "SUCCEEDED", "PENDING", "PROCESSING", "FAILED", "REFUNDED", "PARTIALLY_REFUNDED"] as PaymentFilter[]).map((filter) => (
-          <Pressable
-            key={filter}
-            style={[
-              styles.filterButton,
-              statusFilter === filter && [styles.filterButtonActive, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.14) }],
-            ]}
-            onPress={() => setStatusFilter(filter)}
-          >
-            <Text style={[styles.filterButtonText, statusFilter === filter && [styles.filterButtonTextActive, { color: primaryColor }]]}>
-              {`${filter === "all" ? "All" : statusLabel(filter)} ${statusCounts[filter]}`}
-            </Text>
-          </Pressable>
-        ))}
-      </ScrollView>
-
-      {error ? <Text style={styles.errorText}>{error}</Text> : null}
-      {notice ? <Text style={styles.noticeText}>{notice}</Text> : null}
-
+      {!isAllowedRole ? listHeader : null}
       {!isAllowedRole ? (
         <View style={styles.emptyWrap}>
           <Text style={styles.emptyText}>{emptyText}</Text>
@@ -406,6 +412,7 @@ export default function PaymentsScreen() {
         </View>
       ) : (
         <FlatList
+          ListHeaderComponent={listHeader}
           data={filteredPayments}
           keyExtractor={(item) => item.id}
           renderItem={({ item }) => (

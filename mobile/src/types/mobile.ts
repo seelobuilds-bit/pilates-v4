@@ -140,6 +140,15 @@ export interface MobileBootstrapResponse {
   links?: MobileStudioAppLinks
   /** Members only. Missing or newLook false = the member screens look as they always have. */
   memberApp?: MobileMemberAppSettings
+  /** Owners and teachers only. Missing or newLook false = the team screens look as they always have. */
+  staffApp?: MobileStaffAppSettings
+}
+
+export interface MobileStaffAppSettings {
+  /** The studio switched on the new team look (Today, Schedule, Class, Figures, Studio). */
+  newLook: boolean
+  /** The studio's own photo URLs (may be empty), used behind classes in the new look. */
+  photos: string[]
 }
 
 export interface MobileMemberAppSettings {
@@ -285,7 +294,7 @@ export interface MobileScheduleItem {
     id: string
     name: string
     price: number
-    /** The class's own photo: members only, and only while the studio's branding switch is on. */
+    /** The class's own photo: members while the studio's branding switch is on, and staff with the new team look. */
     imageUrl?: string | null
   }
   teacher: {
@@ -297,6 +306,10 @@ export interface MobileScheduleItem {
     id: string
     name: string
   }
+  /** Staff, new team look only: bookings checked in (attended). */
+  checkedInCount?: number
+  /** Staff, new team look only: people on the waiting list. */
+  waitlistCount?: number
 }
 
 export interface MobileScheduleResponse {
@@ -313,9 +326,38 @@ export interface MobileScheduleResponse {
     buyCreditsOnlyEnabled?: boolean
     /** The studio sells gift vouchers: Bookings shows "Gift vouchers" (the booking page's ?gift=1). */
     giftVouchersEnabled?: boolean
+    /** Newer servers: sell the gift in the app (same purchase route as the booking page). Missing = link out. */
+    inAppGiftVouchers?: MobileInAppGiftVouchers | null
     publicAvailabilityDisplay?: string
     lowAvailabilityThreshold?: number
   }
+}
+
+export interface MobileInAppGiftVouchers {
+  inApp: true
+  singleCredits: boolean
+  classPacks: boolean
+  personalMessage: boolean
+  claimExpiresAfterDays: number | null
+}
+
+/** Who a gift voucher is for, exactly as the booking page sends it. */
+export interface MobileGiftRecipient {
+  firstName: string
+  lastName: string
+  email: string
+  message: string
+}
+
+export interface MobileCreditPurchaseConfirmation {
+  success: boolean
+  creditsPurchased?: number
+  balanceAfter?: number
+  /** "giftPurchase" when the purchase was a gift voucher. */
+  kind?: string
+  recipientEmail?: string | null
+  /** False when the payment went through but the gift email still needs sending by the studio. */
+  delivered?: boolean
 }
 
 export interface MobileClientCreditSnapshot {
@@ -2224,7 +2266,11 @@ export interface MobileStaffMoveBookingResponse {
 
 // What the website says to show for a scanned QR code (POST /api/mobile/qr/{code}).
 export interface MobileQrCodeOpenResponse {
-  open: "class" | "schedule" | "web"
+  open: "class" | "schedule" | "offer" | "discount" | "web"
+  /** With open "offer": the special offer's link token. */
+  offerToken?: string
+  /** With open "discount": the discount code to apply in the Shop. */
+  promotionCode?: string
   classSessionId?: string
   startsAt?: string | null
   locationId?: string | null

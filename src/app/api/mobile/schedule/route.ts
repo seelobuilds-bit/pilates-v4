@@ -31,7 +31,9 @@ import {
 } from "@/lib/booking-flow-config"
 import { loadBookingPageFeatures } from "@/lib/booking-page-features"
 import { isStudioFeatureOn } from "@/lib/studio-features/store"
+import { loadStaffSessionCounts, staffClassPhoto } from "@/lib/staff-app-schedule"
 import { parseGiftCreditConfig } from "@/lib/gift-credit-config"
+import { appGiftVoucherSettings } from "@/lib/gift-voucher-app-settings"
 import { classEventSettingsFromConfig } from "@/lib/class-event-settings"
 import { loadHiddenEventClassTypeIds } from "@/lib/class-event-visibility"
 import { applyEventToMobileBookingAction } from "@/lib/mobile-event-booking-action"
@@ -360,13 +362,27 @@ export async function GET(request: NextRequest) {
         take: 300,
       })
 
+      // The new team look (apps.staffNewLook) also shows check-ins, waiting lists and class photos.
+      // Off = the same reply as before.
+      const staffCounts = (await isStudioFeatureOn(studio.id, "apps.staffNewLook"))
+        ? await loadStaffSessionCounts(studio.id, sessions.map((session) => session.id))
+        : null
+
       return privateJson({
         role: decoded.role,
         studio: studioSummary,
         from: from.toISOString(),
         to: to.toISOString(),
         mode,
-        items: sessions.map((session) => mapSession(session)),
+        items: sessions.map((session) => {
+          const item = mapSession(session)
+          if (!staffCounts) return item
+          return {
+            ...item,
+            classType: { ...item.classType, imageUrl: staffClassPhoto(session.classType.imageUrl) },
+            ...(staffCounts.get(session.id) ?? { checkedInCount: 0, waitlistCount: 0 }),
+          }
+        }),
       })
     }
 
@@ -387,6 +403,9 @@ export async function GET(request: NextRequest) {
       buyCreditsOnlyEnabled: bookingSettings.buyCreditsOnlyEnabled,
       // The apps show "Gift vouchers" (the booking page's ?gift=1) when the studio sells them.
       giftVouchersEnabled: giftSettings.enabled && (giftSettings.allowSingleCredits || giftSettings.allowClassPacks),
+      // Newer apps sell the gift in the app (same purchase route as the booking page) when this is
+      // here; without it they keep opening ?gift=1.
+      inAppGiftVouchers: appGiftVoucherSettings(giftSettings),
       publicAvailabilityDisplay: bookingSettings.publicAvailabilityDisplay,
       lowAvailabilityThreshold: bookingSettings.lowAvailabilityThreshold,
       bookingStartDate: bookingSettings.bookingStartDate,

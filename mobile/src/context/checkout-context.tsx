@@ -12,7 +12,7 @@ import type { MobileBookingPaymentSheet, MobileProviderCheckoutEnvelope } from "
 type CheckoutPresenter = {
   presentWeb: (url: string) => Promise<void>
   presentCard: (sheet: MobileBookingPaymentSheet) => Promise<void>
-  present: (checkout: MobileProviderCheckoutEnvelope, purpose: "BOOKING" | "CREDIT_PURCHASE", paymentId?: string) => Promise<void>
+  present: (checkout: MobileProviderCheckoutEnvelope, purpose: "BOOKING" | "CREDIT_PURCHASE" | "GIFT_CREDIT_PURCHASE", paymentId?: string) => Promise<void>
 }
 const CheckoutContext = createContext<CheckoutPresenter | null>(null)
 
@@ -80,7 +80,7 @@ export function CheckoutProvider({ children }: { children: React.ReactNode }) {
     } finally { busy.current = false }
   }, [])
 
-  const present = useCallback(async (checkout: MobileProviderCheckoutEnvelope, purpose: "BOOKING" | "CREDIT_PURCHASE", paymentId?: string) => {
+  const present = useCallback(async (checkout: MobileProviderCheckoutEnvelope, purpose: "BOOKING" | "CREDIT_PURCHASE" | "GIFT_CREDIT_PURCHASE", paymentId?: string) => {
     const presentation = resolveNativeCheckout(checkout, purpose, paymentId, mobileConfig.apiBaseUrl)
     if (presentation.kind === "stripe") await presentCard(presentation.paymentSheet)
     // SumUp's iOS wallet needs WebView's script-free Apple Pay mode. Other

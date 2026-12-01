@@ -16,6 +16,8 @@ import type { MobileScheduleItem } from "@/src/types/mobile"
 import { ClientBookings } from "@/src/components/client-bookings"
 import { MemberBook } from "@/src/components/member/member-book"
 import { isMemberNewLook } from "@/src/components/member/member-theme"
+import { StaffSchedule } from "@/src/components/staff/staff-schedule"
+import { isStaffNewLook } from "@/src/components/staff/staff-theme"
 
 function formatDateRange(startIso: string, endIso: string) {
   const start = new Date(startIso)
@@ -213,6 +215,7 @@ function ScheduleCard({
 export default function ScheduleScreen() {
   const { user, bootstrap } = useAuth()
   if (user?.role === "CLIENT" && isMemberNewLook(user.role, bootstrap)) return <MemberBook />
+  if (isStaffNewLook(user?.role, bootstrap)) return <StaffSchedule />
   return user?.role === "CLIENT" ? <ClientBookings /> : <WorkspaceScheduleScreen />
 }
 

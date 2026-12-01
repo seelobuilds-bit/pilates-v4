@@ -65,7 +65,9 @@ assert.equal(promotionAdmin.parsePromotionAdminFields(baseCode).releaseOnFreeCan
 assert.equal(promotionAdmin.parsePromotionAdminFields({ ...baseCode, releaseOnFreeCancel: false }).releaseOnFreeCancel, false)
 
 // Only a class booking may preview a free class; buying credits with the same code cannot.
-assert.match(read("src/app/api/booking/[subdomain]/promotions/validate/route.ts"), /allowFreeClass: body\.checkout === "booking" && Number\(body\.places\) === 1,/)
+// Since Dec 2026 the check is shared by the booking page and the apps' Shop (promotion-preview-request.ts).
+assert.match(read("src/app/api/booking/[subdomain]/promotions/validate/route.ts"), /previewPromotionForRequest\(/)
+assert.match(read("src/lib/promotion-preview-request.ts"), /allowFreeClass: body\.checkout === "booking" && Number\(body\.places\) === 1,/)
 const promotionLib = read("src/lib/promotions.ts")
 assert.match(promotionLib, /return input\.allowFreeClass === true && input\.bookingType === "SINGLE"/)
 for (const route of [

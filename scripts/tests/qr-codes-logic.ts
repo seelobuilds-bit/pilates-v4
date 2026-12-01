@@ -160,7 +160,7 @@ refuses({ name: "A", destination: "APP_DOWNLOAD", androidAppUrl: "https://exampl
 const allScreens = qr.parseQrAppScreens(["class", "schedule"])
 assert.deepEqual([...qr.parseQrAppScreens("class, schedule,offers")], ["class", "schedule"])
 assert.equal(qr.parseQrAppScreens(42).size, 0)
-const appOpen = (overrides: Record<string, unknown>, app: { subdomain: string; screens: ReadonlySet<"class" | "schedule"> } = { subdomain: "reformed", screens: allScreens }) =>
+const appOpen = (overrides: Record<string, unknown>, app: { subdomain: string; screens: ReadonlySet<import("../../src/lib/qr-code-logic").QrAppScreen> } = { subdomain: "reformed", screens: allScreens }) =>
   qr.resolveQrAppOpen({ ...base, promotionCode: null, ...overrides } as Parameters<typeof qr.resolveQrAppOpen>[0], app)
 const retreat = { classSessionId: "cs_retreat", linkCode: "a".repeat(32), startsAt: "2026-11-21T10:00:00.000Z" }
 assert.deepEqual(appOpen({ destination: "EVENT", event: retreat }), { open: "class", classSessionId: "cs_retreat", startsAt: "2026-11-21T10:00:00.000Z" })
@@ -204,8 +204,9 @@ assert.deepEqual(
   [],
   "a placeholder is never published as a fingerprint"
 )
-const missingPlayKeys = appLinks.appsMissingPlaySigningKey()
-if (missingPlayKeys.length) console.warn(`NOTE: Google Play app signing key still missing for: ${missingPlayKeys.join(", ")} (src/lib/app-links.ts)`)
+// Phones that installed an app from Google Play only open QR codes in it when Google's own signing key is listed.
+assert.deepEqual(appLinks.appsMissingPlaySigningKey(), [], "every studio app lists its Google Play app signing key")
+for (const link of assetLinks) assert.ok(link.target.sha256_cert_fingerprints.length >= 2, "Play signing key and upload key both listed")
 
 // The Android app reads only its own studio's QR links on our site; everything else goes to the normal router.
 // eslint-disable-next-line @typescript-eslint/no-require-imports

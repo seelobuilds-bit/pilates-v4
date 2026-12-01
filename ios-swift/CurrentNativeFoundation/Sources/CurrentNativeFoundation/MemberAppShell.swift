@@ -32,11 +32,25 @@ struct MemberAppShell: View {
     @State private var selectedDate = Date()
     @State private var sheetCard: NativeBookingCard?
     @State private var sheetOffer: NativeBookingOffer?
+    /// The gift voucher sheet (newer servers sell the gift in the app; older ones open the booking page).
+    @State private var showGift = false
     @State private var showInbox = false
     @State private var didPickStartDay = false
+    /// A discount code from a scanned QR code: shown in the Shop and checked on the next purchase.
+    @State private var discountCode: String?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.nativeIncomingLinkRouter) private var incomingLinks
     @Environment(\.nativePushRegistrar) private var pushRegistrar
+#if canImport(UIKit) && canImport(Combine)
+    @StateObject private var keyboard = KeyboardObserver()
+#endif
+    private var keyboardVisible: Bool {
+#if canImport(UIKit) && canImport(Combine)
+        keyboard.isVisible
+#else
+        false
+#endif
+    }
 
     private var palette: MemberPalette { MemberPalette(theme: theme) }
     /// The screens kept from the current look (Profile, Vault, Messages) use the phone's own font here too.
@@ -62,9 +76,13 @@ struct MemberAppShell: View {
                         .frame(height: 0)
                         .background(.ultraThinMaterial, ignoresSafeAreaEdges: .top)
                 }
-            tabBar(palette)
+            // The bar steps aside while typing, so the keyboard can push any field into view.
+            if !keyboardVisible {
+                tabBar(palette)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
         }
-        .ignoresSafeArea(.keyboard, edges: .bottom)
+        .animation(.easeOut(duration: 0.2), value: keyboardVisible)
         .tint(palette.deep)
         .environment(\.nativeTypography, plainTypography)
         .sheet(item: $sheetCard, onDismiss: { Task { await reload(force: false) } }) { card in
@@ -87,18 +105,37 @@ struct MemberAppShell: View {
                 store: bookings,
                 context: context,
                 availableDate: selectedDate,
+                discountCode: discountCode,
+                onDiscountUsed: { discountCode = nil },
                 onClose: { sheetOffer = nil }
             )
         }
+        .sheet(isPresented: $showGift, onDismiss: { Task { await reload(force: false) } }) {
+            if let gifts = MemberGiftLogic.settings(in: bookings.snapshot) {
+                MemberGiftSheet(
+                    offers: MemberGiftLogic.giftableOffers(in: bookings.snapshot),
+                    settings: gifts,
+                    ownEmail: sessionUser?.email,
+                    palette: palette,
+                    theme: theme,
+                    store: bookings,
+                    context: context,
+                    availableDate: selectedDate,
+                    onClose: { showGift = false }
+                )
+            }
+        }
         .sheet(isPresented: $showInbox) {
-            InboxLiveScreen(
+            // Members have one conversation with their studio, so Messages opens straight into it.
+            LookChatScreen(
                 context: context,
-                role: .client,
-                theme: theme,
-                typography: plainTypography,
-                title: "Messages",
-                summary: "Chat with your studio.",
-                store: inbox
+                mode: .member(
+                    studioName: appMetadata?.appDisplayName ?? sessionUser?.studio.name ?? "",
+                    logoURL: theme.logoURL
+                ),
+                clientId: nil,
+                palette: palette,
+                onClose: { showInbox = false }
             )
             .environment(\.memberShortLinks, true)
             .environment(\.nativeTypography, plainTypography)
@@ -117,8 +154,16 @@ struct MemberAppShell: View {
         }
 #if canImport(Combine)
         // A scanned QR code or a tapped notification: the same requests the current screens answer.
-        .onReceive(incomingLinks?.$bookingsTabRequest.dropFirst().eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { _ in
-            tab = .book
+        .onReceive(incomingLinks?.$bookingsTabPending.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { pending in
+            if pending, incomingLinks?.takeBookingsTab() == true { tab = .book }
+        }
+        .onReceive(incomingLinks?.$discountCodePending.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { pending in
+            guard pending != nil, let code = incomingLinks?.takeDiscountCode() else { return }
+            discountCode = code
+            tab = .shop
+        }
+        .onReceive(incomingLinks?.$offerPurchases.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { count in
+            if count > 0 { Task { await reload(force: true); await plans.load() } }
         }
         .onReceive(incomingLinks?.$classRequest.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { request in
             guard let request else { return }
@@ -189,6 +234,12 @@ struct MemberAppShell: View {
                     sheetOffer = offer
                 },
                 giftVoucherURL: ClientBookingsLiveScreen.giftVoucherPageURL(baseURL: context.baseURL, studioSubdomain: context.studioSubdomain),
+                discountCode: discountCode,
+                onRemoveDiscount: { discountCode = nil },
+                onGift: {
+                    MemberHaptics.tap()
+                    showGift = true
+                },
                 onRefresh: {
                     await reload(force: true)
                     await plans.load()
@@ -572,6 +623,7 @@ private struct MemberHomeScreen: View {
                         .padding(.horizontal, 24)
                         .padding(.vertical, 6)
                     }
+                    .contentMargins(.vertical, 0, for: .scrollContent) // side-scrolling rows never take the tab bar's bottom space
                 }
 
                 if upcoming.count > 1 {
@@ -756,13 +808,22 @@ private struct MemberInboxButtonLive: View {
     @ObservedObject var store: InboxStore
     let palette: MemberPalette
     let action: () -> Void
+    /// When the member last opened Messages (the phone remembers it; see `MemberInboxSeen`).
+    @AppStorage(MemberInboxSeen.key) private var lastSeenAt: Double = 0
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
+        let studioWroteSince = MemberInboxSeen.hasUnread(latestStudioMessageAt: store.latestStudioMessageAt, lastSeenAt: lastSeenAt)
         MemberInboxButtonFace(
-            unread: (store.snapshot?.threads ?? []).reduce(0) { $0 + $1.unreadCount },
+            unread: (store.snapshot?.threads ?? []).reduce(0) { $0 + $1.unreadCount } + (studioWroteSince ? 1 : 0),
             palette: palette,
             action: action
         )
+        .onChange(of: scenePhase) { _, phase in
+            // Back in the app: look for replies, so the dot is right.
+            guard phase == .active, !store.isLoading else { return }
+            Task { await store.load(title: "Inbox", summary: "Chat with your studio.") }
+        }
     }
 }
 
@@ -1015,6 +1076,7 @@ private struct MemberBookScreen: View {
                 }
                 .padding(.horizontal, 20)
             }
+            .contentMargins(.vertical, 0, for: .scrollContent) // side-scrolling rows never take the tab bar's bottom space
             .onChange(of: selectedDate) { _, date in
                 withAnimation(.easeInOut(duration: 0.25)) {
                     proxy.scrollTo(calendar.startOfDay(for: date), anchor: .center)
@@ -1046,6 +1108,38 @@ private struct MemberBookScreen: View {
 
 // MARK: - Shop
 
+extension MemberShopScreen {
+    /// "Code LEAFLET10 is ready": the code from a scanned QR code, used on the next pack or membership.
+    func discountBanner(_ code: String) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            Image(systemName: "tag.fill")
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(palette.onBrand)
+                .frame(width: 38, height: 38)
+                .background(Circle().fill(palette.brand))
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Code \(code) is ready")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(palette.ink)
+                Text("Choose what to buy. We'll take the discount off before you pay.")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            Button(action: onRemoveDiscount) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(palette.muted)
+                    .frame(width: 30, height: 30)
+            }
+            .accessibilityLabel("Remove code")
+        }
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(palette.soft))
+    }
+}
+
 private struct MemberShopScreen: View {
     enum Group: String, CaseIterable, Identifiable {
         case memberships, packs, singles
@@ -1065,6 +1159,11 @@ private struct MemberShopScreen: View {
     let studioKey: String
     let onBuy: (NativeBookingOffer) -> Void
     let giftVoucherURL: URL?
+    /// A scanned discount code waiting for the next purchase (nil when none).
+    var discountCode: String? = nil
+    var onRemoveDiscount: () -> Void = {}
+    /// Opens the in-app gift sheet. Used only when the server offers in-app gifts and something is giftable.
+    let onGift: () -> Void
     let onRefresh: () async -> Void
 
     @State private var group: Group = .memberships
@@ -1081,14 +1180,20 @@ private struct MemberShopScreen: View {
         studioKey: String,
         onBuy: @escaping (NativeBookingOffer) -> Void,
         giftVoucherURL: URL?,
+        discountCode: String? = nil,
+        onRemoveDiscount: @escaping () -> Void = {},
+        onGift: @escaping () -> Void = {},
         onRefresh: @escaping () async -> Void
     ) {
+        self.discountCode = discountCode
+        self.onRemoveDiscount = onRemoveDiscount
         self.palette = palette
         self.snapshot = snapshot
         self.plans = plans
         self.studioKey = studioKey
         self.onBuy = onBuy
         self.giftVoucherURL = giftVoucherURL
+        self.onGift = onGift
         self.onRefresh = onRefresh
         _storedLocation = AppStorage(wrappedValue: "", "CurrentNative.member.location.\(studioKey)")
     }
@@ -1134,6 +1239,10 @@ private struct MemberShopScreen: View {
 
                 wallet.padding(.horizontal, 24).padding(.top, 16)
 
+                if let discountCode {
+                    discountBanner(discountCode).padding(.horizontal, 16).padding(.top, 14)
+                }
+
                 if let message = plans.errorMessage, plans.snapshot == nil {
                     MemberNotice(message: message, palette: palette).padding(.top, 14)
                 }
@@ -1172,7 +1281,12 @@ private struct MemberShopScreen: View {
 
                 if let snapshot, ClientBookingsRootScreen.showsGiftVouchers(in: snapshot), let giftVoucherURL {
                     Button {
-                        openURL(giftVoucherURL)
+                        // Sold right here when the server offers it; otherwise the booking page opens, as before.
+                        if !MemberGiftLogic.giftableOffers(in: snapshot).isEmpty {
+                            onGift()
+                        } else {
+                            openURL(giftVoucherURL)
+                        }
                     } label: {
                         HStack {
                             VStack(alignment: .leading, spacing: 3) {
