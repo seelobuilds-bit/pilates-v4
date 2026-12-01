@@ -75,7 +75,7 @@ export const staffFeatures = [
     type: "boolean",
     default: false,
     label: "Breeze: the studio assistant for the owner",
-    description: "Replaces the help bubble in the owner's dashboard with the studio's own assistant: it answers questions about this studio's figures (the same numbers as Reports), links to the right page and makes a churn and retention PDF in the studio's look. It can only read, and only this studio. Talk to the CURRENT team stays one tap away. Owners only. Needs the Claude key set up by CURRENT. Off leaves the help bubble exactly as it was.",
+    description: "Replaces the help bubble in the owner's dashboard with the studio's own assistant: it answers questions about this studio's figures (the same numbers as Reports), links to the right page and makes PDF reports in the studio's look and, with the owner's Approve, makes changes. It only ever sees this studio. Owners only. Needs the Claude key set up by CURRENT. Off leaves the help bubble exactly as it was.",
   },
   {
     key: "staff.ownerAssistantMonthlyLimit",
@@ -87,5 +87,21 @@ export const staffFeatures = [
     unit: "US dollars a month",
     label: "Breeze: monthly spending limit",
     description: "The most CURRENT will spend on this studio's assistant in a calendar month. A question costs a few cents. When the limit is reached the assistant says so and the CURRENT team chat keeps working.",
+  },
+  {
+    key: "staff.ownerAssistantActions",
+    area: "staff",
+    type: "boolean",
+    default: true,
+    label: "Breeze: do things for the owner",
+    description: "Breeze can prepare any change the owner could make in the dashboard (cancel or add classes, book or move a client, add credits, make offers, pause memberships, change settings and so on) as a card in the chat. Nothing happens until the owner taps Approve, and then it runs through the same code as the dashboard's own buttons, with the owner's own permissions. Off: Breeze only reads, makes reports and prepares campaigns.",
+  },
+  {
+    key: "staff.ownerAssistantMoney",
+    area: "staff",
+    type: "boolean",
+    default: false,
+    label: "Breeze: refunds and charges",
+    description: "Lets Breeze prepare things that move money (refunds, charges, price changes that bill clients). Each one shows the amount on a red card and the owner must tick 'I understand this moves money' before Approve works. Off (the default): Breeze tells the owner where to do it themselves.",
   },
 ] as const satisfies readonly StudioFeatureDefinition[]

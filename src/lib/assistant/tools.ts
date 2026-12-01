@@ -14,6 +14,16 @@ import {
 } from "./figures"
 import { describeReportSpecProblems, REPORT_SPEC_JSON_SCHEMA, ReportSpecSchema, type ReportSpec } from "./report-spec"
 import { headlineFields, toAssistantJson } from "./shape"
+import { STUDIO_ACTIONS } from "./catalogue/actions"
+import { findGlossary, findStudioActions } from "./catalogue"
+import { STUDIO_PAGES } from "./catalogue/glossary"
+import {
+  describeActionForBreeze,
+  STUDIO_ACTION_PROPOSAL_JSON_SCHEMA,
+  StudioActionProposalSchema,
+  type StudioActionCard,
+  type StudioActionProposal,
+} from "./studio-actions"
 
 // The complete list of things the assistant can do. Each one is a fixed, read-only look-up.
 // None of them takes a studio: the studio is the signed-in owner's, set by the server in `ctx`.
@@ -35,6 +45,10 @@ export type AssistantToolContext = {
   rememberMeaning: (term: string, meaning: string) => Promise<{ ok: true; term: string; forgotten: boolean } | { ok: false; problem: string }>
   /** Keeps a report's outline for this owner's studio and gives back its id. */
   saveReport: (spec: ReportSpec) => Promise<string>
+  /** Reads the current values of the form an action saves (its GET, as the owner), private values masked. */
+  readCurrent: (action: string, params: Record<string, string>, query: Record<string, string>) => Promise<{ ok: true; json: string } | { ok: false; problem: string }>
+  /** Stores a proposed change and shows the owner an Approve card. Changes nothing in the studio. */
+  proposeStudioAction: (proposal: StudioActionProposal) => Promise<{ ok: true; card: StudioActionCard } | { ok: false; problem: string }>
 }
 
 const DAYS_SCHEMA = z.number().int().min(1).max(ASSISTANT_MAX_DAYS)
@@ -42,6 +56,62 @@ const FiguresInput = z.object({ section: z.enum(ASSISTANT_SECTIONS), days: DAYS_
 const ReportInput = z.object({ report: z.enum(["churn_retention"]), days: DAYS_SCHEMA })
 const QueryInput = z.object({ sql: z.string().min(1).max(6000) })
 const MeaningInput = z.object({ term: z.string().min(1).max(60), meaning: z.string().max(300) })
+const FindInput = z.object({ words: z.string().trim().min(2).max(300) })
+const ReadCurrentInput = z.object({
+  action: z.string().trim().min(2).max(80),
+  params: z.record(z.string(), z.union([z.string(), z.number()])).optional().nullable(),
+  query: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional().nullable(),
+})
+
+/** Every action, one short line each, so Breeze knows what exists before it searches. */
+const ACTION_INDEX = STUDIO_ACTIONS.filter((entry) => !entry.notForBreeze)
+  .map((entry) => `${entry.id}: ${entry.name}`)
+  .join("\n")
+
+/** Changing things: find the action, then propose it for the owner's Approve. */
+export const ASSISTANT_ACTION_TOOLS: Anthropic.Beta.BetaTool[] = [
+  {
+    name: "find_studio_action",
+    description:
+      "Finds how to do something in the studio's software, so you can do it for the owner: give it what they want in plain words ('cancel a class', 'add credits', 'pause membership', 'change cancellation window'). " +
+      "It returns the matching actions with exactly what each one needs (the ids in its path, the body's fields and units, what it changes, whether it emails clients) plus what the studio's words mean in this software. " +
+      "Then look up the real ids with query_studio_data and call propose_studio_action. Every action that exists, by id:\n" +
+      ACTION_INDEX,
+    strict: true,
+    input_schema: {
+      type: "object",
+      properties: { words: { type: "string", description: "What the owner wants done, in a few words, or an action id from the list." } },
+      required: ["words"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "read_current_values",
+    description:
+      "Reads what the form behind an action holds right now (the same thing the dashboard page loads), so you can change one thing and send the rest back exactly as it was. " +
+      "ALWAYS use it before an action whose body says it takes the whole form or object (settings, packs, memberships, offers, codes, campaigns, automations, costs, pay, switches...), then send the whole thing back with only the owner's change made. " +
+      "Private values (emails, phone numbers, keys) appear as placeholders like «kept:3»: leave them exactly as they are and the server fills the real value back in. Placeholders only work within the same question.",
+    input_schema: {
+      type: "object",
+      properties: {
+        action: { type: "string", description: "The action id you're about to propose, e.g. 'product.packs.save'." },
+        params: { type: "object", description: "The ids in its path, as for propose_studio_action.", additionalProperties: { type: "string" } },
+        query: { type: "object", description: "Query values, rarely needed.", additionalProperties: { type: "string" } },
+      },
+      required: ["action"],
+    },
+  },
+  {
+    name: "propose_studio_action",
+    description:
+      "Prepares a change for the owner to approve: one or more steps, each an action from find_studio_action with its ids and body filled in. It shows a card in the chat with your title, summary and a plain line per step. " +
+      "NOTHING changes until the owner taps Approve; then each step runs through the dashboard's own code with their own permissions, and the card shows what worked. " +
+      "Use it whenever they ask you to do, add, change, cancel, move, book, pause, send or set something: don't explain how, prepare it. " +
+      "Check the facts first (the class, the client, the current value) so every id is real and every label is right; if two clients share a name, ask which one. " +
+      "Put everything they asked for in ONE proposal (up to 30 steps). If they ask for changes, call it again with the whole new version and replacesCardId.",
+    input_schema: STUDIO_ACTION_PROPOSAL_JSON_SCHEMA as unknown as Anthropic.Beta.BetaTool["input_schema"],
+  },
+]
 
 /** Added to the list only where the database side (add_breeze_reader.sql) is in place. */
 export const ASSISTANT_DATA_TOOL: Anthropic.Beta.BetaTool = {
@@ -178,6 +248,9 @@ export function describeToolCall(name: string, input: unknown) {
   if (name === "query_studio_data") return "Digging through your studio's data"
   if (name === "propose_campaign") return "Getting your campaign ready"
   if (name === "remember_meaning") return "Making a note of that"
+  if (name === "find_studio_action") return "Working out how to do that"
+  if (name === "read_current_values") return "Checking how it's set up now"
+  if (name === "propose_studio_action") return "Getting that ready for your OK"
   return "Looking that up"
 }
 
@@ -275,6 +348,53 @@ export async function runAssistantTool(ctx: AssistantToolContext, name: string, 
     const id = await ctx.saveReport(parsed.data)
     ctx.showFile({ title: parsed.data.title, subtitle: `${parsed.data.period} · PDF`.slice(0, 90), url: `/api/studio/assistant/reports/${id}` })
     return { isError: false, content: JSON.stringify({ shownToOwner: "A download button for the PDF is now in the chat, just below your message.", title: parsed.data.title }) }
+  }
+
+  if (name === "find_studio_action") {
+    const parsed = FindInput.safeParse(input)
+    if (!parsed.success) return { content: "Say what the owner wants done in a few words.", isError: true }
+    const actions = findStudioActions(parsed.data.words, 6)
+    const meanings = findGlossary(parsed.data.words, 4)
+    const pages = STUDIO_PAGES.filter((page) => actions.some((action) => action.page === page.path)).slice(0, 4)
+    return {
+      isError: false,
+      content: JSON.stringify({
+        actions: actions.map(describeActionForBreeze),
+        whatTheWordsMeanHere: meanings,
+        pages,
+        ...(actions.length ? {} : { note: "Nothing matched. Try other words, or pick an id from the list in this tool's description." }),
+      }),
+    }
+  }
+
+  if (name === "read_current_values") {
+    const parsed = ReadCurrentInput.safeParse(input)
+    if (!parsed.success) return { content: "Send the action id (and its path ids).", isError: true }
+    const params = Object.fromEntries(Object.entries(parsed.data.params ?? {}).map(([key, value]) => [key, String(value)]))
+    const query = Object.fromEntries(Object.entries(parsed.data.query ?? {}).map(([key, value]) => [key, String(value)]))
+    const result = await ctx.readCurrent(parsed.data.action, params, query)
+    if (!result.ok) return { content: result.problem, isError: true }
+    return { content: result.json, isError: false }
+  }
+
+  if (name === "propose_studio_action") {
+    const parsed = StudioActionProposalSchema.safeParse(input)
+    if (!parsed.success) {
+      return { content: `That couldn't be prepared: ${parsed.error.issues.slice(0, 6).map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ")}. Fix those and call propose_studio_action again.`, isError: true }
+    }
+    const result = await ctx.proposeStudioAction(parsed.data)
+    if (!result.ok) return { content: result.problem, isError: true }
+    return {
+      isError: false,
+      content: JSON.stringify({
+        shownToOwner: "A card is now in the chat, just below your message, with an Approve button. Nothing has changed yet.",
+        cardId: result.card.id,
+        steps: result.card.steps.length,
+        ...(result.card.risk === "sends" ? { note: "This messages clients: say so in your line." } : {}),
+        ...(result.card.risk === "destructive" ? { note: "This can't be undone: say so in your line." } : {}),
+        ...(result.card.risk === "money" ? { note: "This moves money: say the amount, and that they'll tick a box to confirm." } : {}),
+      }),
+    }
   }
 
   return { content: "That isn't something the assistant can do.", isError: true }

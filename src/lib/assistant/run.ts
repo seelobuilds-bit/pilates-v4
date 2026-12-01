@@ -2,8 +2,9 @@ import Anthropic from "@anthropic-ai/sdk"
 import { addAssistantUsage, emptyAssistantUsage, type AssistantUsage } from "./pricing"
 import { ASSISTANT_SYSTEM_PROMPT } from "./prompt"
 import { ASSISTANT_TIERS, assistantModelFor, pickAssistantTier } from "./routing"
-import { ASSISTANT_DATA_TOOL, ASSISTANT_TOOLS, describeToolCall, runAssistantTool, type AssistantFileCard, type AssistantToolContext } from "./tools"
+import { ASSISTANT_ACTION_TOOLS, ASSISTANT_DATA_TOOL, ASSISTANT_TOOLS, describeToolCall, runAssistantTool, type AssistantFileCard, type AssistantToolContext } from "./tools"
 import type { AssistantActionCard, CampaignProposal } from "./actions"
+import type { StudioActionCard, StudioActionProposal } from "./studio-actions"
 import type { AssistantRunStatus, AssistantToolCallLog } from "./log"
 
 // One question, start to finish: Claude reads it, asks for look-ups from the fixed list in
@@ -19,7 +20,7 @@ export type AssistantEvent =
   | { t: "status"; text: string }
   | { t: "delta"; text: string }
   | { t: "file"; file: AssistantFileCard }
-  | { t: "action"; action: AssistantActionCard }
+  | { t: "action"; action: AssistantActionCard | StudioActionCard }
 
 export type AssistantTurnResult = {
   status: AssistantRunStatus
@@ -53,6 +54,9 @@ export async function runAssistantTurn(input: {
   saveReport: AssistantToolContext["saveReport"]
   rememberMeaning: AssistantToolContext["rememberMeaning"]
   proposeCampaign: (proposal: CampaignProposal) => ReturnType<AssistantToolContext["proposeCampaign"]>
+  /** Present only where the studio lets Breeze prepare changes. */
+  proposeStudioAction?: (proposal: StudioActionProposal) => ReturnType<AssistantToolContext["proposeStudioAction"]>
+  readCurrent?: AssistantToolContext["readCurrent"]
   /** Present only where the database side of the free look-up is in place. */
   runQuery?: AssistantToolContext["runQuery"]
   emit: (event: AssistantEvent) => void
@@ -85,11 +89,18 @@ export async function runAssistantTurn(input: {
       if (result.ok) input.emit({ t: "action", action: result.card })
       return result
     },
+    proposeStudioAction: async (proposal) => {
+      if (!input.proposeStudioAction) return { ok: false as const, problem: "Breeze is set to read only for this studio." }
+      const result = await input.proposeStudioAction(proposal)
+      if (result.ok) input.emit({ t: "action", action: result.card })
+      return result
+    },
+    readCurrent: input.readCurrent ?? (async () => ({ ok: false as const, problem: "Breeze is set to read only for this studio." })),
     runQuery: input.runQuery ?? (async () => ({ ok: false as const, problem: "The data look-up isn't set up on this site yet." })),
   }
 
   // The same list in the same order every time, so the saved copy of the prompt keeps being reused.
-  const tools = input.runQuery ? [...ASSISTANT_TOOLS, ASSISTANT_DATA_TOOL] : ASSISTANT_TOOLS
+  const tools = [...ASSISTANT_TOOLS, ...(input.runQuery ? [ASSISTANT_DATA_TOOL] : []), ...(input.proposeStudioAction ? ASSISTANT_ACTION_TOOLS : [])]
 
   const messages: Anthropic.Beta.BetaMessageParam[] = []
   for (const turn of input.history) {
