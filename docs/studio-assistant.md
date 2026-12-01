@@ -122,6 +122,50 @@ What an answer showed (report buttons, review cards) is saved in `cards`, so a c
 was. This is the shape the always-on system needs: tools, memory and rules live in
 `src/lib/assistant/*` with no dependency on the web panel, and a job does not need a browser.
 
+## Round 3: all the data, a map of the software, any action (1 Dec 2026)
+
+**Every studio table.** `prisma/sql/add_breeze_views_full.sql` (run after `add_breeze_reader.sql`)
+re-creates the first ten views with extra columns at the end and adds 105 more: 115 in all, one
+or more for every studio-owned table (list and the reasons for what is left out:
+`prisma/sql/BREEZE_VIEWS.md`). Same wall: security barrier, one studio from the ticket, no
+contact, secret, payment-provider, health or private-file fields (checked by the logic test).
+`scripts/prove-breeze-wall.mjs` now finds every view at run time: 38/38 on staging. The guide
+Breeze reads (`BREEZE_DATA_GUIDE` in `data-query.ts`) says which money columns are cents
+(`_cents`, and `payments.amount`) and how to turn stored UTC times into local time.
+
+**The map.** `src/lib/assistant/catalogue/`: `actions.ts` (257 owner actions: route, method,
+exact body, what it changes, page, owner words, risk), `glossary.ts` (62 studio terms mapped to
+the data, 64 dashboard pages), `index.ts` (search). Breeze gets the list of action ids in a tool
+description and searches the rest with `find_studio_action`.
+
+**Any action, same code as the dashboard.**
+
+1. `find_studio_action` → the action's exact inputs and what words mean.
+2. `read_current_values` (for saves that take the whole form): the same GET the page loads, run
+   in-process as the owner. Private values and big blobs come back as `«kept:N»` placeholders;
+   the server fills the real values back in when Breeze proposes (`studio-actions-run.ts`).
+3. `propose_studio_action` → `StudioActionAction` row (PENDING) + a card listing each step (up
+   to 30). For whole-form saves the card shows only the fields that change.
+4. The owner's Approve (`POST /api/studio/assistant/actions/[id]`, same-site only) runs each step
+   through the route handler the dashboard button calls, in-process inside the owner's own
+   request (`studio-actions-run.ts`, loaders in `route-loaders.generated.ts`, regenerate with
+   `node scripts/gen-breeze-route-loaders.mjs`). The route checks the session, studio, module
+   switches and validation exactly as for the dashboard. One press only; results per step.
+5. What happened to each card is added to Breeze's memory of the chat, so "undo that" works.
+
+Rules: `staff.ownerAssistantActions` (on by default) makes Breeze read-only when off. Anything
+that moves money is refused unless `staff.ownerAssistantMoney` is on (off by default), and then
+needs a second tick on a red card. Actions that share an address are judged by their body
+(`match`), so "end the pause and charge the card" can't pass as "pause". Uploads, sign-ins to
+other services, payment-provider set-up, API keys and deleting a client are never Breeze's
+(`notForBreeze`). No SQL writes anywhere in the action layer (checked by the logic test).
+
+**Model routing** gains an `act` tier (Sonnet 5.5, medium effort) for requests that change things.
+
+**Measured on staging (1 Dec, balance demo, 30 requests):** 58/60, every checked figure matched the
+database; average 7 US cents a question (quick look-ups about 1c, actions 2-6c, PDF reports
+17-63c). Six cards approved for real and each undone through Breeze.
+
 ## Not yet
 
 Charlie's direction (30 Nov): no fixed menus. Breeze should answer anything about the studio's own data, so round 2 adds a read-only query tool with isolation enforced by the database (a read-only role, row-level security keyed by a value the server sets per request, no secrets tables, statement time-out, row limit, its own small connection pool), and a general report builder for any topic. It should also do things for the owner (open the page, fill the form in, Approve before saving or sending), and let the owner define what words such as churn mean.
