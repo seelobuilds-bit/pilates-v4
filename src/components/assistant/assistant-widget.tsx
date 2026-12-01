@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
-import { ArrowUp, Check, MessagesSquare, Plus, FileDown, FileText, Headphones, HeartPulse, Mail, TrendingUp, Users, X, type LucideIcon } from "lucide-react"
+import { AlertTriangle, ArrowUp, Check, MessagesSquare, Plus, FileDown, FileText, Headphones, HeartPulse, Mail, TrendingUp, Users, Wand2, X, type LucideIcon } from "lucide-react"
 import { buildShades, resolveStudioPrimaryColor } from "@/lib/brand-color"
 import { parseAssistantMarkdown, type AssistantBlock, type AssistantInline } from "@/lib/assistant/markdown"
 
@@ -14,8 +14,21 @@ import { parseAssistantMarkdown, type AssistantBlock, type AssistantInline } fro
 // repaint them.
 
 type FileCard = { title: string; subtitle: string; url: string }
+/** A change Breeze prepared (any dashboard action). Nothing happens until the owner taps Approve. */
+type ChangeCard = {
+  id: string
+  kind: "studio_action"
+  title: string
+  summary: string
+  risk: "normal" | "sends" | "money" | "destructive" | "connection"
+  page: string | null
+  steps: Array<{ label: string; name: string; risk: string; details: string[] }>
+  state?: "done" | "partly" | "failed" | "dismissed"
+  outcomes?: Array<{ label: string; ok: boolean; status: number; message: string | null }>
+}
+type ActionCard = CampaignDraftCard | ChangeCard
 /** Something Breeze prepared for the owner to approve. Nothing exists until they press Approve. */
-type ActionCard = {
+type CampaignDraftCard = {
   id: string
   kind: "campaign_draft"
   groupName: string
@@ -171,7 +184,149 @@ function Blocks({ blocks }: { blocks: AssistantBlock[] }) {
   )
 }
 
-function CampaignCard({ card, onDecided }: { card: ActionCard; onDecided: (change: Partial<ActionCard>) => void }) {
+const RISK_NOTE: Record<ChangeCard["risk"], string | null> = {
+  normal: null,
+  sends: "This lets clients know (email, text or app message).",
+  destructive: "This can't be undone.",
+  connection: "This changes a connected service.",
+  money: "This moves money.",
+}
+
+function ChangeActionCard({ card, onDecided }: { card: ChangeCard; onDecided: (change: Partial<ChangeCard>) => void }) {
+  const router = useRouter()
+  const [busy, setBusy] = useState<"approve" | "dismiss" | null>(null)
+  const [error, setError] = useState("")
+  const [open, setOpen] = useState(false)
+  const [moneyOk, setMoneyOk] = useState(false)
+  const money = card.risk === "money"
+  const warn = card.risk === "money" || card.risk === "destructive"
+  const decide = async (decision: "approve" | "dismiss") => {
+    if (busy) return
+    setBusy(decision)
+    setError("")
+    try {
+      const response = await fetch(`/api/studio/assistant/actions/${card.id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decision, moneyConfirmed: money ? moneyOk : undefined }),
+      })
+      const data = await response.json().catch(() => null)
+      if (!response.ok) {
+        setError(typeof data?.error === "string" ? data.error : "That didn't work. Please try again.")
+        return
+      }
+      if (decision === "dismiss") onDecided({ state: "dismissed" })
+      else {
+        onDecided({ state: data?.state, outcomes: Array.isArray(data?.outcomes) ? data.outcomes : [] })
+        router.refresh()
+      }
+    } catch {
+      setError("I lost the connection. Please try again.")
+    } finally {
+      setBusy(null)
+    }
+  }
+  const outcomeFor = (index: number) => card.outcomes?.[index]
+  const badge = card.state === "done" ? "Done" : card.state === "partly" ? "Partly done" : card.state === "failed" ? "Didn't work" : card.state === "dismissed" ? "Put aside" : "For your OK"
+  const note = RISK_NOTE[card.risk]
+  return (
+    <div className="overflow-hidden rounded-2xl" style={{ border: `1px solid ${warn && !card.state ? "#fca5a5" : "var(--as-200)"}`, backgroundColor: "#ffffff", boxShadow: "0 8px 20px -12px var(--as-700)" }}>
+      <div className="flex items-center gap-2 px-4 py-2.5 text-xs font-semibold" style={{ backgroundColor: warn && !card.state ? "#fef2f2" : "var(--as-50)", color: warn && !card.state ? "#991b1b" : "var(--as-800)" }}>
+        <Wand2 className="h-4 w-4" />
+        <span className="min-w-0 flex-1 truncate">{card.title}</span>
+        <span className="rounded-full px-2 py-0.5 text-[11px]" style={{ backgroundColor: "#ffffff", color: "var(--as-700)" }}>{badge}</span>
+      </div>
+      <div className="flex flex-col gap-3 px-4 py-3 text-sm" style={{ color: "#111827" }}>
+        <p className="text-[13px] leading-relaxed">{card.summary}</p>
+        <ul className="flex flex-col gap-1.5">
+          {card.steps.map((step, index) => {
+            const outcome = outcomeFor(index)
+            return (
+              <li key={index} className="flex items-start gap-2 text-[13px]">
+                <span
+                  className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold"
+                  style={{ backgroundColor: outcome ? (outcome.ok ? "#dcfce7" : "#fee2e2") : "var(--as-100)", color: outcome ? (outcome.ok ? "#166534" : "#991b1b") : "var(--as-800)" }}
+                >
+                  {outcome ? (outcome.ok ? <Check className="h-3 w-3" /> : <X className="h-3 w-3" />) : index + 1}
+                </span>
+                <span className="min-w-0 flex-1">
+                  {step.label}
+                  {outcome && !outcome.ok && outcome.message ? <span className="block text-xs" style={{ color: "#b45309" }}>{outcome.message}</span> : null}
+                  {open && step.details.length ? (
+                    <span className="mt-1 block rounded-lg px-2 py-1 text-[11px]" style={{ backgroundColor: "#f9fafb", color: "#4b5563" }}>
+                      {step.name}
+                      {step.details.map((line, lineIndex) => <span key={lineIndex} className="block">{line}</span>)}
+                    </span>
+                  ) : null}
+                </span>
+              </li>
+            )
+          })}
+        </ul>
+        {card.steps.some((step) => step.details.length) ? (
+          <button type="button" onClick={() => setOpen((value) => !value)} className="self-start text-xs font-semibold underline" style={{ color: "var(--as-700)" }}>
+            {open ? "Hide the details" : "Show the details"}
+          </button>
+        ) : null}
+        {note && !card.state ? (
+          <p className="flex items-center gap-1.5 text-xs font-medium" style={{ color: warn ? "#b91c1c" : "#92400e" }}>
+            <AlertTriangle className="h-3.5 w-3.5" />
+            {note}
+          </p>
+        ) : null}
+        {error ? <p className="text-xs" style={{ color: "#b45309" }}>{error}</p> : null}
+        {card.state && card.state !== "dismissed" ? (
+          card.page && card.page.startsWith("/studio") ? (
+            <button
+              type="button"
+              onClick={() => card.page && router.push(card.page)}
+              className="flex items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-semibold"
+              style={{ backgroundColor: "var(--as-50)", color: "var(--as-800)" }}
+            >
+              <Check className="h-4 w-4" />
+              Open the page
+            </button>
+          ) : null
+        ) : card.state === "dismissed" ? (
+          <p className="text-xs" style={{ color: "#6b7280" }}>Put aside. Nothing changed.</p>
+        ) : (
+          <>
+            {money ? (
+              <label className="flex items-start gap-2 text-xs font-medium" style={{ color: "#991b1b" }}>
+                <input type="checkbox" checked={moneyOk} onChange={(event) => setMoneyOk(event.target.checked)} className="mt-0.5" />
+                I understand this moves money, and the amounts above are right.
+              </label>
+            ) : null}
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => void decide("approve")}
+                disabled={busy !== null || (money && !moneyOk)}
+                className="flex flex-1 items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-semibold disabled:opacity-60"
+                style={{ backgroundColor: warn ? "#b91c1c" : "var(--as-600)", color: "#ffffff" }}
+              >
+                <Check className="h-4 w-4" />
+                {busy === "approve" ? "Doing it…" : card.steps.length > 1 ? `Approve all ${card.steps.length}` : "Approve"}
+              </button>
+              <button
+                type="button"
+                onClick={() => void decide("dismiss")}
+                disabled={busy !== null}
+                className="rounded-full px-4 py-2 text-sm font-medium disabled:opacity-60"
+                style={{ border: "1px solid #d1d5db", color: "#374151", backgroundColor: "#ffffff" }}
+              >
+                Not now
+              </button>
+            </div>
+            <p className="text-[11px]" style={{ color: "#9ca3af" }}>Nothing changes until you approve. It runs exactly as if you'd done it in the dashboard.</p>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function CampaignCard({ card, onDecided }: { card: CampaignDraftCard; onDecided: (change: Partial<CampaignDraftCard>) => void }) {
   const router = useRouter()
   const [busy, setBusy] = useState<"approve" | "dismiss" | null>(null)
   const [error, setError] = useState("")
@@ -514,8 +669,11 @@ export function AssistantWidget({ brandColor, studioName, firstName }: { brandCo
             patch((message) => ({ ...message, files: [...message.files, file] }))
           } else if (event.t === "action" && event.action?.kind === "campaign_draft") {
             const action = event.action
-            // A newer version replaces the card before it in this answer.
-            patch((message) => ({ ...message, actions: [action] }))
+            // A newer version replaces the campaign card before it in this answer.
+            patch((message) => ({ ...message, actions: [...(message.actions ?? []).filter((card) => card.kind !== "campaign_draft"), action] }))
+          } else if (event.t === "action" && event.action?.kind === "studio_action") {
+            const action = event.action
+            patch((message) => ({ ...message, actions: [...(message.actions ?? []), action] }))
           } else if (event.t === "done") finished = true
           else if (event.t === "error") {
             fail(event.text || "Something went wrong. Please try again.")
@@ -725,17 +883,21 @@ export function AssistantWidget({ brandColor, studioName, firstName }: { brandCo
                             <Blocks blocks={parseAssistantMarkdown(message.text)} />
                           </div>
                         ) : null}
-                        {(message.actions ?? []).map((card) => (
-                          <CampaignCard
-                            key={card.id}
-                            card={card}
-                            onDecided={(change) =>
-                              setMessages((list) =>
-                                list.map((item) => (item.id === message.id ? { ...item, actions: (item.actions ?? []).map((existing) => (existing.id === card.id ? { ...existing, ...change } : existing)) } : item))
+                        {(message.actions ?? []).map((card) => {
+                          const onDecided = (change: Partial<ActionCard>) =>
+                            setMessages((list) =>
+                              list.map((item) =>
+                                item.id === message.id
+                                  ? { ...item, actions: (item.actions ?? []).map((existing) => (existing.id === card.id ? ({ ...existing, ...change } as ActionCard) : existing)) }
+                                  : item
                               )
-                            }
-                          />
-                        ))}
+                            )
+                          return card.kind === "studio_action" ? (
+                            <ChangeActionCard key={card.id} card={card} onDecided={onDecided} />
+                          ) : (
+                            <CampaignCard key={card.id} card={card} onDecided={onDecided} />
+                          )
+                        })}
                         {message.files.map((file) => (
                           <a
                             key={file.url}

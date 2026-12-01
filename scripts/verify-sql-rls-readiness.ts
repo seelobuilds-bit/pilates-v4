@@ -5,6 +5,8 @@ import { requireProviderPaymentMigrationTarget } from "./lib/provider-payment-mi
 
 type Probe =
   | { kind: "table"; table: string }
+  /** A view outside public, schema-qualified, e.g. breeze.gift_vouchers. */
+  | { kind: "view"; name: string }
   | { kind: "column"; table: string; column: string }
   | { kind: "enum"; name: string }
   | { kind: "enumValue"; name: string; value: string }
@@ -928,6 +930,15 @@ const readinessChecks: SqlReadinessCheck[] = [
     ],
   },
   {
+    sqlFile: "prisma/sql/add_breeze_views_full.sql",
+    probes: [
+      { kind: "view", name: "breeze.gift_vouchers" },
+      { kind: "view", name: "breeze.credit_ledger" },
+      { kind: "view", name: "breeze.discount_codes" },
+      { kind: "view", name: "breeze.vault_reviews" },
+    ],
+  },
+  {
     sqlFile: "prisma/sql/add_studio_assistant.sql",
     probes: [
       { kind: "table", table: "StudioAssistantRun" },
@@ -1047,6 +1058,7 @@ const flaggedGrantTables = [
 
 function describeProbe(probe: Probe) {
   if (probe.kind === "table") return `table ${probe.table}`
+  if (probe.kind === "view") return `view ${probe.name}`
   if (probe.kind === "column") return `column ${probe.table}.${probe.column}`
   if (probe.kind === "enum") return `enum ${probe.name}`
   if (probe.kind === "enumValue") return `enum value ${probe.name}.${probe.value}`
@@ -1059,6 +1071,10 @@ function describeProbe(probe: Probe) {
 }
 
 async function probeExists(probe: Probe) {
+  if (probe.kind === "view") {
+    const rows = await prisma.$queryRaw<{ ok: boolean }[]>`SELECT to_regclass(${probe.name}) IS NOT NULL AS ok`
+    return rows[0]?.ok === true
+  }
   if (probe.kind === "table") {
     const regclass = `public."${probe.table}"`
     const rows = await prisma.$queryRaw<{ ok: boolean }[]>`SELECT to_regclass(${regclass}) IS NOT NULL AS ok`

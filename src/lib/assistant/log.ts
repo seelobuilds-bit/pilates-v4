@@ -1,4 +1,5 @@
 import { db } from "@/lib/db"
+import { studioActionCardState, studioActionHistoryLine } from "./studio-actions"
 import type { AssistantUsage } from "./pricing"
 import { assistantCostMicroUsd } from "./pricing"
 
@@ -38,9 +39,30 @@ export async function loadAssistantHistory(owner: { studioId: string; userId: st
     where: { studioId: owner.studioId, userId: owner.userId, conversationId, status: "DONE", answer: { not: null } },
     orderBy: { createdAt: "desc" },
     take: 8,
-    select: { question: true, answer: true },
+    select: { question: true, answer: true, cards: true },
   })
-  return rows.reverse().map((row) => ({ question: row.question, answer: row.answer ?? "" }))
+  // What happened to the change cards each answer showed (approved, put aside, what failed), so
+  // Breeze knows on the next question without asking.
+  const cardIds = rows.flatMap((row) => cardList(row.cards).filter((card) => card.kind === "studio_action").map((card) => card.id))
+  const states = cardIds.length
+    ? await db.studioAssistantAction.findMany({ where: { id: { in: cardIds }, studioId: owner.studioId }, select: { id: true, status: true, result: true } })
+    : []
+  const stateById = new Map(states.map((state) => [state.id, state]))
+  return rows.reverse().map((row) => {
+    const notes = cardList(row.cards)
+      .filter((card) => card.kind === "studio_action")
+      .map((card) => {
+        const state = stateById.get(card.id)
+        return state ? studioActionHistoryLine(card.title ?? "change", state.status, state.result) : null
+      })
+      .filter(Boolean)
+    return { question: row.question, answer: [row.answer ?? "", ...notes].join("\n\n") }
+  })
+}
+
+function cardList(cards: unknown): Array<{ id: string; kind?: string; title?: string }> {
+  const actions = cards && typeof cards === "object" ? (cards as { actions?: unknown }).actions : null
+  return Array.isArray(actions) ? actions.filter((card): card is { id: string; kind?: string; title?: string } => Boolean(card) && typeof (card as { id?: unknown }).id === "string") : []
 }
 
 export async function recordAssistantRun(input: {
@@ -178,6 +200,7 @@ export async function loadAssistantConversation(owner: { studioId: string; userI
       files: Array.isArray(cards.files) ? cards.files : [],
       actions: (Array.isArray(cards.actions) ? cards.actions : []).map((card) => {
         const current = actionState.get((card as { id: string }).id)
+        if ((card as { kind?: string }).kind === "studio_action") return { ...(card as object), ...(current ? studioActionCardState(current.status, current.result) : {}) }
         const campaignId = (current?.result as { campaignId?: string } | null)?.campaignId
         return {
           ...(card as object),

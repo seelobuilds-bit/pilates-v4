@@ -6,6 +6,9 @@ import { addAssistantUsage, assistantCostMicroUsd, emptyAssistantUsage, microUsd
 import { ReportSpecSchema } from "../../src/lib/assistant/report-spec"
 import { assistantModelFor, pickAssistantTier } from "../../src/lib/assistant/routing"
 import { headlineFields, isSafeAssistantLink, toAssistantJson, trimForAssistant } from "../../src/lib/assistant/shape"
+import { STUDIO_ACTIONS } from "../../src/lib/assistant/catalogue/actions"
+import { STUDIO_ACTION_ROUTE_LOADERS } from "../../src/lib/assistant/catalogue/route-loaders.generated"
+import { checkStep, restoreKeptValues, studioActionHistoryLine } from "../../src/lib/assistant/studio-actions"
 
 // Cost: a typical question on the default model is a few cents, and sums stay whole numbers.
 const usage = addAssistantUsage(emptyAssistantUsage(), { inputTokens: 9000, outputTokens: 900 })
@@ -75,13 +78,19 @@ assert.ok(!ReportSpecSchema.safeParse({ ...okReport, sections: [{ heading: "x", 
 
 // The free data look-up: the wall is in the database file, and the runner never lets the model name a studio.
 const wall = readFileSync(join(process.cwd(), "prisma/sql/add_breeze_reader.sql"), "utf8")
-const views = wall.match(/CREATE OR REPLACE VIEW breeze\.[a-z_]+[\s\S]*?;/g) || []
-assert.ok(views.length >= 10, "the views are defined")
+const fullViews = readFileSync(join(process.cwd(), "prisma/sql/add_breeze_views_full.sql"), "utf8")
+const views = [...(wall.match(/CREATE OR REPLACE VIEW breeze\.[a-z_]+[\s\S]*?;/g) || []), ...(fullViews.match(/CREATE OR REPLACE VIEW breeze\.[a-z_]+[\s\S]*?;/g) || [])]
+assert.ok(views.length >= 120, "every studio table has a view")
 for (const view of views) {
-  assert.match(view, /WITH \(security_barrier = true\)/, "every view is a security barrier")
-  assert.match(view, /"studioId" = \(SELECT breeze_private\.current_studio\(\)\)/, "every view shows one studio only")
-  assert.doesNotMatch(view, /"(email|phone|password|resetToken|stripe[A-Za-z]*|provider[A-Za-z]*|healthIssues|staffNotes|classNotes|payroll[A-Za-z]*|address|zipCode|birthday|attendeeEmail|toAddress|receiptUrl)"/, "no view exposes contact, payment-provider, health, notes or pay fields")
+  const name = view.match(/breeze\.([a-z_]+)/)?.[1]
+  assert.match(view, /WITH \(security_barrier = true\)/, `${name} is a security barrier`)
+  // Every view filters on the session's one studio (the Studio row itself by its own id). The wall
+  // proof (scripts/prove-breeze-wall.mjs) checks the rows of every view against a second studio.
+  assert.match(view, /("studioId"|s\."id") = \(SELECT breeze_private\.current_studio\(\)\)/, `${name} shows one studio only`)
+  assert.doesNotMatch(view, /"(email|[a-zA-Z]*Email|phone|[a-zA-Z]*Phone|password[A-Za-z]*|[a-zA-Z]*Token|token|secret[A-Za-z]*|[a-zA-Z]*Secret|apiKey|stripe(?!Currency")[A-Za-z]*|provider(Customer|PaymentMethod|Account|Payment|Charge|Refund|Subscription|Reference)[A-Za-z]*|cardLast4|last4|fingerprint|iban|healthIssues|medical[A-Za-z]*|address|addressLine[0-9]|zipCode|postcode|birthday|dateOfBirth|ipAddress|userAgent|toAddress|receiptUrl|storagePath|signedUrl|answers)"/, `${name}: no contact, secret, payment-provider, health or private-file fields`)
 }
+assert.doesNotMatch(fullViews, /^GRANT[^;]*ON[^;]*public\./im, "the reader is granted nothing on real tables")
+assert.doesNotMatch(fullViews, /SECURITY DEFINER|CREATE (OR REPLACE )?FUNCTION|ALTER ROLE|CREATE TABLE/i, "the second file only adds views")
 assert.match(wall, /CREATE ROLE breeze_reader LOGIN NOINHERIT[^;]*CONNECTION LIMIT 4/)
 assert.match(wall, /REVOKE ALL ON ALL TABLES IN SCHEMA breeze_private FROM PUBLIC, breeze_reader/)
 assert.doesNotMatch(wall, /GRANT[^;]*ON[^;]*public\./i, "the reader is granted nothing on real tables")
@@ -116,6 +125,10 @@ for (const deep of ["Make me a report of all my teachers", "Email my best custom
 }
 assert.equal(pickAssistantTier("yes do it", ["Want me to make that a report?", "Set up a campaign for my regulars"]), "deep", "a go-ahead carries on at the same level")
 assert.equal(pickAssistantTier("yes please", ["How many bookings today?"]), "quick")
+for (const act of ["Cancel tomorrow's 7am reformer", "Add 5 credits for Mary Byrne", "Pause Sarah's membership for two weeks", "Book Jane into Saturday's 10am"]) {
+  assert.equal(pickAssistantTier(act), "act", act)
+}
+assert.equal(pickAssistantTier("go ahead", ["Cancel tomorrow's 7am reformer"]), "act")
 assert.equal(assistantModelFor("quick", {}), "claude-sonnet-5-5")
 assert.equal(assistantModelFor("deep", {}), "claude-opus-5-5")
 assert.equal(assistantModelFor("deep", { ASSISTANT_MODEL: "claude-haiku-5-5" }), "claude-haiku-5-5")
@@ -126,5 +139,58 @@ const logSource = readFileSync(join(process.cwd(), "src/lib/assistant/log.ts"), 
 const meaningBody = logSource.slice(logSource.indexOf("export async function saveStudioMeaning"))
 assert.match(meaningBody, /studioId: owner\.studioId/)
 assert.doesNotMatch(meaningBody, /db\.(?!studioAssistantMemory)[a-zA-Z]+\.(create|update|upsert|delete|deleteMany|updateMany)/, "a saved meaning touches only Breeze's notes")
+
+// Any action: Breeze proposes from the catalogue; the owner's Approve runs the dashboard's own route.
+const stepsSource = readFileSync(join(process.cwd(), "src/lib/assistant/studio-actions.ts"), "utf8")
+const runSource = readFileSync(join(process.cwd(), "src/lib/assistant/studio-actions-run.ts"), "utf8")
+assert.doesNotMatch(stepsSource, /route-loaders|\$executeRaw|\$queryRaw/, "proposing can't load or run a route, and writes no SQL")
+assert.doesNotMatch(stepsSource, /db\.(?!studioAssistantAction)[a-zA-Z]+\.(create|update|upsert|delete|deleteMany|updateMany)/, "proposing only writes Breeze's own card")
+assert.doesNotMatch(runSource, /\$executeRaw|\$queryRaw|db\.(?!studioAssistantAction)[a-zA-Z]+\.(create|update|upsert|delete|deleteMany|updateMany)/, "approving changes the studio only through dashboard routes")
+assert.match(runSource, /where: \{ id: actionId, studioId: owner\.studioId, userId: owner\.userId, kind: "studio_action" \}/, "an owner can only approve their own card")
+assert.match(runSource, /status: "PENDING" \}, data: \{ status: "RUNNING"/, "only one press can run a card")
+assert.match(runSource, /options\.moneyConfirmed/, "money needs the second tick")
+assert.doesNotMatch(tools + run, /studio-actions-run|approveStudioAction/, "no tool and nothing in the conversation loop can approve")
+assert.match(approveRoute, /approveStudioAction\(owner, actionId, request/)
+const loaderPaths = new Set(Object.keys(STUDIO_ACTION_ROUTE_LOADERS))
+for (const entry of STUDIO_ACTIONS) {
+  assert.ok(loaderPaths.has(entry.path), `${entry.id} has a route loader (run node scripts/gen-breeze-route-loaders.mjs)`)
+  assert.ok(entry.path.startsWith("/api/") && !entry.path.startsWith("/api/studio/assistant"), `${entry.id}: Breeze can't run its own routes`)
+  assert.doesNotMatch(entry.path, /\/api\/(hq|cron|webhooks?|auth|sales)\//, `${entry.id}: no HQ, cron, webhook or sign-in routes`)
+}
+const someNormal = STUDIO_ACTIONS.find((entry) => entry.risk === "normal" && !entry.notForBreeze && /\[id\]/.test(entry.path))
+assert.ok(someNormal, "the catalogue has ordinary actions on one record")
+if (someNormal) {
+  assert.ok(checkStep({ action: someNormal.id, params: { id: "cm3abc123" }, body: {}, label: "Do it" }, { moneyAllowed: false }).ok)
+  assert.ok(!checkStep({ action: someNormal.id, params: {}, body: {}, label: "Do it" }, { moneyAllowed: false }).ok, "path ids are required")
+  assert.ok(!checkStep({ action: someNormal.id, params: { id: "../../hq/x" }, body: {}, label: "Do it" }, { moneyAllowed: false }).ok, "an id can't walk out of its path")
+  const built = checkStep({ action: someNormal.id, params: { id: "cm3abc123" }, query: { a: "1" }, body: { x: 1 }, label: "Do it" }, { moneyAllowed: false })
+  assert.ok(built.ok && built.step.url.startsWith(someNormal.path.split("[")[0]) && built.step.url.includes("cm3abc123") && built.step.url.endsWith("?a=1"))
+}
+assert.ok(!checkStep({ action: "no.such.thing", params: {}, body: null, label: "x" }, { moneyAllowed: true }).ok)
+const money = STUDIO_ACTIONS.find((entry) => entry.risk === "money" && !entry.notForBreeze)
+if (money) {
+  const params = Object.fromEntries((money.path.match(/\[([^\]]+)\]/g) || []).map((name) => [name.slice(1, -1), "cm3abc123"]))
+  assert.ok(!checkStep({ action: money.id, params, body: {}, label: "x" }, { moneyAllowed: false }).ok, "money is refused unless the studio allows it")
+}
+const blocked = STUDIO_ACTIONS.find((entry) => entry.notForBreeze)
+if (blocked) {
+  const params = Object.fromEntries((blocked.path.match(/\[([^\]]+)\]/g) || []).map((name) => [name.slice(1, -1), "cm3abc123"]))
+  assert.ok(!checkStep({ action: blocked.id, params, body: {}, label: "x" }, { moneyAllowed: true }).ok, "owner-only actions are refused")
+}
+assert.match(studioActionHistoryLine("Cancel 7am", "PARTLY", { outcomes: [{ label: "a", ok: true, status: 200, message: null }, { label: "b", ok: false, status: 400, message: "Class has started" }] }), /1 of 2 done\. Didn't work: "b": Class has started/)
+
+// Whole-form saves: private values Breeze only saw as placeholders go back in on the server.
+const kept = new Map<string, unknown>([["«kept:1»", "hello@studio.ie"], ["«kept:2»", 353871234567]])
+assert.deepEqual(restoreKeptValues({ supportEmail: "«kept:1»", phone: "«kept:2»", list: ["«kept:1»"], note: "mail «kept:1» now", name: "Mat" }, kept), {
+  supportEmail: "hello@studio.ie",
+  phone: 353871234567,
+  list: ["hello@studio.ie"],
+  note: "mail hello@studio.ie now",
+  name: "Mat",
+})
+if (someNormal) {
+  assert.ok(!checkStep({ action: someNormal.id, params: { id: "cm3abc123" }, body: { supportEmail: "«kept:9»" }, label: "x" }, { moneyAllowed: false }).ok, "a placeholder that can't be filled is refused, never saved")
+}
+assert.match(runSource, /DENY_READ/, "payment, key and connection pages are never read back")
 
 console.log("Studio assistant logic passed")

@@ -21,6 +21,11 @@ import {
 } from "@/lib/assistant/log"
 import { emptyAssistantUsage } from "@/lib/assistant/pricing"
 import { proposeCampaign } from "@/lib/assistant/actions"
+import { ACTIONS_SWITCH } from "@/lib/assistant/studio-actions"
+import { proposeStudioAction } from "@/lib/assistant/studio-actions-store"
+import { readCurrentForBreeze } from "@/lib/assistant/studio-actions-run"
+import type { KeptValues } from "@/lib/assistant/studio-actions"
+import { isStudioFeatureOn } from "@/lib/studio-features/store"
 import { isBreezeDataReady, runBreezeQuery } from "@/lib/assistant/data-query"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { assistantStudioContext } from "@/lib/assistant/prompt"
@@ -80,7 +85,11 @@ export async function POST(request: NextRequest) {
   }
   if (!studio) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
 
-  const [dataReady, meanings] = await Promise.all([isBreezeDataReady(), loadStudioMeanings(owner.studioId)])
+  const [dataReady, meanings, actionsOn] = await Promise.all([
+    isBreezeDataReady(),
+    loadStudioMeanings(owner.studioId),
+    isStudioFeatureOn(owner.studioId, ACTIONS_SWITCH).catch(() => false),
+  ])
   // Keeps the function alive until the job has finished and saved, even when the browser has
   // stopped listening. Never left to run loose: a paused job would hold database connections.
   let jobFinished: () => void = () => undefined
@@ -121,10 +130,17 @@ export async function POST(request: NextRequest) {
       const cards: { files: unknown[]; actions: unknown[] } = { files: [], actions: [] }
       const emit = (event: AssistantEvent) => {
         if (event.t === "file") cards.files.push(event.file)
-        // A newer version of a proposal replaces the one before it.
-        if (event.t === "action") cards.actions = [event.action]
+        // A campaign card replaces the campaign card before it; change cards add up (one
+        // that replaces an earlier card says so itself, and that card is put aside).
+        if (event.t === "action") {
+          cards.actions = event.action.kind === "campaign_draft"
+            ? [...cards.actions.filter((card) => (card as { kind?: string }).kind !== "campaign_draft"), event.action]
+            : [...cards.actions, event.action]
+        }
         send(event)
       }
+      // Private values Breeze read back as placeholders during this question, for filling back in.
+      const kept: KeptValues = new Map()
       // Stopped only by its own time limit, never by the browser going away.
       const job = new AbortController()
       let runId: string | null = null
@@ -145,6 +161,9 @@ export async function POST(request: NextRequest) {
             }
             return proposeCampaign(owner, conversationId, proposal)
           },
+          proposeStudioAction: actionsOn ? (proposal) => proposeStudioAction(owner, conversationId, proposal, kept) : undefined,
+          // Reads the page's own data as this owner, inside this (the owner's) request.
+          readCurrent: actionsOn ? (action, params, query) => readCurrentForBreeze(request, action, params, query, kept) : undefined,
           runQuery: dataReady ? (sql) => runBreezeQuery(owner.studioId, sql) : undefined,
           emit,
           signal: job.signal,
