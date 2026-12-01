@@ -4,6 +4,7 @@ import { cookies, headers } from "next/headers"
 import { authOptions } from "./auth"
 import { db } from "./db"
 import { isActiveTeacherSession } from "./teacher-session-access"
+import { mobileOwnerSessionOverride } from "./mobile-owner-session"
 import {
   STUDIO_SUPPORT_ACCESS_COOKIE,
   isMutatingSupportRequest,
@@ -12,6 +13,9 @@ import {
 } from "./studio-support-access"
 
 export const getBaseSession = cache(async function getBaseSession() {
+  // A phone-app route that has already checked the owner's app login (mobile-owner-session.ts).
+  const appOwner = mobileOwnerSessionOverride()
+  if (appOwner) return appOwner
   const session = await getServerSession(authOptions)
   if (session?.user?.role !== "TEACHER") return session
 
