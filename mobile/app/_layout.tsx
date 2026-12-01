@@ -13,6 +13,7 @@ import { isAllowedAppRoute, parseRequestedAppRoute, resolveActiveAppRouteRedirec
 import { configurePushPresentation, routeFromPushPayload } from "@/src/lib/push"
 import { getStudioThemeColors } from "@/src/lib/theme"
 import { isMemberNewLook } from "@/src/components/member/member-theme"
+import { SpecialOfferHost } from "@/src/components/member/special-offer-screen"
 
 // The phone's own start screen stays up until the studio's look is known, then the studio's loading screen takes over.
 SplashScreen.preventAutoHideAsync().catch(() => undefined)
@@ -155,6 +156,8 @@ function RootNavigator() {
     <View style={{ flex: 1, backgroundColor: themeColors.canvas, paddingBottom: keyboardInset }}>
       {loading ? null : <Stack screenOptions={{ headerShown: false, animation: "fade", contentStyle: { backgroundColor: themeColors.canvas } }} />}
       <FadingBrandSplash visible={loading || signingOut} caption={lastCaption.current} />
+      {/* A scanned offer QR code or offer link: the app's own offer screen, signed in or not. */}
+      <SpecialOfferHost />
     </View>
   )
 }

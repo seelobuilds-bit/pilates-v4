@@ -231,8 +231,8 @@ public struct SwiftUIAppShell: View {
         }
 #if canImport(Combine)
         // A scanned QR code brings the member's Bookings tab to the front (a new shell starts there).
-        .onReceive(incomingLinks?.$bookingsTabRequest.dropFirst().eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { _ in
-            if workspace.tabs.contains(.bookings) {
+        .onReceive(incomingLinks?.$bookingsTabPending.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { pending in
+            if pending, workspace.tabs.contains(.bookings), incomingLinks?.takeBookingsTab() == true {
                 selectedTab = .bookings
             }
         }

@@ -50,6 +50,11 @@ public struct MobileProviderCheckoutEnvelope: Decodable, Sendable, Identifiable 
         try validatedInAppURL(allowedPurpose: "CREDIT_PURCHASE")
     }
 
+    /// A gift voucher bought in the app (the booking page's "As a gift" purchase).
+    public func validatedInAppURLForGiftPurchase() throws -> URL? {
+        try validatedInAppURL(allowedPurpose: "GIFT_CREDIT_PURCHASE")
+    }
+
     private func validatedInAppURL(allowedPurpose: String) throws -> URL? {
         guard version == 1, purpose == allowedPurpose, Self.isValidCheckoutID(checkoutId) else {
             throw MobileCheckoutValidationError.unsupportedEnvelope
@@ -107,6 +112,10 @@ public struct MobileProviderCheckoutEnvelope: Decodable, Sendable, Identifiable 
 
     public func nativeStripePaymentSheetForCreditPurchase(paymentId: String?) throws -> MobileBookingPaymentSheet {
         try nativeStripePaymentSheet(paymentId: paymentId, allowedPurpose: "CREDIT_PURCHASE")
+    }
+
+    public func nativeStripePaymentSheetForGiftPurchase(paymentId: String?) throws -> MobileBookingPaymentSheet {
+        try nativeStripePaymentSheet(paymentId: paymentId, allowedPurpose: "GIFT_CREDIT_PURCHASE")
     }
 
     private func nativeStripePaymentSheet(

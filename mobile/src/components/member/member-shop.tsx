@@ -43,7 +43,7 @@ export function MemberShop() {
   const theme = useMemberTheme()
   const { token, bootstrap, user, refreshBootstrap } = useAuth()
   const booking = useMemberBooking()
-  const { refresh, loading, allOffers, creditLocations, creditSnapshot, effectiveLocation, giftPage, openOffer, openGiftVouchers, sheetOffer } = booking
+  const { refresh, loading, allOffers, creditLocations, creditSnapshot, effectiveLocation, giftPage, giftOffers, openOffer, openGiftVouchers, sheetOffer, discountCode, clearDiscountCode } = booking
   const [plans, setPlans] = useState<MobileClientPlan[]>([])
   const [plansSnapshot, setPlansSnapshot] = useState<MobileClientCreditSnapshot | null>(null)
   const [plansLoading, setPlansLoading] = useState(true)
@@ -150,6 +150,17 @@ export function MemberShop() {
         {allOffers.length > 0 && <Text style={{ color: theme.muted, fontSize: 15, fontWeight: "500" }}>Pick a membership or a pack below.</Text>}
       </View>}
 
+      {!!discountCode && <View style={[styles.codeBanner, { backgroundColor: theme.soft }]}>
+        <View style={[styles.codeIcon, { backgroundColor: theme.brand }]}><Ionicons name="pricetag" size={17} color={theme.onBrand} /></View>
+        <View style={{ flex: 1 }}>
+          <Text style={{ color: theme.text, fontSize: 16, fontWeight: "700" }}>Code {discountCode} is ready</Text>
+          <Text style={{ color: theme.muted, fontSize: 13, fontWeight: "500", lineHeight: 18 }}>Choose what to buy. We&apos;ll take the discount off before you pay.</Text>
+        </View>
+        <Pressable accessibilityRole="button" accessibilityLabel="Remove code" hitSlop={10} onPress={clearDiscountCode}>
+          <Ionicons name="close" size={18} color={theme.muted} />
+        </Pressable>
+      </View>}
+
       <View style={{ paddingHorizontal: 16, gap: 10 }}>
         <InlineError message={plansError} theme={theme} />
         <InlineNotice message={notice} theme={theme} />
@@ -190,7 +201,7 @@ export function MemberShop() {
         </View>
       </>}
 
-      {!!giftPage && <Pressable accessibilityRole="button" accessibilityLabel="Gift vouchers" accessibilityHint="Opens the studio's gift voucher page"
+      {!!giftPage && <Pressable accessibilityRole="button" accessibilityLabel="Gift vouchers" accessibilityHint={giftOffers.length > 0 ? "Buy a gift voucher in the app" : "Opens the studio's gift voucher page"}
         onPress={() => { haptic.tap(); void openGiftVouchers().then(setNotice) }}
         style={[styles.giftRow, { backgroundColor: theme.surface }, memberShadow.card]}>
         <View style={[styles.giftIcon, { backgroundColor: theme.soft }]}><Ionicons name="gift-outline" size={21} color={theme.deep} /></View>
@@ -271,6 +282,8 @@ function ProductCard({ entry, theme, best, showClassType, onPress }: { entry: Mo
 const styles = StyleSheet.create({
     wallet: { marginTop: 16, marginHorizontal: 24, paddingTop: 22, paddingBottom: 20, paddingHorizontal: 22, borderRadius: 30, marginBottom: 6 },
     walletEmpty: { marginTop: 16, marginHorizontal: 24, padding: 22, borderRadius: 30, gap: 4, marginBottom: 6 },
+    codeBanner: { flexDirection: "row", alignItems: "center", gap: 12, marginHorizontal: 16, marginTop: 14, padding: 14, borderRadius: 20 },
+    codeIcon: { width: 38, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center" },
     sectionTitle: { paddingHorizontal: 24, paddingTop: 26, paddingBottom: 12 },
     catalogHeader: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 24, paddingTop: 28 },
     locationPill: { height: 44, paddingLeft: 12, paddingRight: 14, borderRadius: 22, flexDirection: "row", alignItems: "center", gap: 6 },

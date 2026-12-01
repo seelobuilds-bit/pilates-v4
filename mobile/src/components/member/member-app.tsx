@@ -1,4 +1,5 @@
 import { ClassSheet } from "./class-sheet"
+import { GiftSheet } from "./gift-sheet"
 import { OfferSheet } from "./offer-sheet"
 import { MemberBookingProvider } from "./use-member-booking"
 
@@ -13,5 +14,6 @@ export function MemberAppGate({ enabled, children }: { enabled: boolean; childre
     {children}
     <ClassSheet />
     <OfferSheet />
+    <GiftSheet />
   </MemberBookingProvider>
 }

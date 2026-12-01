@@ -1,22 +1,10 @@
 import { NextRequest, NextResponse } from "next/server"
-import { db } from "@/lib/db"
 import { verifyClientTokenFromRequest } from "@/lib/client-auth"
 import { parseStudioBookingFlowConfig } from "@/lib/booking-flow-config"
 import { getBookingStartDate, getEffectiveMaxAdvanceBookingDays } from "@/lib/booking-window"
 import { buildPublicRateLimitKey, checkPublicRateLimit } from "@/lib/public-request-security"
-import { isStudioFeatureOn } from "@/lib/studio-features/store"
-import {
-  SpecialOfferError,
-  assertSpecialOfferOpen,
-  countSpecialOfferUses,
-  formatSpecialOfferPrice,
-  isMissingSpecialOfferTable,
-  isSpecialOfferLinkToken,
-  parseSpecialOfferPrices,
-  resolveStudioLocationCurrency,
-  specialOfferRefusalForClient,
-  type SpecialOfferRecord,
-} from "@/lib/special-offers"
+import { isMissingSpecialOfferTable, isSpecialOfferLinkToken } from "@/lib/special-offers"
+import { loadSpecialOfferView } from "@/lib/special-offer-view"
 
 export const dynamic = "force-dynamic"
 
@@ -45,84 +33,15 @@ export async function GET(
     if (!isSpecialOfferLinkToken(token)) {
       return NextResponse.json({ error: NOT_FOUND }, { status: 404, headers: PRIVATE_NO_STORE })
     }
-    const studio = await db.studio.findUnique({
-      where: { subdomain },
-      select: {
-        id: true,
-        name: true,
-        primaryColor: true,
-        logoUrl: true,
-        timezone: true,
-        stripeCurrency: true,
-        stripeAccounts: { select: { locationId: true, currency: true, disabledAt: true, status: true } },
-        appConfig: { select: { bookingFlowConfig: true } },
-        locations: {
-          where: { isActive: true },
-          orderBy: { name: "asc" },
-          select: { id: true, name: true, address: true, city: true, state: true, zipCode: true, timezone: true },
-        },
-      },
-    })
-    if (!studio || !(await isStudioFeatureOn(studio.id, "offers.offerLinks"))) {
-      return NextResponse.json({ error: NOT_FOUND }, { status: 404, headers: PRIVATE_NO_STORE })
-    }
-    const offer = await db.specialOffer.findFirst({
-      where: { linkToken: token, studioId: studio.id },
-    }) as SpecialOfferRecord | null
-    if (!offer) return NextResponse.json({ error: NOT_FOUND }, { status: 404, headers: PRIVATE_NO_STORE })
-
-    const now = new Date()
-    let state: "LIVE" | "SCHEDULED" | "ENDED" | "FULL" = "LIVE"
-    let stateMessage: string | null = null
-    try {
-      assertSpecialOfferOpen(offer, { now, timeZone: studio.timezone || undefined })
-    } catch (error) {
-      if (!(error instanceof SpecialOfferError)) throw error
-      state = error.code === "NOT_STARTED" ? "SCHEDULED" : "ENDED"
-      stateMessage = error.message
-    }
-    if (state === "LIVE" && offer.maxRedemptions !== null) {
-      const used = await countSpecialOfferUses(db, offer.id, now)
-      if (used >= offer.maxRedemptions) {
-        state = "FULL"
-        stateMessage = "Sorry, this offer has been fully claimed."
-      }
-    }
-
-    const priceByLocation = new Map(parseSpecialOfferPrices(offer.prices).map((price) => [price.locationId, price]))
-    const locations = studio.locations
-      .map((location) => {
-        const price = priceByLocation.get(location.id)
-        if (!price) return null
-        // A price set in a currency the location no longer charges in can't be sold.
-        if (resolveStudioLocationCurrency(studio, location) !== price.currency) return null
-        return {
-          id: location.id,
-          name: location.name,
-          address: [location.address, location.city].filter(Boolean).join(", "),
-          timezone: location.timezone,
-          price: { amountMinor: price.amountMinor, currency: price.currency, label: formatSpecialOfferPrice(price) },
-        }
-      })
-      .filter((location): location is NonNullable<typeof location> => Boolean(location))
-
-    let viewer: { signedIn: true; canUse: boolean; reason: string | null } | null = null
     const decoded = await verifyClientTokenFromRequest(request, subdomain)
-    if (decoded && decoded.studioId === studio.id) {
-      let reason: string | null = null
-      const refusal = await specialOfferRefusalForClient(offer, decoded.clientId)
-      if (refusal) {
-        reason = refusal.message
-      } else {
-        const used = await countSpecialOfferUses(db, offer.id, now, decoded.clientId)
-        if (used >= Math.max(1, offer.maxRedemptionsPerClient)) {
-          reason = offer.maxRedemptionsPerClient > 1
-            ? `You've already used this offer ${offer.maxRedemptionsPerClient} times, which is the limit.`
-            : "You've already used this offer."
-        }
-      }
-      viewer = { signedIn: true, canUse: reason === null, reason }
-    }
+    const view = await loadSpecialOfferView({
+      subdomain,
+      token,
+      clientId: decoded?.clientId || null,
+      clientStudioId: decoded?.studioId || null,
+    })
+    if (!view) return NextResponse.json({ error: NOT_FOUND }, { status: 404, headers: PRIVATE_NO_STORE })
+    const { studio, offer, state, stateMessage, locations, viewer } = view
 
     const flow = parseStudioBookingFlowConfig(studio.appConfig?.bookingFlowConfig).normal
     return NextResponse.json(

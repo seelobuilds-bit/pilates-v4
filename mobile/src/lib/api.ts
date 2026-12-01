@@ -1,6 +1,7 @@
 import { mobileConfig } from "@/src/lib/config"
 import { withQuery } from "@/src/lib/query-path"
 import { RECEIPT_REGISTER_TIMEOUT_MS, type MobileReceipt, type MobileReceiptUploadLink } from "@/src/lib/receipt-upload"
+import type { MobilePromotionPreview, MobileSpecialOfferResponse } from "@/src/components/member/special-offer-logic"
 import type {
   MobileBootstrapResponse,
   MobileClassFlowContentDetailResponse,
@@ -45,6 +46,8 @@ import type {
   MobileBookingCatalogEntry,
   MobileBookingOption,
   MobileCreditPurchaseResponse,
+  MobileCreditPurchaseConfirmation,
+  MobileGiftRecipient,
   MobileProviderCheckoutCompletion,
   MobilePaymentsResponse,
   MobileCreatePaymentResponse,
@@ -118,6 +121,9 @@ export function endApiSession() {
 function settleNever<T>(): Promise<T> {
   return new Promise<T>(() => undefined)
 }
+
+/** What a Shop purchase may carry besides the pack, exactly as the booking page sends it. */
+export type MobileCreditPurchaseExtras = { specialOfferToken?: string; promotionCode?: string; promotionAttemptId?: string }
 
 async function request<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
   const { token, headers, timeoutMs, ...rest } = options
@@ -262,6 +268,20 @@ export const mobileApi = {
     return request<MobileQrCodeOpenResponse>(`/api/mobile/qr/${encodeURIComponent(code)}`, {
       method: "POST",
       body: JSON.stringify(params),
+    })
+  },
+
+  // The app's own special offer screen; no sign-in needed to look (src/app/api/mobile/offers/[token]).
+  specialOffer(offerToken: string, token: string | null) {
+    return request<MobileSpecialOfferResponse>(`/api/mobile/offers/${encodeURIComponent(offerToken)}?studio=${encodeURIComponent(mobileConfig.studioSubdomain)}`, {
+      method: "GET", token: token || undefined,
+    })
+  },
+
+  /** Checks a scanned discount code against a Shop purchase. Nothing is held or charged. */
+  previewDiscount(token: string, body: { code: string; bookingType: string; locationId: string; classTypeId: string; currency: string; subtotalMinor: number; checkout: "credits" }) {
+    return request<{ promotion: MobilePromotionPreview }>("/api/mobile/promotions/preview", {
+      method: "POST", token, body: JSON.stringify(body),
     })
   },
 
@@ -841,23 +861,29 @@ export const mobileApi = {
     })
   },
 
-  purchaseCredits(token: string, offer: MobileBookingCatalogEntry, options: { purchaseAttemptId: string; autoRenew: boolean; savePaymentMethod: boolean; recurringConsentAccepted: boolean }) {
+  /** Buys credits for yourself, or (with `gift`) a gift voucher: the booking page's own purchase route either way. */
+  purchaseCredits(token: string, offer: MobileBookingCatalogEntry, options: { purchaseAttemptId: string; autoRenew: boolean; savePaymentMethod: boolean; recurringConsentAccepted: boolean; gift?: MobileGiftRecipient; extras?: MobileCreditPurchaseExtras }) {
     return request<MobileCreditPurchaseResponse>(`/api/booking/${encodeURIComponent(mobileConfig.studioSubdomain)}/create-credit-purchase-intent`, {
       method: "POST", token,
       body: JSON.stringify({
         locationId: offer.location.id, classTypeId: offer.classType.id,
         bookingType: offer.bookingOption.bookingType, offerId: offer.bookingOption.offerId,
         packSize: offer.bookingOption.credits, currency: offer.bookingOption.currency,
-        purchaseFor: "self", purchaseAttemptId: options.purchaseAttemptId, autoRenew: options.autoRenew,
+        purchaseFor: options.gift ? "gift" : "self", purchaseAttemptId: options.purchaseAttemptId, autoRenew: options.gift ? false : options.autoRenew,
+        giftRecipient: options.gift,
         returnSource: "book", checkoutPresentation: "EMBEDDED_WEB", nativeReturnUrl: `${mobileConfig.urlScheme}://stripe-redirect`,
         customerSavedMethodConsent: options.savePaymentMethod ? { accepted: true, version: 1 } : undefined,
         recurringConsent: options.recurringConsentAccepted ? { accepted: true, version: 1 } : undefined,
+        // Only from the offer screen (the offer's link token) or a checked discount code; left out otherwise.
+        specialOfferToken: options.gift ? undefined : options.extras?.specialOfferToken,
+        promotionCode: options.gift ? undefined : options.extras?.promotionCode,
+        promotionAttemptId: options.gift ? undefined : options.extras?.promotionAttemptId,
       }),
     })
   },
 
   confirmCreditPurchase(token: string, params: { checkoutId?: string; paymentIntentId?: string; paymentId?: string }) {
-    return request<{ success: boolean; creditsPurchased?: number; balanceAfter?: number }>(`/api/booking/${encodeURIComponent(mobileConfig.studioSubdomain)}/confirm-credit-purchase`, {
+    return request<MobileCreditPurchaseConfirmation>(`/api/booking/${encodeURIComponent(mobileConfig.studioSubdomain)}/confirm-credit-purchase`, {
       method: "POST", token, body: JSON.stringify(params),
     })
   },

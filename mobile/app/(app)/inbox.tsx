@@ -8,6 +8,9 @@ import { getStudioPrimaryColor, mobileTheme, withOpacity } from "@/src/lib/theme
 import type { MobileConversationSummary, MobileInboxClientSearchResponse, MobileInboxMessage } from "@/src/types/mobile"
 import { MemberLinkedText } from "@/src/components/member/member-linked-text"
 import { isMemberNewLook } from "@/src/components/member/member-theme"
+import { MemberMessages } from "@/src/components/member/member-messages"
+import { isStaffNewLook } from "@/src/components/staff/staff-theme"
+import { StaffChatThread } from "@/src/components/staff/staff-chat-thread"
 
 function formatTimestamp(iso: string) {
   const date = new Date(iso)
@@ -117,6 +120,13 @@ function MessageCard({
 }
 
 export default function InboxScreen() {
+  const { user, bootstrap } = useAuth()
+  // The new member look has its own Messages screen; everyone else keeps this one.
+  if (isMemberNewLook(user?.role, bootstrap)) return <MemberMessages />
+  return <ClassicInboxScreen />
+}
+
+function ClassicInboxScreen() {
   const router = useRouter()
   const params = useLocalSearchParams<{ clientId?: string | string[] }>()
   const { token, user, bootstrap } = useAuth()
@@ -402,6 +412,29 @@ export default function InboxScreen() {
     android: 24,
     default: 0,
   })
+
+  // The new team look draws the conversation with the member look's bubbles; loading and sending are unchanged.
+  if (!isClient && activeConversation && isStaffNewLook(user?.role, bootstrap)) {
+    return (
+      <StaffChatThread
+        clientName={activeConversation.clientName}
+        clientEmail={activeConversation.clientEmail}
+        messages={threadMessages}
+        loading={threadLoading}
+        error={threadError}
+        sending={sending}
+        currentUserName={currentUserName}
+        draft={composerText}
+        onDraft={setComposerText}
+        channel={channel}
+        onChannel={setChannel}
+        subject={subject}
+        onSubject={setSubject}
+        onSend={() => void sendMessage()}
+        onBack={() => setActiveConversation(null)}
+      />
+    )
+  }
 
   if (!isClient && activeConversation) {
     return (

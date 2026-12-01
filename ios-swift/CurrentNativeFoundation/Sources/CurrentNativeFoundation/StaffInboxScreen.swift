@@ -3,7 +3,7 @@ import Foundation
 import SwiftUI
 
 /// Inbox for owners and instructors: conversations as clean rows, unread first to the eye, with a
-/// search and a new-message button. Opening one shows today's conversation screen.
+/// search and a new-message button. Opening one shows the conversation in the same look.
 struct StaffInboxScreen: View {
     let role: AppRole
     let context: NativeAuthenticatedContext
@@ -133,15 +133,14 @@ struct StaffInboxScreen: View {
         .staffHidesNavigationBar()
         // A sheet, so the message box at the bottom sits above the keyboard, not under the tab bar.
         .sheet(item: $openThread, onDismiss: { Task { await reload() } }) { thread in
-            NavigationStack {
-                InboxThreadLiveScreen(context: context, role: role, initialThread: thread, theme: theme, typography: plainTypography)
-                    .environment(\.nativeTypography, plainTypography)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Done") { openThread = nil }
-                        }
-                    }
-            }
+            LookChatScreen(
+                context: context,
+                mode: .staff(role: role, clientName: thread.title, detail: ""),
+                clientId: thread.id,
+                palette: palette,
+                onClose: { openThread = nil }
+            )
+            .environment(\.nativeTypography, plainTypography)
             .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $composing) {

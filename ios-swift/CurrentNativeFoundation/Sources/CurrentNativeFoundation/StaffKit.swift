@@ -513,19 +513,19 @@ struct StaffStatTile: View {
             Text(label)
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(palette.ink)
-            if let progress {
-                StaffBar(value: progress, track: palette.soft, fill: palette.brand, height: 5)
-            }
-            if let detail {
-                Text(detail)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(detailColor ?? palette.muted)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            // Every tile keeps a slot for the bar and the detail line, so all four are the same size.
+            StaffBar(value: progress ?? 0, track: progress == nil ? .clear : palette.soft, fill: palette.brand, height: 5)
+                .accessibilityHidden(true)
+            Text(detail ?? " ")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(detailColor ?? palette.muted)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
         }
         .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 176, maxHeight: 176, alignment: .topLeading)
         .memberCard(palette, radius: 24)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([label, value, detail].compactMap { $0 }.joined(separator: ", "))

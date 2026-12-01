@@ -161,14 +161,22 @@ public struct NativeThreadMessage: Equatable, Sendable, Identifiable {
     public let channelLabel: String
     public let isOutgoing: Bool
     public let senderLabel: String
+    /// When it was sent (the new member and team looks group messages by day). Nil when unknown.
+    public let createdAt: Date?
+    /// "CHAT", "EMAIL" or "SMS", as the server sent it.
+    public let channel: String
+    public let subject: String?
 
-    public init(id: String, body: String, timestampLabel: String, channelLabel: String, isOutgoing: Bool, senderLabel: String) {
+    public init(id: String, body: String, timestampLabel: String, channelLabel: String, isOutgoing: Bool, senderLabel: String, createdAt: Date? = nil, channel: String = "CHAT", subject: String? = nil) {
         self.id = id
         self.body = body
         self.timestampLabel = timestampLabel
         self.channelLabel = channelLabel
         self.isOutgoing = isOutgoing
         self.senderLabel = senderLabel
+        self.createdAt = createdAt
+        self.channel = channel
+        self.subject = subject
     }
 }
 
