@@ -217,6 +217,11 @@ public enum NativePushRouting {
     public static func type(fromPayload payload: [AnyHashable: Any]) -> String? {
         payload["type"] as? String
     }
+
+    public static func conversationId(fromPayload payload: [AnyHashable: Any]) -> String? {
+        guard let value = payload["conversationId"] as? String, value.range(of: "^[A-Za-z0-9_-]{8,64}$", options: .regularExpression) != nil else { return nil }
+        return value
+    }
 }
 
 /// The signed-in state the registrar cares about.
@@ -302,6 +307,8 @@ public struct NativePushClient: NativePushClientProtocol {
 public struct NativePushOpenRequest: Equatable, Identifiable, Sendable {
     public let id = UUID()
     public let type: String?
+    /// Breeze's "finished" notification names the chat to open.
+    public var conversationId: String? = nil
 }
 
 /// Owns everything about push for one app run. Network work runs one item at a time, in order, so
@@ -566,8 +573,8 @@ public final class NativePushRegistrar: ObservableObject {
     // MARK: Taps
 
     /// A notification was tapped. The app shell opens the right tab as soon as it is on screen.
-    public func didTapNotification(type: String?) {
-        openRequest = NativePushOpenRequest(type: type)
+    public func didTapNotification(type: String?, conversationId: String? = nil) {
+        openRequest = NativePushOpenRequest(type: type, conversationId: conversationId)
     }
 
     public func consume(_ request: NativePushOpenRequest) {
@@ -786,9 +793,11 @@ public final class NativePushAppDelegate: NSObject, UIApplicationDelegate, UNUse
         didReceive response: UNNotificationResponse
     ) async {
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
-        let type = NativePushRouting.type(fromPayload: response.notification.request.content.userInfo)
+        let payload = response.notification.request.content.userInfo
+        let type = NativePushRouting.type(fromPayload: payload)
+        let conversationId = NativePushRouting.conversationId(fromPayload: payload)
         await MainActor.run {
-            NativePushRegistrar.shared.didTapNotification(type: type)
+            NativePushRegistrar.shared.didTapNotification(type: type, conversationId: conversationId)
         }
     }
 }

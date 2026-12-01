@@ -29,6 +29,11 @@ export function routeFromPushPayload(data: unknown, context?: PushRouteContext):
     return visiblePushRoute("/(app)/schedule", context)
   }
 
+  // Breeze finished an answer the owner left: their Today screen, where Breeze opens on that chat.
+  if (type === "breeze_finished") {
+    return context?.role && context.role !== "OWNER" ? null : visiblePushRoute("/(app)", context)
+  }
+
   if (type === "mobile_push_test") {
     return visiblePushRoute("/(app)/profile", context)
   }

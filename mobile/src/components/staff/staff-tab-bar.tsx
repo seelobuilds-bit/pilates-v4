@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context"
 import type { MobileRole, MobileStudioAppFeatures } from "@/src/types/mobile"
 import { staffTabFor, staffTabs } from "./staff-logic"
 import { haptic, STAFF_TAB_BAR_HEIGHT, staffTabBarBottom, useStaffTheme } from "./staff-theme"
+import { BreezeTabOrb, useBreeze } from "./breeze"
 
 /** Routes that open full screen, with no tab bar over them. */
 const HIDDEN_ON = new Set(["schedule/[sessionId]"])
@@ -25,6 +26,8 @@ function clamp(value: number, low: number, high: number) {
 export function StaffTabBar({ state, navigation, role, features }: BottomTabBarProps & { role: MobileRole | null | undefined; features: MobileStudioAppFeatures | null | undefined }) {
   const insets = useSafeAreaInsets()
   const theme = useStaffTheme()
+  // Owners with Breeze on: its orb floats at the bar's right end, so nothing on screen sits under it.
+  const breezeOn = useBreeze().available
   const focusedName = state.routes[state.index]?.name
   const tabs = useMemo(
     () => staffTabs(role, features).filter((tab) => state.routes.some((route) => route.name === tab.name)),
@@ -137,8 +140,8 @@ export function StaffTabBar({ state, navigation, role, features }: BottomTabBarP
   if (keyboardOpen || (focusedName && HIDDEN_ON.has(focusedName))) return null
   const lit = hovered ?? focusedIndex
 
-  return <View pointerEvents="box-none" style={[styles.wrap, { bottom: staffTabBarBottom(insets.bottom) }]}>
-    <View ref={barRef} accessibilityRole="tablist" style={[styles.bar, { backgroundColor: "rgba(255,255,255,0.95)" }]}
+  return <View pointerEvents="box-none" style={[styles.wrap, { bottom: staffTabBarBottom(insets.bottom) }, breezeOn && styles.wrapWithOrb]}>
+    <View ref={barRef} accessibilityRole="tablist" style={[styles.bar, { backgroundColor: "rgba(255,255,255,0.95)" }, breezeOn && { flex: 1 }]}
       onLayout={(event) => {
         setRowWidth(Math.max(event.nativeEvent.layout.width - ROW_PADDING * 2, 0))
         barRef.current?.measureInWindow((x) => { if (Number.isFinite(x)) rowLeft.current = x + ROW_PADDING })
@@ -157,11 +160,13 @@ export function StaffTabBar({ state, navigation, role, features }: BottomTabBarP
         </View>
       })}
     </View>
+    {breezeOn && <BreezeTabOrb />}
   </View>
 }
 
 const styles = StyleSheet.create({
   wrap: { position: "absolute", left: WRAP_INSET, right: WRAP_INSET },
+  wrapWithOrb: { left: 12, right: 12, flexDirection: "row", alignItems: "center", gap: 8 },
   bar: {
     height: STAFF_TAB_BAR_HEIGHT, borderRadius: 34, flexDirection: "row", alignItems: "center", paddingHorizontal: ROW_PADDING,
     shadowColor: "#000000", shadowOpacity: 0.14, shadowRadius: 24, shadowOffset: { width: 0, height: 12 }, elevation: 10,
