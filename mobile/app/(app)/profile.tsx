@@ -13,6 +13,7 @@ import { ClientPersonalNotes } from "@/src/components/client-personal-notes"
 import { ViewSwitchSection } from "@/src/components/view-switch"
 import { ReferFriendEntry } from "@/src/components/refer-friend"
 import { AddReceiptEntry } from "@/src/components/add-receipt"
+import { useKeyboardScroll } from "@/src/hooks/use-keyboard-scroll"
 
 const PUSH_CATEGORY_OPTIONS: {
   key: MobilePushCategory
@@ -46,6 +47,8 @@ function formatPlanPrice(amount?: number | null, currency?: string | null) {
 }
 
 export default function ProfileScreen() {
+  // Keeps the box being typed in above the keyboard.
+  const keyboardScroll = useKeyboardScroll()
   const {
     user,
     bootstrap,
@@ -287,7 +290,11 @@ export default function ProfileScreen() {
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <ScrollView
+      ref={keyboardScroll.ref}
+      onScroll={keyboardScroll.onScroll}
+      scrollEventThrottle={16}
+      keyboardShouldPersistTaps="handled" contentContainerStyle={styles.container}>
       <StudioHero eyebrow="Profile" title={displayName} summary={studioName} />
 
       <ViewSwitchSection />
@@ -301,10 +308,10 @@ export default function ProfileScreen() {
         {isClient ? <Text style={styles.row}>Active Class Plans: {bootstrap?.metrics?.activeClassPlans ?? 0}</Text> : null}
       </View>
 
-      {isClient ? <ReferFriendEntry key={user.id} /> : null}
+      {isClient ? <ReferFriendEntry key={`refer-${user.id}`} /> : null}
       {isOwner && !viewingAs ? <AddReceiptEntry key={user?.id} /> : null}
       {isClient && <PaymentMethods />}
-      {isClient && token ? <ClientPersonalNotes key={user.id} token={token} /> : null}
+      {isClient && token ? <ClientPersonalNotes key={`notes-${user.id}`} token={token} /> : null}
       {isClient ? (
         <View style={styles.sectionCard}>
           <Text style={styles.sectionTitle}>Class plans</Text>

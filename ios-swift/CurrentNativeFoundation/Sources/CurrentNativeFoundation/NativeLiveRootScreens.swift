@@ -4482,6 +4482,7 @@ struct NativeDayNavigator: View {
                     .scrollTargetLayout()
                     .padding(.horizontal, 20)
                 }
+                .contentMargins(.vertical, 0, for: .scrollContent) // side-scrolling rows never take the tab bar's bottom space
                 .frame(height: 74)
                 .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
                 .onAppear {
@@ -4628,6 +4629,7 @@ struct NativeQuickRangeSelector: View {
             }
             .padding(.horizontal, 20)
         }
+        .contentMargins(.vertical, 0, for: .scrollContent) // side-scrolling rows never take the tab bar's bottom space
         .padding(.top, 20)
         .padding(.bottom, 8)
     }

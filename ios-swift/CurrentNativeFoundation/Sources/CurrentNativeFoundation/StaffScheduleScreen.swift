@@ -116,7 +116,7 @@ struct StaffScheduleScreen: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 14)
-                .padding(.bottom, 120)
+                .padding(.bottom, 28)
                 .opacity(store.isLoading && store.loadedDay != day ? 0.5 : 1)
             }
             .scrollIndicators(.hidden)
@@ -166,6 +166,7 @@ struct StaffScheduleScreen: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 4)
         }
+        .contentMargins(.vertical, 0, for: .scrollContent) // side-scrolling rows never take the tab bar's bottom space
     }
 
     private func chip(title: String, isOn: Bool, action: @escaping () -> Void) -> some View {
@@ -224,6 +225,7 @@ struct StaffScheduleScreen: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 6)
             }
+            .contentMargins(.vertical, 0, for: .scrollContent) // side-scrolling rows never take the tab bar's bottom space
             .onAppear { proxy.scrollTo(day, anchor: .center) }
             .onChange(of: day) { _, next in
                 withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { proxy.scrollTo(next, anchor: .center) }

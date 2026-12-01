@@ -459,6 +459,7 @@ public struct CurrentRootScreen: View {
                                 }
                             }
                         }
+                        .contentMargins(.vertical, 0, for: .scrollContent) // side-scrolling rows never take the tab bar's bottom space
                     }
 
                     VStack(alignment: .leading, spacing: 12) {
@@ -795,8 +796,8 @@ private enum SelectorEdgePosition {
 }
 
 #if canImport(UIKit) && canImport(Combine)
-private final class KeyboardObserver: ObservableObject {
-    @Published fileprivate var isVisible = false
+final class KeyboardObserver: ObservableObject {
+    @Published private(set) var isVisible = false
     private var cancellables = Set<AnyCancellable>()
 
     init(center: NotificationCenter = .default) {

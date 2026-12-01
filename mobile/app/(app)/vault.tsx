@@ -251,59 +251,65 @@ function StaffVaultScreen() {
     [canManagePublishing, loadVault, token]
   )
 
+  // The title, search and filters scroll with the list, so a small phone (or large text) still has room for it.
+  const listHeader = (
+    <View style={{ gap: 10, marginBottom: 2 }}>
+        <StudioHero eyebrow="Vault" title="The Vault" summary="Courses, enrollments, and publishing">
+          {studioData ? (
+            <View style={styles.statsRow}>
+              <Text style={styles.statPill}>Courses {studioData.stats.totalCourses}</Text>
+              <Text style={styles.statPill}>Published {studioData.stats.publishedCourses}</Text>
+              <Text style={styles.statPill}>Featured {studioData.stats.featuredCourses}</Text>
+              <Text style={styles.statPill}>Enrollments {studioData.stats.totalEnrollments}</Text>
+            </View>
+          ) : null}
+        </StudioHero>
+
+        <TextInput value={search} onChangeText={setSearch} placeholder="Search courses..." style={styles.searchInput} />
+
+        {isAllowedRole ? (
+          <>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
+              <Pressable
+                style={[styles.filterButton, statusFilter === "published" && [styles.filterButtonActive, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.14) }]]}
+                onPress={() => setStatusFilter("published")}
+              >
+                <Text style={[styles.filterButtonText, statusFilter === "published" && [styles.filterButtonTextActive, { color: primaryColor }]]}>{`Published ${statusCounts.published}`}</Text>
+              </Pressable>
+              <Pressable
+                style={[styles.filterButton, statusFilter === "all" && [styles.filterButtonActive, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.14) }]]}
+                onPress={() => setStatusFilter("all")}
+              >
+                <Text style={[styles.filterButtonText, statusFilter === "all" && [styles.filterButtonTextActive, { color: primaryColor }]]}>{`All ${statusCounts.all}`}</Text>
+              </Pressable>
+            </ScrollView>
+
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRowWrap}>
+              {AUDIENCE_OPTIONS.map((option) => {
+                const active = audienceFilter === option.value
+                return (
+                  <Pressable
+                    key={option.value}
+                    style={[styles.filterButton, active && [styles.filterButtonActive, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.14) }]]}
+                    onPress={() => setAudienceFilter(option.value)}
+                  >
+                    <Text style={[styles.filterButtonText, active && [styles.filterButtonTextActive, { color: primaryColor }]]}>
+                      {`${option.label} ${audienceCounts[option.value]}`}
+                    </Text>
+                  </Pressable>
+                )
+              })}
+            </ScrollView>
+          </>
+        ) : null}
+
+        {error ? <Text style={styles.errorText}>{error}</Text> : null}
+    </View>
+  )
+
   return (
     <View style={styles.container}>
-      <StudioHero eyebrow="Vault" title="The Vault" summary="Courses, enrollments, and publishing">
-        {studioData ? (
-          <View style={styles.statsRow}>
-            <Text style={styles.statPill}>Courses {studioData.stats.totalCourses}</Text>
-            <Text style={styles.statPill}>Published {studioData.stats.publishedCourses}</Text>
-            <Text style={styles.statPill}>Featured {studioData.stats.featuredCourses}</Text>
-            <Text style={styles.statPill}>Enrollments {studioData.stats.totalEnrollments}</Text>
-          </View>
-        ) : null}
-      </StudioHero>
-
-      <TextInput value={search} onChangeText={setSearch} placeholder="Search courses..." style={styles.searchInput} />
-
-      {isAllowedRole ? (
-        <>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
-            <Pressable
-              style={[styles.filterButton, statusFilter === "published" && [styles.filterButtonActive, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.14) }]]}
-              onPress={() => setStatusFilter("published")}
-            >
-              <Text style={[styles.filterButtonText, statusFilter === "published" && [styles.filterButtonTextActive, { color: primaryColor }]]}>{`Published ${statusCounts.published}`}</Text>
-            </Pressable>
-            <Pressable
-              style={[styles.filterButton, statusFilter === "all" && [styles.filterButtonActive, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.14) }]]}
-              onPress={() => setStatusFilter("all")}
-            >
-              <Text style={[styles.filterButtonText, statusFilter === "all" && [styles.filterButtonTextActive, { color: primaryColor }]]}>{`All ${statusCounts.all}`}</Text>
-            </Pressable>
-          </ScrollView>
-
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRowWrap}>
-            {AUDIENCE_OPTIONS.map((option) => {
-              const active = audienceFilter === option.value
-              return (
-                <Pressable
-                  key={option.value}
-                  style={[styles.filterButton, active && [styles.filterButtonActive, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.14) }]]}
-                  onPress={() => setAudienceFilter(option.value)}
-                >
-                  <Text style={[styles.filterButtonText, active && [styles.filterButtonTextActive, { color: primaryColor }]]}>
-                    {`${option.label} ${audienceCounts[option.value]}`}
-                  </Text>
-                </Pressable>
-              )
-            })}
-          </ScrollView>
-        </>
-      ) : null}
-
-      {error ? <Text style={styles.errorText}>{error}</Text> : null}
-
+      {!isAllowedRole ? listHeader : null}
       {!isAllowedRole ? (
         <View style={styles.emptyWrap}>
           <Text style={styles.emptyText}>{emptyText}</Text>
@@ -313,6 +319,7 @@ function StaffVaultScreen() {
         </View>
       ) : (
         <FlatList
+          ListHeaderComponent={listHeader}
           data={filteredCourses}
           keyExtractor={(item) => item.id}
           renderItem={({ item }) => (

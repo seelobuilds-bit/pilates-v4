@@ -104,9 +104,26 @@ export function setMobileApiUnauthorizedHandler(handler: (() => void) | null) {
   unauthorizedHandler = handler
 }
 
+// Each sign-out starts a new "generation". Anything still on its way from before then is stopped and
+// never reports back, so a screen that is closing can't show an error or sign the next person out.
+let sessionGeneration = 0
+const inFlight = new Set<AbortController>()
+
+export function endApiSession() {
+  sessionGeneration += 1
+  for (const controller of inFlight) controller.abort()
+  inFlight.clear()
+}
+
+function settleNever<T>(): Promise<T> {
+  return new Promise<T>(() => undefined)
+}
+
 async function request<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
   const { token, headers, timeoutMs, ...rest } = options
   const controller = new AbortController()
+  const generation = sessionGeneration
+  inFlight.add(controller)
   const timeout = setTimeout(() => controller.abort(), timeoutMs ?? 15_000)
 
   try {
@@ -121,6 +138,7 @@ async function request<T>(path: string, options: ApiRequestOptions = {}): Promis
     })
 
     const payload = await response.json().catch(() => ({}))
+    if (generation !== sessionGeneration) return await settleNever<T>()
     if (!response.ok) {
       const message = typeof payload?.error === "string" ? payload.error : "Request failed"
       if (response.status === 401) {
@@ -131,6 +149,7 @@ async function request<T>(path: string, options: ApiRequestOptions = {}): Promis
 
     return payload as T
   } catch (error) {
+    if (generation !== sessionGeneration) return await settleNever<T>()
     if (error instanceof ApiError) {
       throw error
     }
@@ -140,6 +159,7 @@ async function request<T>(path: string, options: ApiRequestOptions = {}): Promis
     throw error
   } finally {
     clearTimeout(timeout)
+    inFlight.delete(controller)
   }
 }
 
@@ -877,10 +897,11 @@ export const mobileApi = {
     })
   },
 
-  logout(token: string) {
+  logout(token: string, timeoutMs?: number) {
     return request<{ success: boolean }>("/api/mobile/auth/logout", {
       method: "POST",
       token,
+      timeoutMs,
     })
   },
 
@@ -898,11 +919,12 @@ export const mobileApi = {
     )
   },
 
-  unregisterPushToken(token: string, params?: { expoPushToken?: string }) {
+  unregisterPushToken(token: string, params?: { expoPushToken?: string }, timeoutMs?: number) {
     return request<{ success: boolean; disabledCount: number }>("/api/mobile/push/unregister", {
       method: "POST",
       token,
       body: JSON.stringify(params || {}),
+      timeoutMs,
     })
   },
 

@@ -12,6 +12,7 @@ import { MemberTabBar } from "@/src/components/member/member-tab-bar"
 import { isMemberNewLook, memberTabBarSpace } from "@/src/components/member/member-theme"
 import { StaffTabBar } from "@/src/components/staff/staff-tab-bar"
 import { isStaffNewLook, staffTabBarSpace } from "@/src/components/staff/staff-theme"
+import { useAndroidKeyboardInset } from "@/src/hooks/use-android-keyboard-inset"
 
 function isOwner(role: string | undefined | null) {
   return role === "OWNER"
@@ -39,13 +40,15 @@ export default function AppLayout() {
   const floatingBackground = withOpacity(themeColors.surface, 0.94)
   // The new member look (studio switch, members only). Off = every option below is as before.
   const memberLook = isMemberNewLook(role, bootstrap)
-  const memberScene = { sceneStyle: { backgroundColor: themeColors.canvas, paddingBottom: memberTabBarSpace(insets.bottom) - 24 } }
+  // While the keyboard is up the floating bars step aside, so screens don't keep room for them.
+  const keyboardUp = useAndroidKeyboardInset() > 0
+  const memberScene = { sceneStyle: { backgroundColor: themeColors.canvas, paddingBottom: keyboardUp ? 0 : memberTabBarSpace(insets.bottom) - 24 } }
   // The new team look (studio switch, owners and instructors). Off = every option below is as before.
   const staffLook = isStaffNewLook(role, bootstrap)
   // Its own screens draw their own top; the screens it keeps sit above the floating bar with a way back.
   const staffOwn = { headerShown: false }
   const staffBack = (fallback: string) => ({
-    sceneStyle: { backgroundColor: themeColors.canvas, paddingBottom: staffTabBarSpace(insets.bottom) - 24 },
+    sceneStyle: { backgroundColor: themeColors.canvas, paddingBottom: keyboardUp ? 0 : staffTabBarSpace(insets.bottom) - 24 },
     headerLeft: () => (
       <Pressable
         accessibilityRole="button"
@@ -58,7 +61,7 @@ export default function AppLayout() {
       </Pressable>
     ),
   })
-  const staffTab = { sceneStyle: { backgroundColor: themeColors.canvas, paddingBottom: staffTabBarSpace(insets.bottom) - 24 } }
+  const staffTab = { sceneStyle: { backgroundColor: themeColors.canvas, paddingBottom: keyboardUp ? 0 : staffTabBarSpace(insets.bottom) - 24 } }
   const staffModule = staffBack("/(app)/workspace")
 
   return (

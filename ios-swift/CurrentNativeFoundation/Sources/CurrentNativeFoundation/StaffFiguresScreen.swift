@@ -11,6 +11,11 @@ struct StaffFiguresScreen: View {
 
     @StateObject private var store: StaffFiguresStore
     @State private var days = 7
+    /// Set when the owner picks their own start and end days.
+    @State private var customRange: ClosedRange<Date>?
+    @State private var showRangePicker = false
+    @State private var pickStart = Calendar.current.date(byAdding: .day, value: -13, to: Calendar.current.startOfDay(for: Date())) ?? Date()
+    @State private var pickEnd = Calendar.current.startOfDay(for: Date())
     private let ranges: [(days: Int, title: String)] = [(1, "Today"), (7, "7 days"), (30, "30 days")]
 
     init(role: AppRole, context: NativeAuthenticatedContext, theme: StudioTheme, palette: MemberPalette) {
@@ -37,7 +42,7 @@ struct StaffFiguresScreen: View {
                 rangePicker
 
                 if let message = store.errorMessage, store.response == nil {
-                    StaffErrorCard(message: message, palette: palette) { await store.load(days: days) }
+                    StaffErrorCard(message: message, palette: palette) { await reload() }
                 } else if store.response == nil {
                     RoundedRectangle(cornerRadius: 30, style: .continuous).fill(palette.soft).frame(height: 300)
                         .overlay(ProgressView().tint(palette.deep))
@@ -51,12 +56,12 @@ struct StaffFiguresScreen: View {
             }
             .padding(.horizontal, 16)
             .padding(.top, 10)
-            .padding(.bottom, 120)
+            .padding(.bottom, 28)
             .opacity(store.isLoading && store.response != nil ? 0.6 : 1)
             .animation(.easeOut(duration: 0.2), value: store.isLoading)
         }
         .scrollIndicators(.hidden)
-        .refreshable { await store.load(days: days) }
+        .refreshable { await reload() }
         .background(palette.canvas.ignoresSafeArea())
         .staffHidesNavigationBar(role == .owner)
         .navigationTitle("")
@@ -64,9 +69,22 @@ struct StaffFiguresScreen: View {
         .navigationBarTitleDisplayMode(.inline)
 #endif
         .task { if store.response == nil { await store.load(days: days) } }
+        .sheet(isPresented: $showRangePicker) { rangeSheet }
+    }
+
+    private func reload() async {
+        if let customRange {
+            await store.load(from: customRange.lowerBound, to: customRange.upperBound)
+        } else {
+            await store.load(days: days)
+        }
     }
 
     private var rangeLine: String {
+        if let customRange {
+            let count = (Calendar.current.dateComponents([.day], from: customRange.lowerBound, to: customRange.upperBound).day ?? 0) + 1
+            return "\(Self.shortDay(customRange.lowerBound)) – \(Self.shortDay(customRange.upperBound)), compared with the \(count) day\(count == 1 ? "" : "s") before"
+        }
         switch days {
         case 1: return "So far today"
         case 7: return "The last 7 days, compared with the 7 before"
@@ -77,11 +95,14 @@ struct StaffFiguresScreen: View {
     private var rangePicker: some View {
         HStack(spacing: 6) {
             ForEach(ranges, id: \.days) { range in
-                let on = range.days == days
+                let on = customRange == nil && range.days == days
                 Button {
                     guard !on else { return }
                     MemberHaptics.select()
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { days = range.days }
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                        days = range.days
+                        customRange = nil
+                    }
                     Task { await store.load(days: range.days) }
                 } label: {
                     Text(range.title)
@@ -94,9 +115,90 @@ struct StaffFiguresScreen: View {
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
             }
+            Button {
+                MemberHaptics.tap()
+                if let customRange {
+                    pickStart = customRange.lowerBound
+                    pickEnd = customRange.upperBound
+                }
+                showRangePicker = true
+            } label: {
+                Image(systemName: "calendar")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(customRange != nil ? palette.onBrand : palette.ink)
+                    .frame(width: 50, height: 42)
+                    .background(Capsule().fill(customRange != nil ? palette.brand : Color.clear))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(customRange != nil ? "Your own dates, chosen. Change them" : "Pick your own dates")
+            .accessibilityAddTraits(customRange != nil ? [.isButton, .isSelected] : .isButton)
         }
         .padding(4)
         .background(Capsule().fill(palette.card).shadow(color: .black.opacity(0.05), radius: 3, y: 1))
+    }
+
+    // MARK: Your own dates
+
+    private var rangeSheet: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("From")
+                            .font(.system(size: 15, weight: .heavy))
+                            .foregroundStyle(palette.ink)
+                        DatePicker("From", selection: $pickStart, in: ...Date(), displayedComponents: .date)
+                            .datePickerStyle(.graphical)
+                            .labelsHidden()
+                    }
+                    .padding(16)
+                    .memberCard(palette, radius: 22)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("To")
+                            .font(.system(size: 15, weight: .heavy))
+                            .foregroundStyle(palette.ink)
+                        DatePicker("To", selection: $pickEnd, in: pickStart...max(pickStart, Date()), displayedComponents: .date)
+                            .datePickerStyle(.compact)
+                            .labelsHidden()
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .memberCard(palette, radius: 22)
+                }
+                .padding(16)
+            }
+            .background(palette.canvas.ignoresSafeArea())
+            .tint(palette.deep)
+            .navigationTitle("Pick your dates")
+#if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+#endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { showRangePicker = false }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Show") {
+                        let start = Calendar.current.startOfDay(for: min(pickStart, pickEnd))
+                        let end = Calendar.current.startOfDay(for: max(pickStart, pickEnd))
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { customRange = start...end }
+                        showRangePicker = false
+                        Task { await store.load(from: start, to: end) }
+                    }
+                    .fontWeight(.heavy)
+                }
+            }
+            .onChange(of: pickStart) { _, start in
+                if pickEnd < start { pickEnd = start }
+            }
+        }
+        .presentationDetents([.large])
+    }
+
+    private static func shortDay(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.setLocalizedDateFormatFromTemplate("dMMM")
+        return formatter.string(from: date)
     }
 
     // MARK: Hero

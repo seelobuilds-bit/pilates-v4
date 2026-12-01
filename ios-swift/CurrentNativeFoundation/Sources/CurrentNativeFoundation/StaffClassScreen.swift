@@ -160,7 +160,7 @@ struct StaffClassScreen: View {
                 .padding(.horizontal, 16)
                 .padding(.top, 16)
             }
-            .padding(.bottom, 120)
+            .padding(.bottom, 28)
         }
         .scrollIndicators(.hidden)
         .refreshable { await store.load() }

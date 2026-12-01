@@ -2023,6 +2023,11 @@ public protocol NativeFeatureClientProtocol: Sendable {
 }
 
 public extension NativeFeatureClientProtocol {
+    /// Figures for any pair of days (YYYY-MM-DD, end on or after start), compared with the same number of days before.
+    func fetchReports(baseURL: URL, bearerToken: String, startDate: String, endDate: String) async throws -> MobileReportsResponse {
+        throw NativeBootstrapClientError.message("Picking your own dates is not available in this client.")
+    }
+
     func searchInboxClients(baseURL: URL, bearerToken: String, search: String) async throws -> MobileInboxClientSearchResponse {
         throw NativeBootstrapClientError.message("Client search is not available in this client.")
     }
@@ -2130,6 +2135,12 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
     public func fetchReports(baseURL: URL, bearerToken: String, days: Int) async throws -> MobileReportsResponse {
         let url = baseURL.appending(path: "/api/mobile/reports")
         let body = try JSONEncoder().encode(["days": days])
+        return try await send(url: url, method: "POST", bearerToken: bearerToken, body: body)
+    }
+
+    public func fetchReports(baseURL: URL, bearerToken: String, startDate: String, endDate: String) async throws -> MobileReportsResponse {
+        let url = baseURL.appending(path: "/api/mobile/reports")
+        let body = try JSONEncoder().encode(["startDate": startDate, "endDate": endDate])
         return try await send(url: url, method: "POST", bearerToken: bearerToken, body: body)
     }
 

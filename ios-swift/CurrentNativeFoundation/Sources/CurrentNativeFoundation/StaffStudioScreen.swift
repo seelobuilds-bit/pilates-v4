@@ -62,7 +62,7 @@ struct StaffStudioScreen<Profile: View>: View {
             }
             .padding(.horizontal, 16)
             .padding(.top, 10)
-            .padding(.bottom, 120)
+            .padding(.bottom, 28)
         }
         .scrollIndicators(.hidden)
         .background(palette.canvas.ignoresSafeArea())
@@ -82,13 +82,11 @@ struct StaffStudioScreen<Profile: View>: View {
         switch route {
         case .profile:
             profile()
-                .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 84) }
         case let .module(module) where role == .owner && module.id == "clients":
             StaffClientsScreen(context: context, theme: theme, palette: palette)
         case let .module(module):
             WorkspaceModuleLiveScreen(role: role, context: context, module: module, theme: theme, typography: plainTypography)
                 .environment(\.nativeTypography, plainTypography)
-                .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 84) }
         case .figures:
             StaffFiguresScreen(role: role, context: context, theme: theme, palette: palette)
         }

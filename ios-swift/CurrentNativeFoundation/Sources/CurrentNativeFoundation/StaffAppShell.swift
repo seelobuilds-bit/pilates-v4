@@ -31,6 +31,9 @@ struct StaffAppShell: View {
     @StateObject private var inbox: InboxStore
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.nativePushRegistrar) private var pushRegistrar
+#if canImport(UIKit) && canImport(Combine)
+    @StateObject private var keyboard = KeyboardObserver()
+#endif
 
     init(
         role: AppRole,
@@ -85,6 +88,10 @@ struct StaffAppShell: View {
             palette.canvas.ignoresSafeArea()
             screen(palette)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // Every scrolling list underneath (new screens and the ones kept from today, even
+                // with their own navigation) ends clear of the floating bar.
+                .contentMargins(.bottom, keyboardVisible ? 12 : 96, for: .scrollContent)
+                .contentMargins(.bottom, keyboardVisible ? 0 : 84, for: .scrollIndicators)
                 // A frosted strip behind the clock, so scrolled content never runs into it.
                 .overlay(alignment: .top) {
                     Color.clear
@@ -92,11 +99,15 @@ struct StaffAppShell: View {
                         .frame(height: 0)
                         .background(.ultraThinMaterial, ignoresSafeAreaEdges: .top)
                 }
-            StaffTabBar(tabs: tabs, selected: tab, palette: palette, badge: unreadCount) { select($0) }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 2)
+            // The bar steps aside while the keyboard is up, so the keyboard can push any field into view.
+            if !keyboardVisible {
+                StaffTabBar(tabs: tabs, selected: tab, palette: palette, badge: unreadCount) { select($0) }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 2)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
         }
-        .ignoresSafeArea(.keyboard, edges: .bottom)
+        .animation(.easeOut(duration: 0.2), value: keyboardVisible)
         .tint(palette.deep)
         .environment(\.nativeTypography, plainTypography)
         .sheet(isPresented: $showProfile) {
@@ -129,6 +140,14 @@ struct StaffAppShell: View {
             default: break
             }
         }
+#endif
+    }
+
+    private var keyboardVisible: Bool {
+#if canImport(UIKit) && canImport(Combine)
+        keyboard.isVisible
+#else
+        false
 #endif
     }
 
@@ -175,7 +194,6 @@ struct StaffAppShell: View {
             }
         case .flows:
             TeacherClassFlowsLiveScreen(context: context, theme: theme, typography: plainTypography)
-                .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 84) }
         case .studio:
             NavigationStack {
                 StaffStudioScreen(
@@ -263,7 +281,7 @@ private struct StaffTabBar: View {
             ZStack {
                 Capsule()
                     .fill(palette.brand)
-                    .frame(width: max(slot - 4, 0), height: 52)
+                    .frame(width: max(slot - 2, 0), height: 56)
                     .scaleEffect(fingerX == nil ? 1 : 1.07)
                     .shadow(color: palette.brand.opacity(0.35), radius: fingerX == nil ? 8 : 12, y: 4)
                     .position(x: pillX, y: geometry.size.height / 2)
@@ -278,20 +296,24 @@ private struct StaffTabBar: View {
                                 .overlay(alignment: .topTrailing) {
                                     if item == .inbox, badge > 0 {
                                         Text("\(min(badge, 9))")
-                                            .font(.system(size: 10, weight: .heavy))
+                                            .font(.system(size: 9, weight: .heavy))
                                             .foregroundStyle(.white)
-                                            .frame(minWidth: 16, minHeight: 16)
+                                            .frame(minWidth: 15, minHeight: 15)
                                             .background(Circle().fill(palette.danger))
-                                            .offset(x: 10, y: -4)
+                                            .overlay(Circle().strokeBorder(isOn ? palette.brand : Color.white.opacity(0.9), lineWidth: 1.5))
+                                            .offset(x: 8, y: -1)
                                     }
                                 }
                             Text(StaffAppShell.title(item))
-                                .font(.system(size: 11, weight: .bold))
+                                .font(.system(size: 10.5, weight: .bold))
                                 .lineLimit(1)
-                                .minimumScaleFactor(0.8)
+                                .minimumScaleFactor(0.7)
+                                // Inside the highlight with room to spare on both sides.
+                                .padding(.horizontal, 10)
+                                .frame(maxWidth: slot)
                         }
                         .foregroundStyle(isOn ? palette.onBrand : palette.muted)
-                        .frame(width: slot, height: 52)
+                        .frame(width: slot, height: 56)
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(item == .inbox && badge > 0 ? "Inbox, \(badge) unread" : StaffAppShell.title(item))
                         .accessibilityAddTraits(item == selected ? [.isButton, .isSelected] : .isButton)
@@ -325,9 +347,9 @@ private struct StaffTabBar: View {
                     }
             )
         }
-        .frame(height: 52)
-        .padding(.horizontal, 8)
-        .frame(height: 68)
+        .frame(height: 56)
+        .padding(.horizontal, 6)
+        .frame(height: 70)
         .background(.ultraThinMaterial, in: Capsule())
         .overlay(Capsule().strokeBorder(Color.black.opacity(0.05), lineWidth: 1))
         .shadow(color: .black.opacity(0.14), radius: 16, y: 12)

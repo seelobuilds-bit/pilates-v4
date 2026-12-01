@@ -87,6 +87,33 @@ final class StaffFiguresStore: ObservableObject {
         }
     }
 
+    /// Figures for the days picked (both included), compared with the same number of days before.
+    func load(from start: Date, to end: Date) async {
+        latestRequest += 1
+        let request = latestRequest
+        isLoading = true
+        defer { if request == latestRequest { isLoading = false } }
+        do {
+            let fresh = try await client.fetchReports(
+                baseURL: baseURL,
+                bearerToken: token,
+                startDate: Self.dayString(min(start, end)),
+                endDate: Self.dayString(max(start, end))
+            )
+            guard request == latestRequest else { return }
+            response = fresh
+            errorMessage = nil
+        } catch {
+            guard request == latestRequest, !staffRequestWasCancelled(error) else { return }
+            errorMessage = staffErrorText(error)
+        }
+    }
+
+    static func dayString(_ date: Date, calendar: Calendar = .current) -> String {
+        let parts = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", parts.year ?? 2000, parts.month ?? 1, parts.day ?? 1)
+    }
+
     func metric(_ id: String) -> MobileReportMetric? {
         response?.metrics.first { $0.id == id }
     }

@@ -1,6 +1,7 @@
 import * as SecureStore from "expo-secure-store"
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react"
-import { ApiError, mobileApi, setMobileApiUnauthorizedHandler } from "@/src/lib/api"
+import { ApiError, endApiSession, mobileApi, setMobileApiUnauthorizedHandler } from "@/src/lib/api"
+import { readBrandCache, writeBrandCache } from "@/src/lib/brand-cache"
 import { mobileConfig } from "@/src/lib/config"
 import { registerForPushNotificationsAsync } from "@/src/lib/push"
 import { setStudioRuntimeBrandingFoundation, setStudioRuntimePrimaryColor } from "@/src/lib/theme"
@@ -24,6 +25,10 @@ interface AuthContextValue {
   signIn: (email: string, password: string, studioSubdomainOverride?: string) => Promise<void>
   register: (request: MobileRegistrationRequest, studioSubdomainOverride?: string) => Promise<void>
   signOut: () => Promise<void>
+  /** True for a moment while signing out, so the app can show a calm "Signing out" screen over the change. */
+  signingOut: boolean
+  /** The remembered studio look has been read (or there was none), so a branded screen can show. */
+  brandReady: boolean
   refreshBootstrap: () => Promise<MobileBootstrapResponse | null>
   updatePushEnabled: (next: boolean) => Promise<void>
   updatePushCategoryPreference: (category: MobilePushCategory, next: boolean) => Promise<void>
@@ -81,6 +86,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const ownerSessionRef = useRef<OwnerSession | null>(null)
   const viewCacheRef = useRef<Partial<Record<MobileRole, { response: MobileLoginResponse; expiresAt: number }>>>({})
   const [switchingView, setSwitchingView] = useState<MobileRole | null>(null)
+  const [signingOut, setSigningOut] = useState(false)
+  const [brandReady, setBrandReady] = useState(false)
+  const signingOutRef = useRef(false)
 
   useEffect(() => {
     ownerSessionRef.current = ownerSession
@@ -98,15 +106,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setStudioRuntimePrimaryColor(owner.bootstrap?.studio?.primaryColor || owner.user.studio.primaryColor || null)
   }, [])
 
-  const clearSession = useCallback(async () => {
+  const clearSession = useCallback(async (options?: { keepBranding?: boolean }) => {
     ownerSessionRef.current = null
     viewCacheRef.current = {}
     setOwnerSession(null)
     setToken(null)
     setUser(null)
     setBootstrap(null)
-    setStudioRuntimePrimaryColor(null)
-    setStudioRuntimeBrandingFoundation(null)
+    // Signing out keeps the studio's look, so the sign-in screen doesn't flash a plain one.
+    if (!options?.keepBranding) {
+      setStudioRuntimePrimaryColor(null)
+      setStudioRuntimeBrandingFoundation(null)
+    }
     registeredPushTokenRef.current = null
     registeredPushSignatureRef.current = null
     await persistToken(null)
@@ -114,6 +125,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     setMobileApiUnauthorizedHandler(() => {
+      if (signingOutRef.current) return
       // An expired teacher or member view goes back to the owner instead of signing them out.
       if (ownerSessionRef.current) {
         viewCacheRef.current = {}
@@ -147,27 +159,38 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [token, user?.studio?.primaryColor])
 
   const signOut = useCallback(async () => {
+    if (signingOutRef.current) return
+    signingOutRef.current = true
+    setSigningOut(true)
     // Signing out from a teacher or member view signs the owner out too.
     const currentToken = ownerSessionRef.current?.token ?? token
     const registeredPushToken = registeredPushTokenRef.current
-    await clearSession()
+    // Requests still on their way from this login stop quietly: no error messages, no second sign-out.
+    endApiSession()
+    try {
+      await clearSession({ keepBranding: true })
+    } catch {
+      // The token is gone from memory either way; the next start finds no session to restore.
+    }
 
+    // Tell the server in the background (short wait, any failure ignored); the phone is already signed out.
     if (currentToken) {
       if (registeredPushToken) {
-        try {
-          await mobileApi.unregisterPushToken(currentToken, { expoPushToken: registeredPushToken })
-        } catch {
-          // Best-effort cleanup only.
-        }
+        void mobileApi.unregisterPushToken(currentToken, { expoPushToken: registeredPushToken }, 4_000).catch(() => undefined)
       }
-
-      try {
-        await mobileApi.logout(currentToken)
-      } catch {
-        // Token is deleted locally regardless of network result.
-      }
+      void mobileApi.logout(currentToken, 4_000).catch(() => undefined)
     }
   }, [clearSession, token])
+
+  // The "Signing out" screen stays up just long enough to cover the move to sign-in, then fades.
+  useEffect(() => {
+    if (!signingOut) return
+    const timer = setTimeout(() => {
+      signingOutRef.current = false
+      setSigningOut(false)
+    }, 900)
+    return () => clearTimeout(timer)
+  }, [signingOut])
 
   const registerCurrentPushDevice = useCallback(async (currentToken: string, notificationCategories: MobilePushCategory[]) => {
     const registration = await registerForPushNotificationsAsync()
@@ -293,13 +316,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [acceptSession])
 
   useEffect(() => {
+    if (bootstrap?.brandingFoundation) writeBrandCache(bootstrap.brandingFoundation, bootstrap.studio?.subdomain || user?.studio?.subdomain)
+  }, [bootstrap?.brandingFoundation, bootstrap?.studio?.subdomain, user?.studio?.subdomain])
+
+  useEffect(() => {
+    // With nobody signed in, the studio's look stays as it is (remembered, or from the sign-in screen).
+    if (!bootstrap && !user) return
     setStudioRuntimeBrandingFoundation(bootstrap?.brandingFoundation || null)
     setStudioRuntimePrimaryColor(bootstrap?.studio?.primaryColor || user?.studio?.primaryColor || null)
-  }, [bootstrap?.brandingFoundation, bootstrap?.studio?.primaryColor, user?.studio?.primaryColor])
+  }, [bootstrap, bootstrap?.brandingFoundation, bootstrap?.studio?.primaryColor, user, user?.studio?.primaryColor])
 
   useEffect(() => {
     async function boot() {
       try {
+        // Open in the studio's own look straight away (remembered from last time).
+        const cachedBrand = await readBrandCache()
+        if (cachedBrand) setStudioRuntimeBrandingFoundation(cachedBrand)
+        setBrandReady(true)
+
         const storedPushEnabled = await SecureStore.getItemAsync(PUSH_ENABLED_KEY)
         setPushEnabled(storedPushEnabled !== "0")
 
@@ -323,6 +357,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         await clearSession()
         setPushPreferenceReady(true)
       } finally {
+        setBrandReady(true)
         setLoading(false)
       }
     }
@@ -415,6 +450,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       signIn,
       register,
       signOut,
+      signingOut,
+      brandReady,
       refreshBootstrap,
       updatePushEnabled,
       updatePushCategoryPreference,
@@ -435,6 +472,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       signIn,
       register,
       signOut,
+      signingOut,
+      brandReady,
       token,
       updatePushCategoryPreference,
       updatePushEnabled,
