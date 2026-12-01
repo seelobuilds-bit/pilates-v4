@@ -10,6 +10,8 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent } from "@/components/ui/card"
 import { dashEnterStyle } from "@/components/ui/dash-card"
+import { groupHomeCards, type HomeCardWidth } from "@/lib/home-layout"
+import type { CSSProperties } from "react"
 import { EmptyState } from "@/components/ui/empty-state"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -83,16 +85,17 @@ const WIDGET_TITLES: Record<WidgetId, string> = {
   studioStats: "Your studio",
 }
 
-const WIDGET_SPANS: Record<WidgetId, string> = {
-  overview: "lg:col-span-3",
-  stats: "lg:col-span-3",
-  quickActions: "lg:col-span-3",
-  // Two rows tall, so "Needs attention" and "Coming up" stack beside the day's classes.
-  todaySchedule: "lg:col-span-2 lg:row-span-2",
-  atRisk: "lg:col-span-1",
-  comingUp: "lg:col-span-1",
-  recentActivity: "lg:col-span-2",
-  studioStats: "lg:col-span-1",
+// How wide each card is. Wide and narrow cards sit in two columns that each pack their own cards
+// close together (lib/home-layout.ts), so a long list on the left never leaves a gap on the right.
+const WIDGET_WIDTHS: Record<WidgetId, HomeCardWidth> = {
+  overview: "full",
+  stats: "full",
+  quickActions: "full",
+  todaySchedule: "wide",
+  atRisk: "narrow",
+  comingUp: "narrow",
+  recentActivity: "wide",
+  studioStats: "narrow",
 }
 
 const STAT_CARD_LABELS: Record<string, string> = {
@@ -679,6 +682,45 @@ export function DashboardHome({ data: initialData, linkPrefix = "/studio" }: Das
     }
   }
 
+  // One card in its place on the page, with the drag handles shown while customising.
+  // `phoneOrder` keeps the person's own order on a phone, where the two columns become one.
+  const renderWidgetBox = (widgetId: WidgetId, phoneOrder?: number) => (
+    <div
+      key={widgetId}
+      style={{
+        ...dashEnterStyle(visibleWidgets.indexOf(widgetId)),
+        ...(phoneOrder === undefined ? null : ({ "--home-order": phoneOrder } as CSSProperties)),
+      }}
+      draggable={showLayoutControls}
+      onDragStart={() => {
+        if (showLayoutControls) setDraggedWidget(widgetId)
+      }}
+      onDragOver={(event) => {
+        if (showLayoutControls) event.preventDefault()
+      }}
+      onDrop={() => {
+        if (!showLayoutControls || !draggedWidget) return
+        setWidgetOrder((prev) => reorderWidgets(prev, draggedWidget, widgetId))
+        setDraggedWidget(null)
+      }}
+      onDragEnd={() => setDraggedWidget(null)}
+      className={cn(
+        "dash-enter min-w-0",
+        phoneOrder !== undefined && "order-[var(--home-order)] lg:order-none",
+        draggedWidget === widgetId && "opacity-70",
+        showLayoutControls && "cursor-move"
+      )}
+    >
+      {showLayoutControls && (
+        <div className="mb-2 flex items-center gap-1 text-xs text-gray-500">
+          <GripVertical className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Drag to move: {WIDGET_TITLES[widgetId]}</span>
+        </div>
+      )}
+      {renderWidget(widgetId)}
+    </div>
+  )
+
   return (
     <PageShell className="overflow-x-hidden">
       <PageHeader
@@ -774,40 +816,31 @@ export function DashboardHome({ data: initialData, linkPrefix = "/studio" }: Das
         </div>
       )}
 
-      <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-3">
-        {visibleWidgets.map((widgetId, widgetIndex) => (
-          <div
-            key={widgetId}
-            style={dashEnterStyle(widgetIndex)}
-            draggable={showLayoutControls}
-            onDragStart={() => {
-              if (showLayoutControls) setDraggedWidget(widgetId)
-            }}
-            onDragOver={(event) => {
-              if (showLayoutControls) event.preventDefault()
-            }}
-            onDrop={() => {
-              if (!showLayoutControls || !draggedWidget) return
-              setWidgetOrder((prev) => reorderWidgets(prev, draggedWidget, widgetId))
-              setDraggedWidget(null)
-            }}
-            onDragEnd={() => setDraggedWidget(null)}
-            className={cn(
-              "dash-enter min-w-0",
-              WIDGET_SPANS[widgetId],
-              draggedWidget === widgetId && "opacity-70",
-              showLayoutControls && "cursor-move"
-            )}
-          >
-            {showLayoutControls && (
-              <div className="mb-2 flex items-center gap-1 text-xs text-gray-500">
-                <GripVertical className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Drag to move: {WIDGET_TITLES[widgetId]}</span>
+      <div className="flex min-w-0 flex-col gap-6">
+        {groupHomeCards(visibleWidgets, (widgetId) => WIDGET_WIDTHS[widgetId]).map((row) => {
+          if (row.kind === "full") return renderWidgetBox(row.card)
+          // Only wide cards, or only narrow ones: no second column to pack beside.
+          if (row.narrow.length === 0) return row.wide.map((widgetId) => renderWidgetBox(widgetId))
+          if (row.wide.length === 0) {
+            return (
+              <div key={row.narrow[0]} className="grid min-w-0 grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3 lg:items-start">
+                {row.narrow.map((widgetId) => renderWidgetBox(widgetId))}
               </div>
-            )}
-            {renderWidget(widgetId)}
-          </div>
-        ))}
+            )
+          }
+          // Two columns from laptop width up, each with its own cards one under the other. On a
+          // phone the two columns dissolve ("contents") and the cards follow the person's own order.
+          return (
+            <div key={row.order[0]} className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-3 lg:items-start">
+              <div className="contents lg:col-span-2 lg:flex lg:min-w-0 lg:flex-col lg:gap-6">
+                {row.wide.map((widgetId) => renderWidgetBox(widgetId, row.order.indexOf(widgetId)))}
+              </div>
+              <div className="contents lg:flex lg:min-w-0 lg:flex-col lg:gap-6">
+                {row.narrow.map((widgetId) => renderWidgetBox(widgetId, row.order.indexOf(widgetId)))}
+              </div>
+            </div>
+          )
+        })}
       </div>
     </PageShell>
   )

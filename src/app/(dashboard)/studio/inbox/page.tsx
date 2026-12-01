@@ -806,7 +806,7 @@ export default function InboxPage() {
                 onClick={() => handleSelectConversation(conv)}
                 aria-current={selected ? "true" : undefined}
                 className={`flex w-full gap-3 border-b border-l-[3px] border-b-gray-100 px-4 py-3 text-left transition-colors hover:bg-gray-50 ${
-                  selected ? "border-l-violet-600 bg-violet-50/60" : "border-l-transparent"
+                  selected ? "border-l-studio-deep bg-violet-50/60" : "border-l-transparent"
                 }`}
               >
                 <span className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gray-100 text-xs font-semibold text-gray-600">
@@ -1292,8 +1292,8 @@ export default function InboxPage() {
                         fetchSocialMessages(conv.account.id, conv.platformUserId)
                       }
                     }}
-                    className={`p-4 border-b border-gray-100 cursor-pointer hover:bg-gray-50 transition-colors ${
-                      selectedSocialConv?.conversationKey === conv.conversationKey ? 'bg-violet-50 border-l-4 border-l-violet-500' : ''
+                    className={`p-4 border-b border-b-gray-100 cursor-pointer hover:bg-gray-50 transition-colors ${
+                      selectedSocialConv?.conversationKey === conv.conversationKey ? 'bg-violet-50 border-l-4 border-l-studio-deep' : ''
                     } ${conv.unreadCount > 0 ? 'bg-violet-50/50' : ''}`}
                   >
                     <div className="flex items-start gap-3">

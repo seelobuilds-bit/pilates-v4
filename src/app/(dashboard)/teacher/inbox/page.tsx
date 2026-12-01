@@ -678,8 +678,8 @@ export default function TeacherInboxPage() {
                   <div
                     key={conv.clientId}
                     onClick={() => handleSelectConversation(conv)}
-                    className={`p-4 border-b border-gray-100 cursor-pointer hover:bg-gray-50 transition-colors ${
-                      selectedConversation?.clientId === conv.clientId ? 'bg-violet-50 border-l-4 border-l-violet-500' : ''
+                    className={`p-4 border-b border-b-gray-100 cursor-pointer hover:bg-gray-50 transition-colors ${
+                      selectedConversation?.clientId === conv.clientId ? 'bg-violet-50 border-l-4 border-l-studio-deep' : ''
                     } ${conv.unreadCount > 0 ? 'bg-blue-50/50' : ''}`}
                   >
                     <div className="flex items-start gap-3">
@@ -1131,8 +1131,8 @@ export default function TeacherInboxPage() {
                         fetchSocialMessages(conv.account.id, conv.platformUserId)
                       }
                     }}
-                    className={`p-4 border-b border-gray-100 cursor-pointer hover:bg-gray-50 transition-colors ${
-                      selectedSocialConv?.conversationKey === conv.conversationKey ? 'bg-pink-50 border-l-4 border-l-pink-500' : ''
+                    className={`p-4 border-b border-b-gray-100 cursor-pointer hover:bg-gray-50 transition-colors ${
+                      selectedSocialConv?.conversationKey === conv.conversationKey ? 'bg-violet-50 border-l-4 border-l-studio-deep' : ''
                     } ${conv.unreadCount > 0 ? 'bg-pink-50/50' : ''}`}
                   >
                     <div className="flex items-start gap-3">
