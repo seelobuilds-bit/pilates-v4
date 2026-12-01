@@ -46,3 +46,18 @@ export function assistantCostMicroUsd(model: string | null | undefined, usage: A
 export function microUsdToUsd(micro: number) {
   return Math.round(micro / 10_000) / 100
 }
+
+/**
+ * A studio's monthly spending cap for Breeze, from the `staff.ownerAssistantMonthlyLimit` value
+ * (whole US dollars). No cap unless one is set on purpose: empty, 0 or anything odd means no cap.
+ */
+export function assistantMonthlyCapMicroUsd(dollars: unknown): number | null {
+  const value = typeof dollars === "number" ? dollars : Number(dollars)
+  if (dollars === null || dollars === undefined || dollars === "" || !Number.isFinite(value) || value <= 0) return null
+  return value * 1_000_000
+}
+
+/** True once this month's spend has reached a cap; never true when there is no cap. */
+export function isAssistantCapReached(spentMicroUsd: number, capMicroUsd: number | null) {
+  return capMicroUsd !== null && spentMicroUsd >= capMicroUsd
+}

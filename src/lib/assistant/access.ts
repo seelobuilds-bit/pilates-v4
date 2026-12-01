@@ -3,6 +3,7 @@ import { NextResponse } from "next/server"
 import { requireStudioFeatureGate } from "@/lib/feature-gates"
 import { getSession } from "@/lib/session"
 import { getStudioFeatureValue, isStudioFeatureOn } from "@/lib/studio-features/store"
+import { assistantMonthlyCapMicroUsd } from "@/lib/assistant/pricing"
 
 // Every /api/studio/assistant route starts here. The studio always comes from the signed-in
 // owner's session, never from the request and never from the assistant itself.
@@ -45,9 +46,9 @@ export function isAssistantOwner(value: AssistantOwner | NextResponse): value is
   return !(value instanceof NextResponse)
 }
 
+/** The studio's monthly cap in micro-dollars, or null for no cap (the default). */
 export async function assistantMonthlyLimitMicroUsd(studioId: string) {
-  const dollars = Number(await getStudioFeatureValue(studioId, ASSISTANT_LIMIT_SWITCH))
-  return Math.max(1, Number.isFinite(dollars) ? dollars : 25) * 1_000_000
+  return assistantMonthlyCapMicroUsd(await getStudioFeatureValue(studioId, ASSISTANT_LIMIT_SWITCH))
 }
 
 /** True until prisma/sql/add_studio_assistant.sql has been applied. */

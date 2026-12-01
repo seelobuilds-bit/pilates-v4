@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { parseAssistantInline, parseAssistantMarkdown } from "../../src/lib/assistant/markdown"
-import { addAssistantUsage, assistantCostMicroUsd, emptyAssistantUsage, microUsdToUsd } from "../../src/lib/assistant/pricing"
+import { addAssistantUsage, assistantCostMicroUsd, assistantMonthlyCapMicroUsd, emptyAssistantUsage, isAssistantCapReached, microUsdToUsd } from "../../src/lib/assistant/pricing"
 import { ReportSpecSchema } from "../../src/lib/assistant/report-spec"
 import { assistantModelFor, pickAssistantTier } from "../../src/lib/assistant/routing"
 import { headlineFields, isSafeAssistantLink, toAssistantJson, trimForAssistant } from "../../src/lib/assistant/shape"
@@ -215,5 +215,18 @@ assert.deepEqual(
   "a whole-form card shows only what changes"
 )
 assert.match(runSource, /DENY_READ/, "payment, key and connection pages are never read back")
+
+// Spending cap: none unless a studio or HQ sets one on purpose (Charlie, 1 Dec 2026).
+for (const none of [undefined, null, "", 0, -5, Number.NaN, "abc"]) assert.equal(assistantMonthlyCapMicroUsd(none), null)
+assert.equal(assistantMonthlyCapMicroUsd(25), 25_000_000)
+assert.equal(isAssistantCapReached(9_999_000_000, null), false)
+assert.equal(isAssistantCapReached(24_999_999, 25_000_000), false)
+assert.equal(isAssistantCapReached(25_000_000, 25_000_000), true)
+{
+  const staff = readFileSync(join(process.cwd(), "src/lib/studio-features/areas/staff.ts"), "utf8")
+  const limit = staff.slice(staff.indexOf('key: "staff.ownerAssistantMonthlyLimit"'), staff.indexOf('key: "staff.ownerAssistantActions"'))
+  assert.match(limit, /default: 0,/, "the monthly limit must default to 0 (no limit)")
+  assert.match(limit, /min: 0,/, "0 (no limit) must be allowed")
+}
 
 console.log("Studio assistant logic passed")

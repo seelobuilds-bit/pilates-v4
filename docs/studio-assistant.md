@@ -15,7 +15,7 @@ that the panel draws as a button, and it opens the same support chat as before.
 Switches (Features & rules > Staff tools), both per studio:
 
 - `staff.ownerAssistant` (off by default). Off: nothing changes, the old help bubble shows.
-- `staff.ownerAssistantMonthlyLimit` (default 25, US dollars a calendar month).
+- `staff.ownerAssistantMonthlyLimit` (default 0 = no limit; a number caps US dollars a calendar month. Charlie, 1 Dec 2026: no cap unless one is set on purpose).
 
 It also needs `ANTHROPIC_API_KEY` (already set in Vercel for Production and Preview) and
 `prisma/sql/add_studio_assistant.sql`. Optional: `ASSISTANT_MODEL` (default `claude-opus-5-5`).
@@ -42,7 +42,7 @@ Approve. The model never holds a tool that sends, publishes, charges or deletes.
 ## How a question flows
 
 1. The panel posts `{ question, conversationId }` to `POST /api/studio/assistant/chat`.
-2. The route checks owner + switch, the monthly limit and the hourly limit, and loads the last
+2. The route checks owner + switch, the monthly limit (none unless one is set; 0 = no limit) and the hourly limit, and loads the last
    8 questions and answers of that conversation from the log (server-side memory, so the browser
    can't put words in the assistant's mouth).
 3. `runAssistantTurn` (`src/lib/assistant/run.ts`) runs a manual tool loop on the Messages API
