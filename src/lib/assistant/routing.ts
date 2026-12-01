@@ -4,10 +4,12 @@
 export type AssistantTier = "quick" | "act" | "deep"
 
 export const ASSISTANT_TIERS: Record<AssistantTier, { model: string; effort: "low" | "medium" | "high"; maxTokens: number; envVar: string }> = {
-  quick: { model: "claude-sonnet-5-5", effort: "low", maxTokens: 8000, envVar: "ASSISTANT_QUICK_MODEL" },
+  // Charlie's choice (1 Dec 2026): questions on Sonnet at high, jobs on Opus at medium, reports and
+  // analysis on Opus at high. Room for the extra thinking that higher effort brings.
+  quick: { model: "claude-sonnet-5-5", effort: "high", maxTokens: 16000, envVar: "ASSISTANT_QUICK_MODEL" },
   // Doing something: find the action, look up the real ids, fill the card in carefully.
-  act: { model: "claude-sonnet-5-5", effort: "medium", maxTokens: 12000, envVar: "ASSISTANT_ACT_MODEL" },
-  deep: { model: "claude-opus-5-5", effort: "medium", maxTokens: 20000, envVar: "ASSISTANT_DEEP_MODEL" },
+  act: { model: "claude-opus-5-5", effort: "medium", maxTokens: 16000, envVar: "ASSISTANT_ACT_MODEL" },
+  deep: { model: "claude-opus-5-5", effort: "high", maxTokens: 32000, envVar: "ASSISTANT_DEEP_MODEL" },
 }
 
 const DEEP_SIGNS =
