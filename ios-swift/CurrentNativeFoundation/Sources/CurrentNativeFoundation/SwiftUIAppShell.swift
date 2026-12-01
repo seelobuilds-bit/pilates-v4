@@ -73,6 +73,7 @@ public struct SwiftUIAppShell: View {
     private let typography: StudioTypography
     private let features: FeatureAvailability
     private let memberApp: NativeMemberAppSettings
+    private let staffApp: NativeStaffAppSettings
     private let context: NativeAuthenticatedContext?
     private let sessionUser: MobileSessionUser?
     private let appMetadata: BrandingFoundation.AppMetadata?
@@ -110,6 +111,7 @@ public struct SwiftUIAppShell: View {
             teacherReportsEnabled: true
         ),
         memberApp: NativeMemberAppSettings = .off,
+        staffApp: NativeStaffAppSettings = .off,
         sessionUser: MobileSessionUser? = nil,
         appMetadata: BrandingFoundation.AppMetadata? = nil,
         appLinks: AppLinks? = nil,
@@ -123,6 +125,7 @@ public struct SwiftUIAppShell: View {
         self.context = context
         self.features = features
         self.memberApp = memberApp
+        self.staffApp = staffApp
         self.sessionUser = sessionUser
         self.appMetadata = appMetadata
         self.appLinks = appLinks
@@ -161,6 +164,26 @@ public struct SwiftUIAppShell: View {
             }
             .background(Color(studioHex: (memberApp.theme ?? theme).canvasColorHex).ignoresSafeArea())
             .onAppear { clientStores.prefetch() }
+        } else if role == .owner || role == .teacher, staffApp.newLook, let context {
+            // The new team look: only for owners and instructors, only when the studio's switch is on.
+            VStack(spacing: 0) {
+                if let viewSwitch, viewSwitch.isViewingAs {
+                    NativeViewingAsBanner(state: viewSwitch, theme: theme, typography: typography)
+                }
+                StaffAppShell(
+                    role: role,
+                    context: context,
+                    theme: theme,
+                    features: staffApp.features ?? features,
+                    settings: staffApp,
+                    sessionUser: sessionUser,
+                    appMetadata: appMetadata,
+                    appLinks: appLinks,
+                    viewSwitch: viewSwitch,
+                    onSignOut: onSignOut
+                )
+            }
+            .background(Color(studioHex: theme.canvasColorHex).ignoresSafeArea())
         } else {
             classicBody
         }
@@ -436,6 +459,7 @@ public struct CurrentRootScreen: View {
                                 }
                             }
                         }
+                        .contentMargins(.vertical, 0, for: .scrollContent) // side-scrolling rows never take the tab bar's bottom space
                     }
 
                     VStack(alignment: .leading, spacing: 12) {
@@ -772,8 +796,8 @@ private enum SelectorEdgePosition {
 }
 
 #if canImport(UIKit) && canImport(Combine)
-private final class KeyboardObserver: ObservableObject {
-    @Published fileprivate var isVisible = false
+final class KeyboardObserver: ObservableObject {
+    @Published private(set) var isVisible = false
     private var cancellables = Set<AnyCancellable>()
 
     init(center: NotificationCenter = .default) {

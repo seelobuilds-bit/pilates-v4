@@ -7,6 +7,8 @@ import { mobileApi } from "@/src/lib/api"
 import { buildReportRequestParams, defaultCustomRange, formatDateInput, normalizeCustomRange, parseDateInput, resolveReportRange } from "@/src/lib/report-range"
 import { getStudioPrimaryColor, mobileTheme, withOpacity } from "@/src/lib/theme"
 import type { MobileReportMetric, MobileReportsResponse } from "@/src/types/mobile"
+import { StaffFigures } from "@/src/components/staff/staff-figures"
+import { isStaffNewLook } from "@/src/components/staff/staff-theme"
 
 function formatAsCurrency(value: number, currency = "usd") {
   const rounded = Math.abs(value % 1) > 0 ? value : Math.round(value)
@@ -73,7 +75,14 @@ function buildInitialRange() {
   }
 }
 
-export default function ReportsScreen() {
+export default function ReportsRoute() {
+  const { user, bootstrap } = useAuth()
+  // The new team look's Figures. Off = the reports screen exactly as before.
+  if (isStaffNewLook(user?.role, bootstrap)) return <StaffFigures />
+  return <ReportsScreen />
+}
+
+function ReportsScreen() {
   const router = useRouter()
   const { token, user } = useAuth()
   const { width } = useWindowDimensions()

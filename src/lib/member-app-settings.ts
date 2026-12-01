@@ -20,6 +20,23 @@ export async function loadMemberAppSettings(studioId: string): Promise<MemberApp
   return { newLook: true, photos: await loadMemberAppPhotos(studioId) }
 }
 
+export type StaffAppSettings = {
+  /** Per-studio switch apps.staffNewLook. Off = owner and instructor screens stay as they are today. */
+  newLook: boolean
+  /** The studio's own photos, used behind classes in the new team look. */
+  photos: string[]
+}
+
+/**
+ * What the owner and instructor side of the phone apps needs beyond the shared bootstrap.
+ * Sent only to owners and instructors. Older app versions ignore the extra key.
+ */
+export async function loadStaffAppSettings(studioId: string): Promise<StaffAppSettings> {
+  const newLook = await isStudioFeatureOn(studioId, "apps.staffNewLook")
+  if (!newLook) return { newLook: false, photos: [] }
+  return { newLook: true, photos: await loadMemberAppPhotos(studioId) }
+}
+
 async function loadMemberAppPhotos(studioId: string): Promise<string[]> {
   try {
     const rows = await db.instagramStoryBackgroundPhoto.findMany({

@@ -16,6 +16,8 @@ import { getStudioPrimaryColor, mobileTheme, withOpacity } from "@/src/lib/theme
 import { getWorkspaceFeatures, type WorkspaceFeature } from "@/src/lib/workspace-links"
 import { MemberHome } from "@/src/components/member/member-home"
 import { isMemberNewLook } from "@/src/components/member/member-theme"
+import { StaffToday } from "@/src/components/staff/staff-today"
+import { isStaffNewLook } from "@/src/components/staff/staff-theme"
 import type { MobileReportMetric, MobileReportsResponse } from "@/src/types/mobile"
 
 const METRIC_LABELS: Record<string, string> = {
@@ -125,6 +127,8 @@ export default function HomeScreen() {
   const { user, loading, bootstrap } = useAuth()
   if (loading || !user) return null
   if (user.role === "CLIENT") return isMemberNewLook(user.role, bootstrap) ? <MemberHome /> : <Redirect href="/(app)/schedule" />
+  // The new team look (studio switch, owners and instructors). Off = the home screen exactly as before.
+  if (isStaffNewLook(user.role, bootstrap)) return <StaffToday />
   return <StaffHomeScreen />
 }
 

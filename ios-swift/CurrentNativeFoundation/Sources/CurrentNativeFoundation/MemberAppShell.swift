@@ -37,6 +37,16 @@ struct MemberAppShell: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.nativeIncomingLinkRouter) private var incomingLinks
     @Environment(\.nativePushRegistrar) private var pushRegistrar
+#if canImport(UIKit) && canImport(Combine)
+    @StateObject private var keyboard = KeyboardObserver()
+#endif
+    private var keyboardVisible: Bool {
+#if canImport(UIKit) && canImport(Combine)
+        keyboard.isVisible
+#else
+        false
+#endif
+    }
 
     private var palette: MemberPalette { MemberPalette(theme: theme) }
     /// The screens kept from the current look (Profile, Vault, Messages) use the phone's own font here too.
@@ -62,9 +72,13 @@ struct MemberAppShell: View {
                         .frame(height: 0)
                         .background(.ultraThinMaterial, ignoresSafeAreaEdges: .top)
                 }
-            tabBar(palette)
+            // The bar steps aside while typing, so the keyboard can push any field into view.
+            if !keyboardVisible {
+                tabBar(palette)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
         }
-        .ignoresSafeArea(.keyboard, edges: .bottom)
+        .animation(.easeOut(duration: 0.2), value: keyboardVisible)
         .tint(palette.deep)
         .environment(\.nativeTypography, plainTypography)
         .sheet(item: $sheetCard, onDismiss: { Task { await reload(force: false) } }) { card in
@@ -572,6 +586,7 @@ private struct MemberHomeScreen: View {
                         .padding(.horizontal, 24)
                         .padding(.vertical, 6)
                     }
+                    .contentMargins(.vertical, 0, for: .scrollContent) // side-scrolling rows never take the tab bar's bottom space
                 }
 
                 if upcoming.count > 1 {
@@ -1015,6 +1030,7 @@ private struct MemberBookScreen: View {
                 }
                 .padding(.horizontal, 20)
             }
+            .contentMargins(.vertical, 0, for: .scrollContent) // side-scrolling rows never take the tab bar's bottom space
             .onChange(of: selectedDate) { _, date in
                 withAnimation(.easeInOut(duration: 0.25)) {
                     proxy.scrollTo(calendar.startOfDay(for: date), anchor: .center)

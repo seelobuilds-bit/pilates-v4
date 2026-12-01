@@ -154,47 +154,53 @@ export default function TeachersScreen() {
     [router]
   )
 
+  // The title, search and filters scroll with the list, so a small phone (or large text) still has room for it.
+  const listHeader = (
+    <View style={{ gap: 10, marginBottom: 2 }}>
+        <View style={[styles.headerCard, { borderColor: withOpacity(primaryColor, 0.25), backgroundColor: withOpacity(primaryColor, 0.09) }]}>
+          <Text style={styles.title}>Teachers</Text>
+          <Text style={styles.subtitle}>Team, specialties, and teaching load</Text>
+        </View>
+
+        <TextInput
+          value={search}
+          onChangeText={setSearch}
+          placeholder="Search teachers..."
+          style={styles.searchInput}
+        />
+
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
+          <Pressable
+            style={[
+              styles.filterButton,
+              statusFilter === "active" && [styles.filterButtonActive, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.14) }],
+            ]}
+            onPress={() => setStatusFilter("active")}
+          >
+            <Text style={[styles.filterButtonText, statusFilter === "active" && [styles.filterButtonTextActive, { color: primaryColor }]]}>
+              {`Active ${statusCounts.active}`}
+            </Text>
+          </Pressable>
+          <Pressable
+            style={[
+              styles.filterButton,
+              statusFilter === "all" && [styles.filterButtonActive, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.14) }],
+            ]}
+            onPress={() => setStatusFilter("all")}
+          >
+            <Text style={[styles.filterButtonText, statusFilter === "all" && [styles.filterButtonTextActive, { color: primaryColor }]]}>
+              {`All ${statusCounts.all}`}
+            </Text>
+          </Pressable>
+        </ScrollView>
+
+        {error ? <Text style={styles.errorText}>{error}</Text> : null}
+    </View>
+  )
+
   return (
     <View style={styles.container}>
-      <View style={[styles.headerCard, { borderColor: withOpacity(primaryColor, 0.25), backgroundColor: withOpacity(primaryColor, 0.09) }]}>
-        <Text style={styles.title}>Teachers</Text>
-        <Text style={styles.subtitle}>Team, specialties, and teaching load</Text>
-      </View>
-
-      <TextInput
-        value={search}
-        onChangeText={setSearch}
-        placeholder="Search teachers..."
-        style={styles.searchInput}
-      />
-
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
-        <Pressable
-          style={[
-            styles.filterButton,
-            statusFilter === "active" && [styles.filterButtonActive, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.14) }],
-          ]}
-          onPress={() => setStatusFilter("active")}
-        >
-          <Text style={[styles.filterButtonText, statusFilter === "active" && [styles.filterButtonTextActive, { color: primaryColor }]]}>
-            {`Active ${statusCounts.active}`}
-          </Text>
-        </Pressable>
-        <Pressable
-          style={[
-            styles.filterButton,
-            statusFilter === "all" && [styles.filterButtonActive, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.14) }],
-          ]}
-          onPress={() => setStatusFilter("all")}
-        >
-          <Text style={[styles.filterButtonText, statusFilter === "all" && [styles.filterButtonTextActive, { color: primaryColor }]]}>
-            {`All ${statusCounts.all}`}
-          </Text>
-        </Pressable>
-      </ScrollView>
-
-      {error ? <Text style={styles.errorText}>{error}</Text> : null}
-
+      {!isAllowedRole ? listHeader : null}
       {!isAllowedRole ? (
         <View style={styles.emptyWrap}>
           <Text style={styles.emptyText}>{emptyText}</Text>
@@ -204,6 +210,7 @@ export default function TeachersScreen() {
         </View>
       ) : (
         <FlatList
+          ListHeaderComponent={listHeader}
           data={filteredTeachers}
           keyExtractor={(item) => item.id}
           renderItem={({ item }) => (

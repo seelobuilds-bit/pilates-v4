@@ -72,6 +72,9 @@ public struct MobileScheduleItem: Decodable, Sendable, Identifiable {
     public let classType: MobileScheduleClassType
     public let teacher: MobileScheduleTeacher
     public let location: MobileScheduleLocation
+    /// Staff only, while the studio's new team look is on: people checked in and people waiting.
+    public var checkedInCount: Int? = nil
+    public var waitlistCount: Int? = nil
 }
 
 public struct MobileBookingOption: Decodable, Equatable, Sendable, Identifiable {
@@ -280,6 +283,13 @@ public struct MobileReportsResponse: Decodable, Sendable {
     public let range: MobileReportRange
     public let metrics: [MobileReportMetric]
     public let highlights: [MobileReportHighlight]
+    /// The same figures split by day or week, oldest first (for charts). Older servers leave it out.
+    public var series: [MobileReportSeriesPoint]? = nil
+}
+
+public struct MobileReportSeriesPoint: Decodable, Sendable {
+    public let label: String
+    public let metrics: [String: Double]
 }
 
 public struct MobileReportRange: Decodable, Sendable {
@@ -2013,6 +2023,11 @@ public protocol NativeFeatureClientProtocol: Sendable {
 }
 
 public extension NativeFeatureClientProtocol {
+    /// Figures for any pair of days (YYYY-MM-DD, end on or after start), compared with the same number of days before.
+    func fetchReports(baseURL: URL, bearerToken: String, startDate: String, endDate: String) async throws -> MobileReportsResponse {
+        throw NativeBootstrapClientError.message("Picking your own dates is not available in this client.")
+    }
+
     func searchInboxClients(baseURL: URL, bearerToken: String, search: String) async throws -> MobileInboxClientSearchResponse {
         throw NativeBootstrapClientError.message("Client search is not available in this client.")
     }
@@ -2120,6 +2135,12 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
     public func fetchReports(baseURL: URL, bearerToken: String, days: Int) async throws -> MobileReportsResponse {
         let url = baseURL.appending(path: "/api/mobile/reports")
         let body = try JSONEncoder().encode(["days": days])
+        return try await send(url: url, method: "POST", bearerToken: bearerToken, body: body)
+    }
+
+    public func fetchReports(baseURL: URL, bearerToken: String, startDate: String, endDate: String) async throws -> MobileReportsResponse {
+        let url = baseURL.appending(path: "/api/mobile/reports")
+        let body = try JSONEncoder().encode(["startDate": startDate, "endDate": endDate])
         return try await send(url: url, method: "POST", bearerToken: bearerToken, body: body)
     }
 

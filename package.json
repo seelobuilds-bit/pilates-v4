@@ -429,6 +429,7 @@
     "test:vault-direct-upload": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/vault-direct-upload-logic.ts",
     "test:vault-folders": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/vault-folders-logic.ts",
     "test:ads-content-library": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/ads-content-library-logic.ts",
+    "test:staff-app-new-look": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/staff-app-new-look-logic.ts",
     "test:vault-video-copies": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/vault-video-copies-logic.ts",
     "test:app-store-readiness": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/app-store-readiness-artifacts-logic.ts",
     "test:studio-features": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/studio-features-logic.ts",

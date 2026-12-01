@@ -1516,7 +1516,7 @@ struct InboxLiveScreen: View {
 
 /// Owners and instructors pick a customer to message. Shows only customers the studio's
 /// "Who instructors can message" rule allows (checked on the server).
-private struct InboxNewMessageSheet: View {
+struct InboxNewMessageSheet: View {
     let theme: StudioTheme
     let typography: StudioTypography
     let onSelect: (MobileInboxClientSearchResult) -> Void
@@ -2397,7 +2397,7 @@ struct WorkspaceLiveScreen: View {
     }
 }
 
-private struct WorkspaceModuleLiveScreen: View {
+struct WorkspaceModuleLiveScreen: View {
     let role: AppRole
     let context: NativeAuthenticatedContext?
     let module: NativeModuleCard
@@ -4482,6 +4482,7 @@ struct NativeDayNavigator: View {
                     .scrollTargetLayout()
                     .padding(.horizontal, 20)
                 }
+                .contentMargins(.vertical, 0, for: .scrollContent) // side-scrolling rows never take the tab bar's bottom space
                 .frame(height: 74)
                 .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
                 .onAppear {
@@ -4628,6 +4629,7 @@ struct NativeQuickRangeSelector: View {
             }
             .padding(.horizontal, 20)
         }
+        .contentMargins(.vertical, 0, for: .scrollContent) // side-scrolling rows never take the tab bar's bottom space
         .padding(.top, 20)
         .padding(.bottom, 8)
     }

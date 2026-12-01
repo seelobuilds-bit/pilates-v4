@@ -139,55 +139,61 @@ export default function PeopleScreen() {
     [router]
   )
 
+  // The title, search and filters scroll with the list, so a small phone (or large text) still has room for it.
+  const listHeader = (
+    <View style={{ gap: 10, marginBottom: 2 }}>
+        <View style={[styles.headerCard, { borderColor: withOpacity(primaryColor, 0.25), backgroundColor: withOpacity(primaryColor, 0.09) }]}>
+          <Text style={styles.title}>Clients</Text>
+          <Text style={styles.subtitle}>{isAllowedRole ? "Open client cards, details, and messages." : `${roleLabel} view`}</Text>
+        </View>
+
+        <TextInput
+          value={search}
+          onChangeText={setSearch}
+          placeholder="Search by name, email or phone..."
+          style={styles.searchInput}
+        />
+
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
+          <Pressable
+            style={[styles.filterButton, statusFilter === "ALL" && [styles.filterButtonActive, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.14) }]]}
+            onPress={() => setStatusFilter("ALL")}
+          >
+            <Text style={[styles.filterButtonText, statusFilter === "ALL" && [styles.filterButtonTextActive, { color: primaryColor }]]}>
+              {`All ${statusCounts.ALL}`}
+            </Text>
+          </Pressable>
+          <Pressable
+            style={[styles.filterButton, statusFilter === "ACTIVE" && [styles.filterButtonActive, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.14) }]]}
+            onPress={() => setStatusFilter("ACTIVE")}
+          >
+            <Text style={[styles.filterButtonText, statusFilter === "ACTIVE" && [styles.filterButtonTextActive, { color: primaryColor }]]}>
+              {`Active ${statusCounts.ACTIVE}`}
+            </Text>
+          </Pressable>
+          <Pressable
+            style={[styles.filterButton, statusFilter === "INACTIVE" && [styles.filterButtonActive, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.14) }]]}
+            onPress={() => setStatusFilter("INACTIVE")}
+          >
+            <Text style={[styles.filterButtonText, statusFilter === "INACTIVE" && [styles.filterButtonTextActive, { color: primaryColor }]]}>
+              {`Inactive ${statusCounts.INACTIVE}`}
+            </Text>
+          </Pressable>
+        </ScrollView>
+
+        {isAllowedRole ? (
+          <Text style={styles.resultsHint}>
+            Showing {filteredClients.length} client{filteredClients.length === 1 ? "" : "s"}
+          </Text>
+        ) : null}
+
+        {error ? <Text style={styles.errorText}>{error}</Text> : null}
+    </View>
+  )
+
   return (
     <View style={styles.container}>
-      <View style={[styles.headerCard, { borderColor: withOpacity(primaryColor, 0.25), backgroundColor: withOpacity(primaryColor, 0.09) }]}>
-        <Text style={styles.title}>Clients</Text>
-        <Text style={styles.subtitle}>{isAllowedRole ? "Open client cards, details, and messages." : `${roleLabel} view`}</Text>
-      </View>
-
-      <TextInput
-        value={search}
-        onChangeText={setSearch}
-        placeholder="Search by name, email or phone..."
-        style={styles.searchInput}
-      />
-
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
-        <Pressable
-          style={[styles.filterButton, statusFilter === "ALL" && [styles.filterButtonActive, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.14) }]]}
-          onPress={() => setStatusFilter("ALL")}
-        >
-          <Text style={[styles.filterButtonText, statusFilter === "ALL" && [styles.filterButtonTextActive, { color: primaryColor }]]}>
-            {`All ${statusCounts.ALL}`}
-          </Text>
-        </Pressable>
-        <Pressable
-          style={[styles.filterButton, statusFilter === "ACTIVE" && [styles.filterButtonActive, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.14) }]]}
-          onPress={() => setStatusFilter("ACTIVE")}
-        >
-          <Text style={[styles.filterButtonText, statusFilter === "ACTIVE" && [styles.filterButtonTextActive, { color: primaryColor }]]}>
-            {`Active ${statusCounts.ACTIVE}`}
-          </Text>
-        </Pressable>
-        <Pressable
-          style={[styles.filterButton, statusFilter === "INACTIVE" && [styles.filterButtonActive, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.14) }]]}
-          onPress={() => setStatusFilter("INACTIVE")}
-        >
-          <Text style={[styles.filterButtonText, statusFilter === "INACTIVE" && [styles.filterButtonTextActive, { color: primaryColor }]]}>
-            {`Inactive ${statusCounts.INACTIVE}`}
-          </Text>
-        </Pressable>
-      </ScrollView>
-
-      {isAllowedRole ? (
-        <Text style={styles.resultsHint}>
-          Showing {filteredClients.length} client{filteredClients.length === 1 ? "" : "s"}
-        </Text>
-      ) : null}
-
-      {error ? <Text style={styles.errorText}>{error}</Text> : null}
-
+      {!isAllowedRole ? listHeader : null}
       {!isAllowedRole ? (
         <View style={styles.emptyWrap}>
           <Text style={styles.emptyText}>{emptyText}</Text>
@@ -197,6 +203,7 @@ export default function PeopleScreen() {
         </View>
       ) : (
         <FlatList
+          ListHeaderComponent={listHeader}
           data={filteredClients}
           keyExtractor={(item) => item.id}
           renderItem={({ item }) => (
