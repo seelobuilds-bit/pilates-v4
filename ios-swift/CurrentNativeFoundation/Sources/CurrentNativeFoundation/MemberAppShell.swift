@@ -131,8 +131,8 @@ struct MemberAppShell: View {
         }
 #if canImport(Combine)
         // A scanned QR code or a tapped notification: the same requests the current screens answer.
-        .onReceive(incomingLinks?.$bookingsTabRequest.dropFirst().eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { _ in
-            tab = .book
+        .onReceive(incomingLinks?.$bookingsTabPending.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { pending in
+            if pending, incomingLinks?.takeBookingsTab() == true { tab = .book }
         }
         .onReceive(incomingLinks?.$classRequest.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { request in
             guard let request else { return }
