@@ -28,9 +28,10 @@ export type StudioPhoneApp = {
 
 const APPLE_TEAM_ID = "QD4897N7DH"
 
-// TODO(Charlie): add each app's Google Play "App signing key certificate" SHA-256 fingerprint.
-// Play Console > the app > Test and release > App integrity > App signing. Until it is added,
-// Android phones that installed the app from Google Play keep opening QR codes in the browser.
+// Kept so a new studio app can be listed before its Google Play signing key is known: the
+// placeholder is never published. Read the real one with the Play Developer API
+// (GET applications/{package}/generatedApks/{versionCode} -> certificateSha256Hash) or from
+// Play Console > the app > Test and release > App integrity > App signing.
 export const PLAY_APP_SIGNING_KEY_MISSING = "PLAY_APP_SIGNING_SHA256_MISSING"
 
 export const STUDIO_PHONE_APPS: readonly StudioPhoneApp[] = [
@@ -39,7 +40,8 @@ export const STUDIO_PHONE_APPS: readonly StudioPhoneApp[] = [
     iosAppId: `${APPLE_TEAM_ID}.com.reformedpilates.app`,
     androidPackage: "com.reformedpilates.app",
     androidSha256: [
-      PLAY_APP_SIGNING_KEY_MISSING,
+      // Google Play app signing key, read 1 Dec 2026 from the Play Developer API (generatedApks, code 10).
+      "E8:A2:67:7A:FD:65:8D:AB:B7:7E:04:83:4C:E4:5E:BA:30:FB:49:BC:5D:A7:E1:31:C2:7A:3A:04:3C:B6:87:6C",
       // Upload key (EAS project seelo/current-reformed), read from the 29 Oct 2026 release bundle.
       "4B:ED:9A:EF:58:B6:F0:00:E3:5F:0A:95:0C:EC:19:8F:85:7A:9E:BF:CC:C5:BF:27:04:59:79:6B:0D:2A:4F:E8",
     ],
@@ -49,7 +51,8 @@ export const STUDIO_PHONE_APPS: readonly StudioPhoneApp[] = [
     iosAppId: `${APPLE_TEAM_ID}.com.riverflowpilates.app`,
     androidPackage: "com.riverflowpilates.app",
     androidSha256: [
-      PLAY_APP_SIGNING_KEY_MISSING,
+      // Google Play app signing key, read 1 Dec 2026 from the Play Developer API (generatedApks, codes 10 and 15).
+      "36:8B:3F:E0:53:CE:A5:46:8C:9E:45:81:18:AA:45:58:15:2E:CA:BC:D1:5F:90:AE:0F:7D:3D:52:B5:F2:CF:59",
       // Upload key (EAS project seelo/current-riverflow), read from the 29 Oct 2026 release bundle.
       "C7:92:8B:E6:7F:8D:21:26:19:3C:9D:22:01:B9:39:5B:10:7C:20:F5:CE:35:9B:D6:AE:A2:C8:AF:8C:5E:52:04",
     ],
