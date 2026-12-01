@@ -148,7 +148,7 @@ function maskPrivate(value: unknown, kept: KeptValues, key = ""): unknown {
  * GETs the same address an action saves to, as the signed-in owner (inside the owner's own chat
  * request), with private values masked. For actions whose save takes the whole form.
  */
-export async function readCurrentForBreeze(incoming: NextRequest, actionId: string, rawParams: Record<string, string>, query: Record<string, string>, kept: KeptValues) {
+export async function readCurrentForBreeze(incoming: NextRequest, actionId: string, rawParams: Record<string, string>, query: Record<string, string>, kept: KeptValues, reads?: Map<string, unknown>) {
   const entry = studioActionById(actionId)
   if (!entry) return { ok: false as const, problem: `"${actionId}" isn't an action. Use find_studio_action first.` }
   if (entry.notForBreeze || entry.risk === "connection" || DENY_READ.test(entry.path)) return { ok: false as const, problem: "That one's details stay on its page." }
@@ -184,5 +184,7 @@ export async function readCurrentForBreeze(incoming: NextRequest, actionId: stri
   }
   const json = JSON.stringify(maskPrivate(data, kept))
   if (json.length > 80_000) return { ok: false as const, problem: "That's too much to read back in one go. Use query_studio_data for the parts you need." }
+  // The unmasked form stays on the server, so the card can show only what changes.
+  reads?.set(entry.id, data)
   return { ok: true as const, json }
 }

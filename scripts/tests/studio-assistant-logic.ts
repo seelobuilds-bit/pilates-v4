@@ -8,7 +8,7 @@ import { assistantModelFor, pickAssistantTier } from "../../src/lib/assistant/ro
 import { headlineFields, isSafeAssistantLink, toAssistantJson, trimForAssistant } from "../../src/lib/assistant/shape"
 import { STUDIO_ACTIONS } from "../../src/lib/assistant/catalogue/actions"
 import { STUDIO_ACTION_ROUTE_LOADERS } from "../../src/lib/assistant/catalogue/route-loaders.generated"
-import { checkStep, restoreKeptValues, studioActionHistoryLine } from "../../src/lib/assistant/studio-actions"
+import { changeLines, checkStep, restoreKeptValues, studioActionHistoryLine } from "../../src/lib/assistant/studio-actions"
 
 // Cost: a typical question on the default model is a few cents, and sums stay whole numbers.
 const usage = addAssistantUsage(emptyAssistantUsage(), { inputTokens: 9000, outputTokens: 900 })
@@ -206,6 +206,14 @@ for (const entry of STUDIO_ACTIONS) {
     assert.ok(entry.match || entry.id === "campaign.launch", `${entry.id} shares its address with gentler actions, so it needs a match`)
   }
 }
+assert.deepEqual(
+  changeLines(
+    { appConfig: { bookingFlowConfigVersion: "abc", bookingFlowConfig: { normal: { singleOffers: [{ label: "Drop-in", price: 26 }], maxAdvanceBookingDays: 30 } } } },
+    { id: "s1", appConfig: { bookingFlowConfig: { normal: { singleOffers: [{ label: "Drop-in", price: 24 }], maxAdvanceBookingDays: 30 } } } }
+  ),
+  ["single offers price: 24 → 26"],
+  "a whole-form card shows only what changes"
+)
 assert.match(runSource, /DENY_READ/, "payment, key and connection pages are never read back")
 
 console.log("Studio assistant logic passed")

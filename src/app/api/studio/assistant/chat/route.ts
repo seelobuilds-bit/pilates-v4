@@ -141,6 +141,7 @@ export async function POST(request: NextRequest) {
       }
       // Private values Breeze read back as placeholders during this question, for filling back in.
       const kept: KeptValues = new Map()
+      const reads = new Map<string, unknown>()
       // Stopped only by its own time limit, never by the browser going away.
       const job = new AbortController()
       let runId: string | null = null
@@ -161,9 +162,9 @@ export async function POST(request: NextRequest) {
             }
             return proposeCampaign(owner, conversationId, proposal)
           },
-          proposeStudioAction: actionsOn ? (proposal) => proposeStudioAction(owner, conversationId, proposal, kept) : undefined,
+          proposeStudioAction: actionsOn ? (proposal) => proposeStudioAction(owner, conversationId, proposal, kept, reads) : undefined,
           // Reads the page's own data as this owner, inside this (the owner's) request.
-          readCurrent: actionsOn ? (action, params, query) => readCurrentForBreeze(request, action, params, query, kept) : undefined,
+          readCurrent: actionsOn ? (action, params, query) => readCurrentForBreeze(request, action, params, query, kept, reads) : undefined,
           runQuery: dataReady ? (sql) => runBreezeQuery(owner.studioId, sql) : undefined,
           emit,
           signal: job.signal,
