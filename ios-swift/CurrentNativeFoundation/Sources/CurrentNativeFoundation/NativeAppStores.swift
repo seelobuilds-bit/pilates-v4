@@ -13,6 +13,8 @@ public final class StudioAppConfigStore: ObservableObject {
     @Published public private(set) var errorMessage: String?
     /// The new member look (per-studio switch, sent to members only). Off until the server says otherwise.
     @Published public private(set) var memberApp: NativeMemberAppSettings = .off
+    /// The new team look (per-studio switch, sent to owners and instructors only). Off until the server says otherwise.
+    @Published public private(set) var staffApp: NativeStaffAppSettings = .off
 
     private let client: NativeBootstrapClientProtocol
     private let fallbackTheme: StudioTheme
@@ -33,6 +35,14 @@ public final class StudioAppConfigStore: ObservableObject {
             envelope.memberApp?.newLook == true
         {
             applyMemberApp(envelope)
+        }
+        // The same for owners and instructors whose studio has the new team look.
+        if
+            let cached = UserDefaults.standard.data(forKey: "CurrentNative.staffApp.\(baseURL.host ?? "")"),
+            let envelope = try? JSONDecoder().decode(NativeMemberAppEnvelope.self, from: cached),
+            envelope.staffApp?.newLook == true
+        {
+            applyStaffApp(envelope)
         }
     }
 
@@ -110,6 +120,7 @@ public final class StudioAppConfigStore: ObservableObject {
         guard authenticatedBootstrap == nil || authenticatedBootstrap?.role == .client else {
             memberApp = .off
             UserDefaults.standard.removeObject(forKey: memberAppCacheKey)
+            await loadStaffApp(token: token)
             return
         }
         guard let envelope = try? await client.fetchMemberAppSettings(baseURL: baseURL, bearerToken: token) else { return }
@@ -120,6 +131,38 @@ public final class StudioAppConfigStore: ObservableObject {
         } else {
             UserDefaults.standard.removeObject(forKey: memberAppCacheKey)
         }
+    }
+
+    /// Owners and instructors: is the new team look on for this studio? Kept on the phone while it is on,
+    /// so the app opens straight into it next time. A failed read leaves things as they are.
+    private func loadStaffApp(token: String) async {
+        guard let envelope = try? await client.fetchMemberAppSettings(baseURL: baseURL, bearerToken: token) else { return }
+        applyStaffApp(envelope)
+        if staffApp.newLook, let rawData = envelope.rawData {
+            UserDefaults.standard.set(rawData, forKey: staffAppCacheKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: staffAppCacheKey)
+        }
+    }
+
+    private var staffAppCacheKey: String {
+        "CurrentNative.staffApp.\(baseURL.host ?? "")"
+    }
+
+    private func applyStaffApp(_ envelope: NativeMemberAppEnvelope) {
+        var settings = envelope.staffApp ?? .off
+#if DEBUG
+        // Test builds only: show the new team look against a server that doesn't send the switch yet.
+        if ProcessInfo.processInfo.environment["CURRENT_STAFF_NEW_LOOK"] == "1" {
+            let photos = (ProcessInfo.processInfo.environment["CURRENT_STAFF_PHOTOS"] ?? "")
+                .split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }
+            settings = NativeStaffAppSettings(newLook: true, photos: photos)
+        }
+#endif
+        if settings.newLook {
+            settings.features = envelope.features
+        }
+        staffApp = settings
     }
 
     private var memberAppCacheKey: String {
@@ -161,6 +204,8 @@ public final class StudioAppConfigStore: ObservableObject {
         authenticatedBootstrap = nil
         memberApp = .off
         UserDefaults.standard.removeObject(forKey: memberAppCacheKey)
+        staffApp = .off
+        UserDefaults.standard.removeObject(forKey: staffAppCacheKey)
     }
 
     public func clearPublicConfig() {
@@ -367,6 +412,7 @@ public struct NativeAppHostView: View {
                     },
                     features: configStore.features,
                     memberApp: configStore.memberApp,
+                    staffApp: configStore.staffApp,
                     sessionUser: sessionStore.user,
                     appMetadata: configStore.authenticatedBootstrap?.brandingFoundation.app ?? configStore.publicBootstrap?.brandingFoundation.app,
                     appLinks: configStore.authenticatedBootstrap?.links ?? configStore.publicBootstrap?.links,

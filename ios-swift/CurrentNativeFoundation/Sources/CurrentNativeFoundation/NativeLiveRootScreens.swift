@@ -1516,7 +1516,7 @@ struct InboxLiveScreen: View {
 
 /// Owners and instructors pick a customer to message. Shows only customers the studio's
 /// "Who instructors can message" rule allows (checked on the server).
-private struct InboxNewMessageSheet: View {
+struct InboxNewMessageSheet: View {
     let theme: StudioTheme
     let typography: StudioTypography
     let onSelect: (MobileInboxClientSearchResult) -> Void
@@ -2397,7 +2397,7 @@ struct WorkspaceLiveScreen: View {
     }
 }
 
-private struct WorkspaceModuleLiveScreen: View {
+struct WorkspaceModuleLiveScreen: View {
     let role: AppRole
     let context: NativeAuthenticatedContext?
     let module: NativeModuleCard

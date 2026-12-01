@@ -140,6 +140,15 @@ export interface MobileBootstrapResponse {
   links?: MobileStudioAppLinks
   /** Members only. Missing or newLook false = the member screens look as they always have. */
   memberApp?: MobileMemberAppSettings
+  /** Owners and teachers only. Missing or newLook false = the team screens look as they always have. */
+  staffApp?: MobileStaffAppSettings
+}
+
+export interface MobileStaffAppSettings {
+  /** The studio switched on the new team look (Today, Schedule, Class, Figures, Studio). */
+  newLook: boolean
+  /** The studio's own photo URLs (may be empty), used behind classes in the new look. */
+  photos: string[]
 }
 
 export interface MobileMemberAppSettings {
@@ -285,7 +294,7 @@ export interface MobileScheduleItem {
     id: string
     name: string
     price: number
-    /** The class's own photo: members only, and only while the studio's branding switch is on. */
+    /** The class's own photo: members while the studio's branding switch is on, and staff with the new team look. */
     imageUrl?: string | null
   }
   teacher: {
@@ -297,6 +306,10 @@ export interface MobileScheduleItem {
     id: string
     name: string
   }
+  /** Staff, new team look only: bookings checked in (attended). */
+  checkedInCount?: number
+  /** Staff, new team look only: people on the waiting list. */
+  waitlistCount?: number
 }
 
 export interface MobileScheduleResponse {

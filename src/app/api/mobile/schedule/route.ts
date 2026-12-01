@@ -31,6 +31,7 @@ import {
 } from "@/lib/booking-flow-config"
 import { loadBookingPageFeatures } from "@/lib/booking-page-features"
 import { isStudioFeatureOn } from "@/lib/studio-features/store"
+import { loadStaffSessionCounts, staffClassPhoto } from "@/lib/staff-app-schedule"
 import { parseGiftCreditConfig } from "@/lib/gift-credit-config"
 import { classEventSettingsFromConfig } from "@/lib/class-event-settings"
 import { loadHiddenEventClassTypeIds } from "@/lib/class-event-visibility"
@@ -360,13 +361,27 @@ export async function GET(request: NextRequest) {
         take: 300,
       })
 
+      // The new team look (apps.staffNewLook) also shows check-ins, waiting lists and class photos.
+      // Off = the same reply as before.
+      const staffCounts = (await isStudioFeatureOn(studio.id, "apps.staffNewLook"))
+        ? await loadStaffSessionCounts(studio.id, sessions.map((session) => session.id))
+        : null
+
       return privateJson({
         role: decoded.role,
         studio: studioSummary,
         from: from.toISOString(),
         to: to.toISOString(),
         mode,
-        items: sessions.map((session) => mapSession(session)),
+        items: sessions.map((session) => {
+          const item = mapSession(session)
+          if (!staffCounts) return item
+          return {
+            ...item,
+            classType: { ...item.classType, imageUrl: staffClassPhoto(session.classType.imageUrl) },
+            ...(staffCounts.get(session.id) ?? { checkedInCount: 0, waitlistCount: 0 }),
+          }
+        }),
       })
     }
 
