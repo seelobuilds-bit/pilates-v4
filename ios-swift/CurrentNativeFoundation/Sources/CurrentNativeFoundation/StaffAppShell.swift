@@ -29,6 +29,11 @@ struct StaffAppShell: View {
     @State private var showProfile = false
     @StateObject private var today: StaffDayStore
     @StateObject private var inbox: InboxStore
+    /// Breeze, the owner's assistant: shown only when the studio has it switched on.
+    @StateObject private var breeze: BreezeChatStore
+    @State private var breezeOn = false
+    @State private var showBreeze = false
+    @State private var breezeQuestion: String?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.nativePushRegistrar) private var pushRegistrar
 #if canImport(UIKit) && canImport(Combine)
@@ -59,6 +64,7 @@ struct StaffAppShell: View {
         self.onSignOut = onSignOut
         _today = StateObject(wrappedValue: StaffDayStore(baseURL: context.baseURL, token: context.token))
         _inbox = StateObject(wrappedValue: InboxStore(baseURL: context.baseURL, token: context.token))
+        _breeze = StateObject(wrappedValue: BreezeChatStore(client: BreezeClient(baseURL: context.baseURL, token: context.token)))
     }
 
     private var palette: MemberPalette { MemberPalette(theme: theme) }
@@ -106,6 +112,27 @@ struct StaffAppShell: View {
                     .padding(.bottom, 2)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
+            if breezeOn, !keyboardVisible, !showBreeze {
+                BreezeFloatingButton(palette: palette, busy: breeze.isAsking) { openBreeze(nil) }
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.trailing, 18)
+                    .padding(.bottom, 84)
+                    .transition(.scale(scale: 0.4, anchor: .bottomTrailing).combined(with: .opacity))
+            }
+            if showBreeze {
+                BreezeChatScreen(
+                    store: breeze,
+                    palette: palette,
+                    firstName: sessionUser?.firstName ?? "",
+                    initialQuestion: breezeQuestion,
+                    onClose: closeBreeze
+                )
+                .transition(.asymmetric(
+                    insertion: .scale(scale: 0.08, anchor: .bottomTrailing).combined(with: .opacity),
+                    removal: .scale(scale: 0.08, anchor: .bottomTrailing).combined(with: .opacity)
+                ))
+                .zIndex(10)
+            }
         }
         .animation(.easeOut(duration: 0.2), value: keyboardVisible)
         .tint(palette.deep)
@@ -124,6 +151,11 @@ struct StaffAppShell: View {
         .task {
             if hasInbox, inbox.snapshot == nil { await inbox.load(title: "Inbox", summary: "Your latest conversations.") }
         }
+        .task {
+            guard role == .owner, viewSwitch?.isViewingAs != true else { return }
+            let on = await breeze.client.isOn()
+            withAnimation(.spring(response: 0.5, dampingFraction: 0.8)) { breezeOn = on }
+        }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
             Task { await today.load(day: Date()) }
@@ -133,6 +165,11 @@ struct StaffAppShell: View {
         .onReceive(pushRegistrar?.$openRequest.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { request in
             guard let request else { return }
             pushRegistrar?.consume(request)
+            if request.type == "breeze_finished", role == .owner {
+                if let id = request.conversationId { Task { await breeze.open(conversationId: id) } }
+                openBreeze(nil)
+                return
+            }
             let known: [RootTab] = hasInbox ? [.schedule, .inbox] : [.schedule]
             switch NativePushRouting.tab(forType: request.type, role: role, tabs: known) {
             case .inbox: select(.inbox)
@@ -177,7 +214,10 @@ struct StaffAppShell: View {
                     inbox: hasInbox ? inbox : nil,
                     onOpenProfile: { showProfile = true },
                     onOpenInbox: { select(.inbox) },
-                    onOpenSchedule: { select(.schedule) }
+                    onOpenSchedule: { select(.schedule) },
+                    breezeEntry: breezeOn ? AnyView(
+                        BreezeTodayCard(palette: palette, firstName: sessionUser?.firstName ?? "") { openBreeze($0) }
+                    ) : nil
                 )
             }
         case .schedule:
@@ -225,6 +265,21 @@ struct StaffAppShell: View {
             onSignOut: onSignOut
         )
         .environment(\.nativeTypography, plainTypography)
+    }
+
+    private func openBreeze(_ question: String?) {
+        breezeQuestion = question
+        if let question, !breeze.isEmpty {
+            breeze.startNewChat()
+            breezeQuestion = question
+        }
+        withAnimation(.spring(response: 0.48, dampingFraction: 0.84)) { showBreeze = true }
+    }
+
+    private func closeBreeze() {
+        MemberHaptics.select()
+        breezeQuestion = nil
+        withAnimation(.spring(response: 0.42, dampingFraction: 0.9)) { showBreeze = false }
     }
 
     private func select(_ next: Tab) {

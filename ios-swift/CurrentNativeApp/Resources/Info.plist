@@ -37,6 +37,10 @@
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Studio owners can speak their questions to Breeze, the studio assistant, instead of typing.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Your words are turned into text so you can ask Breeze, the studio assistant, a question by speaking.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>$(CURRENT_CAMERA_USAGE_DESCRIPTION)</string>
 	<key>UIApplicationSceneManifest</key>
