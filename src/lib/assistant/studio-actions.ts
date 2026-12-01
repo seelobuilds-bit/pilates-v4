@@ -111,6 +111,8 @@ export type StoredStep = {
   body: unknown
   label: string
   risk: StudioActionRisk
+  /** What changes, when the form was read first (only the fields that differ). */
+  details?: string[]
 }
 
 export type StoredStudioAction = { title: string; summary: string; risk: StudioActionRisk; page: string | null; steps: StoredStep[] }
@@ -150,6 +152,51 @@ export function maxRisk(risks: StudioActionRisk[]): StudioActionRisk {
 }
 
 /** "{ name: 'Mat', capacity: 12 }" as plain lines for the card's details. */
+function plainKey(path: string) {
+  const last = path.split(".").filter((part) => !/^\d+$/.test(part)).slice(-2).join(" ")
+  return last.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " ").toLowerCase()
+}
+
+function flatten(value: unknown, prefix = "", out = new Map<string, unknown>()) {
+  if (value && typeof value === "object") {
+    for (const [key, child] of Object.entries(value as Record<string, unknown>)) flatten(child, prefix ? `${prefix}.${key}` : key, out)
+    if (Array.isArray(value) && value.length === 0) out.set(prefix, "(none)")
+  } else out.set(prefix, value)
+  return out
+}
+
+const shown = (value: unknown) => (value === null || value === undefined || value === "" ? "(empty)" : String(typeof value === "object" ? JSON.stringify(value) : value).slice(0, 80))
+
+/**
+ * For a whole-form save: only the fields whose value differs from what the form held when
+ * Breeze read it ("price: 24 → 26"), so the card says what changes, not the whole form.
+ */
+export function changeLines(body: unknown, before: unknown): string[] {
+  const old = flatten(before)
+  const lines: string[] = []
+  for (const [path, value] of flatten(body)) {
+    if (/version$/i.test(path)) continue
+    const parts = path.split(".")
+    let previous: unknown = undefined
+    let found = false
+    // The page may load the form under a different top-level name than it saves it under.
+    for (let start = 0; start < parts.length && !found; start += 1) {
+      const suffix = parts.slice(start).join(".")
+      for (const [oldPath, oldValue] of old) {
+        if (oldPath === suffix || oldPath.endsWith(`.${suffix}`)) {
+          previous = oldValue
+          found = true
+          break
+        }
+      }
+    }
+    if (found && JSON.stringify(previous) === JSON.stringify(value)) continue
+    lines.push(found ? `${plainKey(path)}: ${shown(previous)} → ${shown(value)}` : `${plainKey(path)}: ${shown(value)}`)
+    if (lines.length >= 12) break
+  }
+  return lines.length ? lines : ["Nothing else changes."]
+}
+
 function detailLines(body: unknown): string[] {
   if (body === null || body === undefined) return []
   if (typeof body !== "object" || Array.isArray(body)) return [String(JSON.stringify(body)).slice(0, 160)]
@@ -226,7 +273,7 @@ export function cardFrom(id: string, stored: StoredStudioAction): StudioActionCa
     summary: stored.summary,
     risk: stored.risk,
     page: stored.page,
-    steps: stored.steps.map((step) => ({ label: step.label, name: step.name, risk: step.risk, details: detailLines(step.body) })),
+    steps: stored.steps.map((step) => ({ label: step.label, name: step.name, risk: step.risk, details: step.details ?? detailLines(step.body) })),
   }
 }
 
