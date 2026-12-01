@@ -310,7 +310,7 @@ struct StaffHeroCard: View {
         switch focus {
         case .live: return "On now · \(StaffFormat.minutesLeft(until: item.endsAt, now: now))"
         case .next: return "Up next · \(StaffFormat.countdown(to: item.startsAt, now: now))"
-        case .finished: return "Last class · done"
+        case .finished: return "Done for today"
         }
     }
 

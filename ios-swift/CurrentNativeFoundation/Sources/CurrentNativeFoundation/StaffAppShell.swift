@@ -166,16 +166,9 @@ struct StaffAppShell: View {
                 StaffScheduleScreen(role: role, context: context, theme: theme, palette: palette, photos: photos)
             }
         case .inbox:
-            InboxLiveScreen(
-                context: context,
-                role: role,
-                theme: theme,
-                typography: plainTypography,
-                title: "Inbox",
-                summary: "Your latest conversations.",
-                store: inbox
-            )
-            .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 84) }
+            NavigationStack {
+                StaffInboxScreen(role: role, context: context, theme: theme, palette: palette, store: inbox)
+            }
         case .figures:
             NavigationStack {
                 StaffFiguresScreen(role: role, context: context, theme: theme, palette: palette)
