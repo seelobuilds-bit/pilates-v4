@@ -19,7 +19,7 @@ import {
   saveStudioMeaning,
   startAssistantRun,
 } from "@/lib/assistant/log"
-import { emptyAssistantUsage } from "@/lib/assistant/pricing"
+import { emptyAssistantUsage, isAssistantCapReached } from "@/lib/assistant/pricing"
 import { proposeCampaign } from "@/lib/assistant/actions"
 import { ACTIONS_SWITCH } from "@/lib/assistant/studio-actions"
 import { proposeStudioAction } from "@/lib/assistant/studio-actions-store"
@@ -72,7 +72,7 @@ export async function POST(request: NextRequest) {
       loadAssistantHistory(owner, conversationId),
       db.studio.findUnique({ where: { id: owner.studioId }, select: { name: true, stripeCurrency: true, timezone: true } }),
     ])
-    limitReached = spent >= limit
+    limitReached = isAssistantCapReached(spent, limit)
     busy = busyNow
     history = past
     studio = studioRow

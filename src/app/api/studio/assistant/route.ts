@@ -8,6 +8,7 @@ import {
   requireAssistantOwner,
 } from "@/lib/assistant/access"
 import { assistantSpendThisMonthMicroUsd } from "@/lib/assistant/log"
+import { isAssistantCapReached } from "@/lib/assistant/pricing"
 
 export const dynamic = "force-dynamic"
 
@@ -21,7 +22,7 @@ export async function GET() {
       assistantMonthlyLimitMicroUsd(owner.studioId),
     ])
     return NextResponse.json(
-      { ready: isAssistantConfigured(), schemaReady: true, limitReached: spent >= limit },
+      { ready: isAssistantConfigured(), schemaReady: true, limitReached: isAssistantCapReached(spent, limit) },
       { headers: ASSISTANT_NO_STORE }
     )
   } catch (error) {
