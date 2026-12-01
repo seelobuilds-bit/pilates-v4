@@ -124,7 +124,7 @@ struct StaffInboxScreen: View {
             }
             .padding(.horizontal, 16)
             .padding(.top, 10)
-            .padding(.bottom, 120)
+            .padding(.bottom, 28)
         }
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)

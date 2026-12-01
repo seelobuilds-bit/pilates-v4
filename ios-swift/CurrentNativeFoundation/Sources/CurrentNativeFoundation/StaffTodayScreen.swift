@@ -148,7 +148,7 @@ struct StaffTodayScreen: View {
                 }
             }
             .padding(.top, 10)
-            .padding(.bottom, 120)
+            .padding(.bottom, 28)
         }
         .scrollIndicators(.hidden)
         .refreshable { await refresh() }

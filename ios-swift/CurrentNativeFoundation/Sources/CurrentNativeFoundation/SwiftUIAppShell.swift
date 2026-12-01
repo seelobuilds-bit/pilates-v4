@@ -795,8 +795,8 @@ private enum SelectorEdgePosition {
 }
 
 #if canImport(UIKit) && canImport(Combine)
-private final class KeyboardObserver: ObservableObject {
-    @Published fileprivate var isVisible = false
+final class KeyboardObserver: ObservableObject {
+    @Published private(set) var isVisible = false
     private var cancellables = Set<AnyCancellable>()
 
     init(center: NotificationCenter = .default) {

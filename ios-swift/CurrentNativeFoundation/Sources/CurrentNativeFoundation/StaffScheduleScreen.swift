@@ -116,7 +116,7 @@ struct StaffScheduleScreen: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 14)
-                .padding(.bottom, 120)
+                .padding(.bottom, 28)
                 .opacity(store.isLoading && store.loadedDay != day ? 0.5 : 1)
             }
             .scrollIndicators(.hidden)

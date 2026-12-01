@@ -136,7 +136,7 @@ struct StaffClientsScreen: View {
             }
             .padding(.horizontal, 16)
             .padding(.top, 6)
-            .padding(.bottom, 120)
+            .padding(.bottom, 28)
             .opacity(store.isLoading && store.clients != nil ? 0.6 : 1)
         }
         .scrollIndicators(.hidden)
@@ -292,7 +292,7 @@ struct StaffClientScreen: View {
             }
             .padding(.horizontal, 16)
             .padding(.top, 6)
-            .padding(.bottom, 120)
+            .padding(.bottom, 28)
         }
         .scrollIndicators(.hidden)
         .refreshable { await store.load() }
