@@ -48,7 +48,7 @@ async function main() {
   assert.equal(mobileOwnerSessionOverride(), null)
   const seen = await runAsMobileOwner(fake, async () => {
     await new Promise((resolve) => setTimeout(resolve, 5))
-    return mobileOwnerSessionOverride()?.user.id
+    return (mobileOwnerSessionOverride() as { user?: { id?: string } } | null)?.user?.id
   })
   assert.equal(seen, "u1", "async work inside the call sees the owner")
   assert.equal(mobileOwnerSessionOverride(), null, "and nothing outside it does")
