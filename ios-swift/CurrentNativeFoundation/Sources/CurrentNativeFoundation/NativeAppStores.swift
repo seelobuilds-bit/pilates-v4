@@ -15,6 +15,9 @@ public final class StudioAppConfigStore: ObservableObject {
     @Published public private(set) var memberApp: NativeMemberAppSettings = .off
     /// The new team look (per-studio switch, sent to owners and instructors only). Off until the server says otherwise.
     @Published public private(set) var staffApp: NativeStaffAppSettings = .off
+    /// True once the signed-in person's screens are decided (member or team look loaded, or failed).
+    /// A scanned class waits for it, so screens about to be replaced never take it.
+    @Published public private(set) var lookSettled = false
 
     private let client: NativeBootstrapClientProtocol
     private let fallbackTheme: StudioTheme
@@ -114,6 +117,8 @@ public final class StudioAppConfigStore: ObservableObject {
         let generation = sessionGeneration
         isLoading = true
         errorMessage = nil
+        lookSettled = false
+        defer { if generation == sessionGeneration { lookSettled = true } }
         do {
             let bootstrap = try await client.fetchAuthenticatedBootstrap(baseURL: baseURL, bearerToken: token)
             guard generation == sessionGeneration else { return }
@@ -222,6 +227,7 @@ public final class StudioAppConfigStore: ObservableObject {
         sessionGeneration += 1
         isLoading = false
         errorMessage = nil
+        lookSettled = false
         authenticatedBootstrap = nil
         memberApp = .off
         UserDefaults.standard.removeObject(forKey: memberAppCacheKey)
@@ -542,20 +548,16 @@ public struct NativeAppHostView: View {
 #else
             _ = url
 #endif
-            // A scanned QR code for this studio (see NativeIncomingLinks.swift).
-            if let link = NativeIncomingLink.parse(
-                url,
-                studioSubdomain: lockedStudioSubdomain ?? studioSubdomain,
-                hosts: NativeIncomingLink.hosts(baseURL: configStore.baseURL),
-                urlScheme: Self.appURLScheme
-            ) {
-                incomingLinks.receive(
-                    link,
-                    baseURL: configStore.baseURL,
-                    studioSubdomain: lockedStudioSubdomain ?? studioSubdomain,
-                    role: sessionStore.role
-                )
-            }
+            receiveIncomingLink(url)
+        }
+        // iPhones hand a scanned web link over in up to three ways (a link, a web activity, and at
+        // launch through the app delegate); all of them land in receiveIncomingLink, which ignores repeats.
+        .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+            if let url = activity.webpageURL { receiveIncomingLink(url) }
+        }
+        .onReceive(NativeIncomingLinkInbox.shared.$urls) { urls in
+            guard !urls.isEmpty else { return }
+            NativeIncomingLinkInbox.shared.drain().forEach(receiveIncomingLink)
         }
         .environment(\.nativeIncomingLinkRouter, incomingLinks)
         .environment(\.nativePushRegistrar, pushRegistrar)
@@ -565,6 +567,7 @@ public struct NativeAppHostView: View {
         }
         .onChange(of: incomingLinks.waitingToShow) { _, _ in showWaitingIncomingLink() }
         .onChange(of: sessionStore.token) { _, _ in showWaitingIncomingLink() }
+        .onChange(of: configStore.lookSettled) { _, _ in showWaitingIncomingLink() }
         .onChange(of: incomingLinks.webPage) { _, page in
             guard let page else { return }
             incomingLinks.webPage = nil
@@ -596,19 +599,39 @@ public struct NativeAppHostView: View {
         }
     }
 
-    /// Opens a scanned code's web page once the app is in front: straight after a scan the phone may
-    /// still be handing over from the camera, and a page opened then can be dropped. One more try if
-    /// the phone turns it down.
+    /// A scanned QR code, or another page of this studio on our site (see NativeIncomingLinks.swift).
+    private func receiveIncomingLink(_ url: URL) {
+        guard let link = NativeIncomingLink.parse(
+            url,
+            studioSubdomain: lockedStudioSubdomain ?? studioSubdomain,
+            hosts: NativeIncomingLink.hosts(baseURL: configStore.baseURL),
+            urlScheme: Self.appURLScheme
+        ) else { return }
+        incomingLinks.receive(
+            link,
+            baseURL: configStore.baseURL,
+            studioSubdomain: lockedStudioSubdomain ?? studioSubdomain,
+            role: sessionStore.role
+        )
+    }
+
+    /// Shows a scanned code's web page in a browser sheet inside the app once the app is in front:
+    /// straight after a scan the phone may still be handing over from the camera. If no screen is
+    /// ready yet it tries again for a few seconds, then falls back to Safari so nothing is lost.
     private func openIncomingWebPage() {
         guard scenePhase == .active, let page = incomingWebPage else { return }
         incomingWebPage = nil
-        openURL(page) { accepted in
-            guard !accepted else { return }
-            Task { @MainActor in
-                try? await Task.sleep(for: .seconds(1))
-                openURL(page)
+#if canImport(UIKit) && canImport(SafariServices)
+        Task { @MainActor in
+            for _ in 0..<6 {
+                if NativeInAppBrowser.present(page) { return }
+                try? await Task.sleep(for: .milliseconds(500))
             }
+            openURL(page)
         }
+#else
+        openURL(page)
+#endif
     }
 
     /// Someone counts as signed in once their role is known (after sign-in, or once a saved login
@@ -624,8 +647,10 @@ public struct NativeAppHostView: View {
     }
 
     /// A scanned class or timetable waits on the sign-in screen and opens once someone is signed in.
+    /// It also waits until the app has decided which screens to show (the new look arrives a moment
+    /// after sign-in), so the class is not handed to screens that are about to be replaced.
     private func showWaitingIncomingLink() {
-        guard let role = sessionStore.role, sessionStore.token != nil else { return }
+        guard let role = sessionStore.role, sessionStore.token != nil, configStore.lookSettled else { return }
         incomingLinks.showWaiting(role: role, baseURL: configStore.baseURL)
     }
 
