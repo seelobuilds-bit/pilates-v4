@@ -677,6 +677,10 @@ jobs:
         timeout-minutes: 5
         run: pnpm test:ads-content-library
 
+      - name: Studio assistant safety and logic regression
+        timeout-minutes: 5
+        run: pnpm test:studio-assistant
+
       - name: Team app new look regression
         timeout-minutes: 5
         run: pnpm test:staff-app-new-look

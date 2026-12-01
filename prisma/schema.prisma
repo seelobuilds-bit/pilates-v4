@@ -7240,3 +7240,82 @@ model AdEditPlan {
   @@index([studioId, createdAt])
   @@index([runId])
 }
+
+/// One question a studio owner asked their assistant: what it looked up and what it cost.
+/// Written by the server only. Read for the monthly spending limit and for support.
+model StudioAssistantRun {
+  id               String   @id @default(cuid())
+  studioId         String
+  userId           String
+  conversationId   String
+  question         String
+  answer           String?
+  /// RUNNING (still being answered) | DONE | FAILED | LIMIT | DECLINED
+  status           String   @default("DONE")
+  /// [{ name, input, ok, ms }]: every look-up the assistant made for this question.
+  toolCalls        Json?
+  model            String?
+  inputTokens      Int      @default(0)
+  outputTokens     Int      @default(0)
+  cacheReadTokens  Int      @default(0)
+  cacheWriteTokens Int      @default(0)
+  /// Millionths of a US dollar.
+  costMicroUsd     Int      @default(0)
+  durationMs       Int?
+  /// What the answer showed besides words: { files: [...], actions: [...] }.
+  cards            Json?
+  createdAt        DateTime @default(now())
+
+  @@index([studioId, createdAt])
+  @@index([studioId, userId, conversationId, createdAt])
+}
+
+/// A report Breeze wrote for a studio owner: the outline (words, figures, charts, tables) it was
+/// drawn from. The PDF is drawn again from this each time it is opened; no file is stored.
+model StudioAssistantReport {
+  id        String   @id @default(cuid())
+  studioId  String
+  userId    String
+  title     String
+  spec      Json
+  createdAt DateTime @default(now())
+
+  @@index([studioId, createdAt])
+}
+
+/// Something Breeze has prepared for the owner to approve (a client group plus an email
+/// campaign, say). Nothing in it exists anywhere else until the owner presses Approve, and even
+/// then a campaign is only a draft: sending is always the owner's own click.
+model StudioAssistantAction {
+  id             String    @id @default(cuid())
+  studioId       String
+  userId         String
+  conversationId String
+  /// campaign_draft
+  kind           String
+  /// PENDING | APPROVED | DISMISSED | REPLACED
+  status         String    @default("PENDING")
+  payload        Json
+  /// What approving it made, such as the campaign's id.
+  result         Json?
+  createdAt      DateTime  @default(now())
+  decidedAt      DateTime?
+
+  @@index([studioId, createdAt])
+  @@index([studioId, conversationId, status])
+}
+
+/// What a word means at this studio, as its owner told Breeze ("churned" = hasn't been in for
+/// six weeks). Breeze uses these in every later chat for that studio.
+model StudioAssistantMemory {
+  id          String   @id @default(cuid())
+  studioId    String
+  term        String
+  meaning     String
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([studioId, term])
+}
+

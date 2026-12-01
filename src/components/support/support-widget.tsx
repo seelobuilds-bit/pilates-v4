@@ -45,9 +45,11 @@ interface Message {
 interface SupportWidgetProps {
   contained?: boolean
   brandColor?: string
+  /** The owner's assistant has the corner button (switch staff.ownerAssistant): this chat opens from it instead. */
+  assistantOn?: boolean
 }
 
-export function SupportWidget({ contained = false, brandColor }: SupportWidgetProps) {
+export function SupportWidget({ contained = false, brandColor, assistantOn = false }: SupportWidgetProps) {
   const { data: session } = useSession()
   const pathname = usePathname()
   const resolvedColor = useMemo(() => resolveStudioPrimaryColor(brandColor), [brandColor])
@@ -62,6 +64,19 @@ export function SupportWidget({ contained = false, brandColor }: SupportWidgetPr
   const [newSubject, setNewSubject] = useState("")
   const [newMessage, setNewMessage] = useState("")
   const messagesEndRef = useRef<HTMLDivElement>(null)
+
+  // With the assistant on, "Talk to the CURRENT team" in its panel opens this chat.
+  useEffect(() => {
+    if (!assistantOn) return
+    const openChat = () => setIsOpen(true)
+    const closeChat = () => setIsOpen(false)
+    window.addEventListener("current:open-support", openChat)
+    window.addEventListener("current:close-support", closeChat)
+    return () => {
+      window.removeEventListener("current:open-support", openChat)
+      window.removeEventListener("current:close-support", closeChat)
+    }
+  }, [assistantOn])
 
   const fetchConversations = useCallback(async () => {
     try {
@@ -242,8 +257,9 @@ export function SupportWidget({ contained = false, brandColor }: SupportWidgetPr
         [data-support-widget] .ring-violet-500,
         [data-support-widget] .ring-purple-500 { --tw-ring-color: var(--sw-600) !important; }
       `}</style>
-      {/* Floating Button */}
+      {/* Floating Button (the assistant's button takes this corner when it is on) */}
       <button
+        hidden={assistantOn}
         onClick={() => setIsOpen(!isOpen)}
         className={`${contained ? "absolute bottom-4 right-4" : "fixed bottom-4 right-4 sm:bottom-6 sm:right-6 sm:p-4"} z-50 bg-gradient-to-r from-violet-600 to-purple-600 text-white p-3.5 rounded-full shadow-lg hover:shadow-xl transition-all hover:scale-105 group`}
       >

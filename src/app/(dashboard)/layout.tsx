@@ -7,6 +7,8 @@ import { DashboardPopupBrand } from "@/components/layout/dashboard-popup-brand"
 import { DemoEntryScrollReset } from "@/components/layout/demo-entry-scroll-reset"
 import { StudioDateLocale } from "@/components/layout/studio-date-locale"
 import { SupportWidget } from "@/components/support/support-widget"
+import { AssistantWidget } from "@/components/assistant/assistant-widget"
+import { isAssistantOnForSession } from "@/lib/assistant/access"
 import { StudioSupportAccessBanner } from "@/components/layout/studio-support-access-banner"
 import { DEFAULT_DASHBOARD_BRAND, buildDashboardBrandCssVariables, resolveDashboardDeepColor } from "@/lib/dashboard-brand"
 import { DEMO_THEME_PRIMARY_COLOR_COOKIE, resolveDemoThemePrimaryColor } from "@/lib/demo-theme"
@@ -45,6 +47,9 @@ export default async function DashboardLayout({
       studioPrimaryColor = demoThemePrimaryColor
     }
   }
+
+  // The owner's own assistant takes the help bubble's corner when CURRENT has switched it on for the studio.
+  const assistantOn = !session.user.isDemoSession && (await isAssistantOnForSession(session.user))
 
   const brandVariables = isStudioScopedRole
     ? // A pale studio colour is deepened for the dashboards so buttons, icons and links stay readable.
@@ -88,7 +93,11 @@ export default async function DashboardLayout({
         <DashboardLookFlag look={studioShellContext?.simpleMenuEnabled ? "simple" : null}>{children}</DashboardLookFlag>
       </main>
       {/* The help button is a solid circle with a white icon, so it uses the deepened colour too. */}
-      <SupportWidget brandColor={isStudioScopedRole ? resolveDashboardDeepColor(studioPrimaryColor) : studioPrimaryColor || undefined} />
+      {assistantOn ? <AssistantWidget brandColor={resolveDashboardDeepColor(studioPrimaryColor)} studioName={studioShellContext?.studioName} firstName={session.user.firstName} /> : null}
+      <SupportWidget
+        brandColor={isStudioScopedRole ? resolveDashboardDeepColor(studioPrimaryColor) : studioPrimaryColor || undefined}
+        assistantOn={assistantOn}
+      />
     </div>
   )
 }
