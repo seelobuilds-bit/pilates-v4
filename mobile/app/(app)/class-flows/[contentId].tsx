@@ -5,6 +5,7 @@ import { useAuth } from "@/src/context/auth-context"
 import { mobileApi } from "@/src/lib/api"
 import { getStudioPrimaryColor, mobileTheme, withOpacity } from "@/src/lib/theme"
 import type { MobileClassFlowContentDetailResponse } from "@/src/types/mobile"
+import { useKeyboardScroll } from "@/src/hooks/use-keyboard-scroll"
 
 function formatDateTime(value: string | null) {
   if (!value) return "-"
@@ -27,6 +28,8 @@ function difficultyTone(difficulty: MobileClassFlowContentDetailResponse["conten
 }
 
 export default function ClassFlowContentDetailScreen() {
+  // Keeps the box being typed in above the keyboard.
+  const keyboardScroll = useKeyboardScroll()
   const { token, user } = useAuth()
   const router = useRouter()
   const { contentId } = useLocalSearchParams<{ contentId?: string }>()
@@ -116,6 +119,10 @@ export default function ClassFlowContentDetailScreen() {
 
   return (
     <ScrollView
+      ref={keyboardScroll.ref}
+      onScroll={keyboardScroll.onScroll}
+      scrollEventThrottle={16}
+      keyboardShouldPersistTaps="handled"
       contentContainerStyle={styles.container}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void loadContent(true)} />}
     >

@@ -1,7 +1,7 @@
 import { Ionicons } from "@expo/vector-icons"
 import type { BottomTabBarProps } from "@react-navigation/bottom-tabs"
 import { useEffect, useMemo, useRef, useState } from "react"
-import { Animated, PanResponder, StyleSheet, Text, View } from "react-native"
+import { Animated, Keyboard, PanResponder, StyleSheet, Text, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { haptic, MEMBER_TAB_BAR_HEIGHT, memberTabBarBottom, useMemberTheme } from "./member-theme"
 
@@ -43,6 +43,14 @@ export function MemberTabBar({ state, navigation, vaultEnabled }: BottomTabBarPr
   const focusedIndex = tabs.findIndex((tab) => focusedName === tab.name
     || (tab.name === "schedule" && focusedName === "schedule/[sessionId]")
     || (tab.name === "vault" && focusedName === "vault/[courseId]"))
+
+  // Steps aside while the keyboard is up, so it never covers the field being typed in.
+  const [keyboardOpen, setKeyboardOpen] = useState(false)
+  useEffect(() => {
+    const shown = Keyboard.addListener("keyboardDidShow", () => setKeyboardOpen(true))
+    const hidden = Keyboard.addListener("keyboardDidHide", () => setKeyboardOpen(false))
+    return () => { shown.remove(); hidden.remove() }
+  }, [])
 
   const [rowWidth, setRowWidth] = useState(0)
   /** The tab under the finger while it slides; kept after letting go until the screen has changed. */
@@ -142,7 +150,7 @@ export function MemberTabBar({ state, navigation, vaultEnabled }: BottomTabBarPr
     openTab(target)
   }
 
-  if (focusedName && HIDDEN_ON.has(focusedName)) return null
+  if (keyboardOpen || (focusedName && HIDDEN_ON.has(focusedName))) return null
   const lit = hovered ?? focusedIndex
 
   return <View pointerEvents="box-none" style={[styles.wrap, { bottom: memberTabBarBottom(insets.bottom) }]}>
@@ -161,7 +169,7 @@ export function MemberTabBar({ state, navigation, vaultEnabled }: BottomTabBarPr
         return <View key={tab.name} accessible accessibilityRole="tab" accessibilityLabel={tab.label} accessibilityState={{ selected: index === focusedIndex }}
           accessibilityActions={[{ name: "activate" }]} onAccessibilityAction={() => go(index)} style={styles.tab}>
           <Ionicons name={on ? tab.activeIcon : tab.icon} size={23} color={color} />
-          <Text numberOfLines={1} style={[styles.label, { color }]}>{tab.label}</Text>
+          <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} maxFontSizeMultiplier={1.15} style={[styles.label, { color }]}>{tab.label}</Text>
         </View>
       })}
     </View>
@@ -176,6 +184,6 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth, borderColor: "rgba(0,0,0,0.06)",
   },
   pill: { position: "absolute", left: ROW_PADDING + 1, top: (MEMBER_TAB_BAR_HEIGHT - 52) / 2, height: 52, borderRadius: 26 },
-  tab: { flex: 1, height: 52, alignItems: "center", justifyContent: "center", gap: 3 },
-  label: { fontSize: 11, fontWeight: "700" },
+  tab: { flex: 1, height: 52, alignItems: "center", justifyContent: "center", gap: 3, paddingHorizontal: 7 },
+  label: { fontSize: 11, fontWeight: "700", letterSpacing: -0.1, textAlign: "center", alignSelf: "stretch" },
 })

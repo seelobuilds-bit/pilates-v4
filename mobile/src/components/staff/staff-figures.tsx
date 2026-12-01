@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { Animated, Easing, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native"
+import { Animated, Easing, Platform, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native"
+import DateTimePicker, { DateTimePickerAndroid } from "@react-native-community/datetimepicker"
 import { useFocusEffect, useRouter } from "expo-router"
 import { Ionicons } from "@expo/vector-icons"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
@@ -7,17 +8,39 @@ import { useAuth } from "@/src/context/auth-context"
 import { mobileApi } from "@/src/lib/api"
 import type { MobileReportMetric, MobileReportsResponse } from "@/src/types/mobile"
 import { money } from "../member/member-format"
+import { BigButton, MemberSheet } from "../member/member-ui"
 import { changeLabel, changeTone, lastDaysRange, seriesBars } from "./staff-logic"
-import { rgba, staffColors, staffShadow, staffTabBarSpace, staffType, useStaffTheme, type StaffTheme } from "./staff-theme"
+import { haptic, rgba, staffColors, staffShadow, staffTabBarSpace, staffType, useStaffTheme, type StaffTheme } from "./staff-theme"
 import { PressCard, Ring, RoundButton, Segmented, StatusShade } from "./staff-ui"
 
-type RangeDays = "1" | "7" | "30"
+type RangeDays = "1" | "7" | "30" | "custom"
 
 const RANGES: { value: RangeDays; label: string }[] = [
   { value: "1", label: "Today" },
   { value: "7", label: "7 days" },
   { value: "30", label: "30 days" },
+  { value: "custom", label: "Dates" },
 ]
+
+type CustomRange = { start: Date; end: Date }
+
+function startOfDay(value: Date) {
+  const day = new Date(value)
+  day.setHours(0, 0, 0, 0)
+  return day
+}
+
+function dayKey(value: Date) {
+  return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(value.getDate()).padStart(2, "0")}`
+}
+
+/** "3 Nov – 15 Nov 2026", or one day on its own. */
+function rangeWords(range: CustomRange) {
+  const sameYear = range.start.getFullYear() === range.end.getFullYear()
+  const start = range.start.toLocaleDateString("en-GB", { day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) })
+  const end = range.end.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
+  return range.start.getTime() === range.end.getTime() ? end : `${start} – ${end}`
+}
 
 /** Owner: Takings first. Instructor: people taught first. */
 const HERO: Record<string, { id: string; label: string }> = {
@@ -48,12 +71,20 @@ export function StaffFigures() {
   const { token, user, bootstrap, viewingAs } = useAuth()
   const role = user?.role === "TEACHER" ? "TEACHER" : "OWNER"
   const [days, setDays] = useState<RangeDays>("7")
+  // Pick dates: the chosen start and end (the last 7 days until something else is picked).
+  const [custom, setCustom] = useState<CustomRange>(() => {
+    const end = startOfDay(new Date())
+    const start = new Date(end)
+    start.setDate(start.getDate() - 6)
+    return { start, end }
+  })
+  const [choosingDates, setChoosingDates] = useState(false)
   const [data, setData] = useState<MobileReportsResponse | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [receipts, setReceipts] = useState(false)
   const latest = useRef(0)
-  const range = lastDaysRange(Number(days))
+  const range = days === "custom" ? { startDate: dayKey(custom.start), endDate: dayKey(custom.end) } : lastDaysRange(Number(days))
 
   const load = useCallback(async () => {
     if (!token) return
@@ -62,7 +93,9 @@ export function StaffFigures() {
     setLoading(true)
     setError(null)
     try {
-      const response = await mobileApi.reports(token, lastDaysRange(Number(days)))
+      const response = await mobileApi.reports(token, days === "custom"
+        ? { startDate: dayKey(custom.start), endDate: dayKey(custom.end) }
+        : lastDaysRange(Number(days)))
       if (requestId !== latest.current) return
       setData(response)
     } catch (err) {
@@ -71,7 +104,7 @@ export function StaffFigures() {
     } finally {
       if (requestId === latest.current) setLoading(false)
     }
-  }, [days, token])
+  }, [custom, days, token])
 
   useFocusEffect(useCallback(() => { void load() }, [load]))
 
@@ -93,7 +126,7 @@ export function StaffFigures() {
   const hero = byId.get(heroDef.id) || data?.metrics?.[0] || null
   const tiles = TILES[role].map((id) => byId.get(id)).filter((metric): metric is MobileReportMetric => !!metric && metric.id !== hero?.id)
   const openMetric = (id: string) => router.push(`/(app)/reports/${encodeURIComponent(id)}?startDate=${encodeURIComponent(range.startDate)}&endDate=${encodeURIComponent(range.endDate)}` as never)
-  const bars = hero ? seriesBars(data?.series, hero.id, Number(days) === 1 ? 24 : 30) : []
+  const bars = hero ? seriesBars(data?.series, hero.id, days === "1" ? 24 : 30) : []
 
   return <View style={{ flex: 1, backgroundColor: theme.canvas }}>
     <ScrollView style={{ flex: 1 }}
@@ -105,10 +138,17 @@ export function StaffFigures() {
     </View>}
     <View style={{ paddingHorizontal: 24 }}>
       <Text accessibilityRole="header" style={[staffType.display, { color: theme.text }]}>Figures</Text>
-      <Text style={{ color: theme.muted, fontSize: 15, fontWeight: "600", marginTop: 2 }}>{role === "OWNER" ? "How the studio is doing" : "How your classes are doing"}</Text>
+      <Text style={{ color: theme.muted, fontSize: 15, fontWeight: "600", marginTop: 2 }}>{days === "custom" ? rangeWords(custom) : role === "OWNER" ? "How the studio is doing" : "How your classes are doing"}</Text>
     </View>
     <View style={{ paddingHorizontal: 16, paddingTop: 18 }}>
-      <Segmented<RangeDays> options={RANGES} value={days} onChange={setDays} theme={theme} />
+      <Segmented<RangeDays> options={RANGES} value={days} theme={theme}
+        onChange={(value) => { if (value === "custom") setChoosingDates(true); else setDays(value) }} />
+      {days === "custom" && <PressCard onPress={() => setChoosingDates(true)} accessibilityLabel={`Dates: ${rangeWords(custom)}. Change the dates`}
+        style={[styles.dateChip, { backgroundColor: theme.soft }]}>
+        <Ionicons name="calendar-outline" size={16} color={theme.deep} />
+        <Text style={{ color: theme.deep, fontSize: 14, fontWeight: "700" }}>{rangeWords(custom)}</Text>
+        <Text style={{ color: theme.deep, fontSize: 14, fontWeight: "600", opacity: 0.8 }}>· Change</Text>
+      </PressCard>}
     </View>
 
     {!!error && <View style={[styles.note, { backgroundColor: rgba(theme.danger, 0.09) }]}>
@@ -171,7 +211,76 @@ export function StaffFigures() {
     </PressCard>}
   </ScrollView>
     <StatusShade theme={theme} />
+    <DatesSheet visible={choosingDates} theme={theme} initial={custom} onClose={() => setChoosingDates(false)}
+      onApply={(next) => { setCustom(next); setDays("custom"); setChoosingDates(false) }} />
   </View>
+}
+
+/** Pick a start and an end day (never in the future; the end is never before the start). */
+function DatesSheet({ visible, theme, initial, onClose, onApply }: {
+  visible: boolean; theme: StaffTheme; initial: CustomRange; onClose: () => void; onApply: (range: CustomRange) => void
+}) {
+  const [draft, setDraft] = useState<CustomRange>(initial)
+  const [iosPicking, setIosPicking] = useState<"start" | "end" | null>(null)
+  useEffect(() => { if (visible) { setDraft(initial); setIosPicking(null) } }, [initial, visible])
+  const today = startOfDay(new Date())
+
+  const choose = (which: "start" | "end", picked: Date) => {
+    const day = startOfDay(picked)
+    setDraft((current) => {
+      if (which === "start") return { start: day, end: current.end.getTime() < day.getTime() ? day : current.end }
+      return { start: current.start.getTime() > day.getTime() ? day : current.start, end: day }
+    })
+  }
+
+  const open = (which: "start" | "end") => {
+    haptic.tap()
+    if (Platform.OS === "android") {
+      DateTimePickerAndroid.open({
+        value: which === "start" ? draft.start : draft.end,
+        mode: "date",
+        maximumDate: today,
+        minimumDate: which === "end" ? draft.start : undefined,
+        onChange: (event, picked) => { if (event.type === "set" && picked) choose(which, picked) },
+      })
+    } else {
+      setIosPicking((current) => (current === which ? null : which))
+    }
+  }
+
+  const row = (which: "start" | "end", label: string) => {
+    const value = which === "start" ? draft.start : draft.end
+    return <View key={which}>
+      <PressCard onPress={() => open(which)} accessibilityLabel={`${label}: ${value.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}. Change`}
+        style={[styles.dateRow, staffShadow.card, { backgroundColor: theme.surface }]}>
+        <View style={[styles.rank, { width: 40, height: 40, borderRadius: 20, backgroundColor: theme.soft }]}>
+          <Ionicons name={which === "start" ? "play-outline" : "stop-outline"} size={18} color={theme.deep} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={{ color: theme.muted, fontSize: 13, fontWeight: "700" }}>{label}</Text>
+          <Text style={{ color: theme.text, fontSize: 18, fontWeight: "800", letterSpacing: -0.4 }}>
+            {value.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" })}
+          </Text>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color={theme.muted} />
+      </PressCard>
+      {Platform.OS === "ios" && iosPicking === which && <DateTimePicker value={value} mode="date" display="inline" maximumDate={today}
+        minimumDate={which === "end" ? draft.start : undefined} onChange={(_event, picked) => { if (picked) choose(which, picked) }} />}
+    </View>
+  }
+
+  return <MemberSheet visible={visible} onClose={onClose} theme={theme} label="Choose dates">
+    <View style={{ gap: 12 }}>
+      <Text style={{ color: theme.text, fontSize: 28, fontWeight: "800", letterSpacing: -1 }}>Choose dates</Text>
+      <Text style={{ color: theme.muted, fontSize: 15, fontWeight: "500", marginTop: -6 }}>See your figures for any stretch of days.</Text>
+      {row("start", "From")}
+      {row("end", "To")}
+      <View style={{ marginTop: 6 }}>
+        <BigButton title={`Show ${rangeWords(draft)}`} onPress={() => { haptic.tap(); onApply(draft) }} theme={theme} />
+      </View>
+      <BigButton title="Cancel" variant="plain" onPress={onClose} theme={theme} />
+    </View>
+  </MemberSheet>
 }
 
 function ChangePill({ changePct, theme, onBrand }: { changePct: number; theme: StaffTheme; onBrand?: boolean }) {
@@ -224,6 +333,8 @@ const styles = {
     list: { marginHorizontal: 16, marginTop: 6, borderRadius: 24, overflow: "hidden" },
     listRow: { flexDirection: "row", alignItems: "center", gap: 14, paddingVertical: 14, paddingHorizontal: 16, minHeight: 64 },
     rank: { width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center" },
+    dateChip: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: 6, minHeight: 44, paddingHorizontal: 16, borderRadius: 22, marginTop: 10 },
+    dateRow: { flexDirection: "row", alignItems: "center", gap: 14, padding: 14, borderRadius: 22 },
     receipt: { flexDirection: "row", alignItems: "center", gap: 14, marginHorizontal: 16, marginTop: 16, padding: 16, borderRadius: 24 },
   }),
   sectionTitle: (theme: StaffTheme) => ({ color: theme.text, fontSize: 22, fontWeight: "800" as const, letterSpacing: -0.66, paddingHorizontal: 24, paddingTop: 28, paddingBottom: 4 }),

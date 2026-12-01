@@ -407,7 +407,8 @@ export default function InboxScreen() {
     return (
       <KeyboardAvoidingView
         style={styles.keyboardRoot}
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        behavior="padding"
+        enabled={Platform.OS === "ios"}
         keyboardVerticalOffset={keyboardVerticalOffset}
       >
         <View style={styles.container}>
@@ -503,146 +504,152 @@ export default function InboxScreen() {
 
   const hasData = isClient ? filteredMessages.length > 0 : filteredConversations.length > 0
 
+  // Everything above the list scrolls with it, so a small phone (or large text) still has room for the messages.
+  const listHeader = (
+    <View style={styles.listHeader}>
+          <StudioHero eyebrow="Inbox" title={isClient ? "Your studio, in touch" : "Conversations"} summary={isClient ? "Chat with the studio" : "Client conversations"} />
+          <View style={styles.overviewRow}>
+            {inboxSummary.map((item) => (
+              <View key={item.label} style={styles.overviewPill}>
+                <Text style={styles.overviewLabel}>{item.label}</Text>
+                <Text style={[styles.overviewValue, { color: primaryColor }]}>{item.value}</Text>
+              </View>
+            ))}
+          </View>
+
+          <View style={styles.filtersWrap}>
+            <TextInput
+              value={search}
+              onChangeText={setSearch}
+              placeholder={isClient ? "Search messages..." : "Search clients or messages..."}
+              style={styles.searchInput}
+            />
+            {isClient ? (
+              <View style={styles.filterChannelRow}>
+                <Pressable
+                  style={[
+                    styles.channelButton,
+                    clientChannelFilter === "ALL" && [styles.channelButtonActive, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.14) }],
+                  ]}
+                  onPress={() => setClientChannelFilter("ALL")}
+                >
+                  <Text style={[styles.channelButtonText, clientChannelFilter === "ALL" && [styles.channelButtonTextActive, { color: primaryColor }]]}>
+                    {`All ${clientChannelCounts.ALL}`}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  style={[
+                    styles.channelButton,
+                    clientChannelFilter === "CHAT" && [styles.channelButtonActive, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.14) }],
+                  ]}
+                  onPress={() => setClientChannelFilter("CHAT")}
+                >
+                  <Text
+                    style={[styles.channelButtonText, clientChannelFilter === "CHAT" && [styles.channelButtonTextActive, { color: primaryColor }]]}
+                  >
+                    {`Chat ${clientChannelCounts.CHAT}`}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  style={[
+                    styles.channelButton,
+                    clientChannelFilter === "EMAIL" && [styles.channelButtonActive, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.14) }],
+                  ]}
+                  onPress={() => setClientChannelFilter("EMAIL")}
+                >
+                  <Text
+                    style={[styles.channelButtonText, clientChannelFilter === "EMAIL" && [styles.channelButtonTextActive, { color: primaryColor }]]}
+                  >
+                    {`Email ${clientChannelCounts.EMAIL}`}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  style={[
+                    styles.channelButton,
+                    clientChannelFilter === "SMS" && [styles.channelButtonActive, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.14) }],
+                  ]}
+                  onPress={() => setClientChannelFilter("SMS")}
+                >
+                  <Text
+                    style={[styles.channelButtonText, clientChannelFilter === "SMS" && [styles.channelButtonTextActive, { color: primaryColor }]]}
+                  >
+                    {`SMS ${clientChannelCounts.SMS}`}
+                  </Text>
+                </Pressable>
+              </View>
+            ) : (
+              <>
+              <Pressable
+                style={[styles.newMessageButton, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.1) }]}
+                onPress={() => setNewMessageOpen((open) => !open)}
+              >
+                <Text style={[styles.newMessageButtonText, { color: primaryColor }]}>{newMessageOpen ? "Close" : "New message"}</Text>
+              </Pressable>
+              {newMessageOpen ? (
+                <View style={styles.newMessagePanel}>
+                  <TextInput
+                    value={clientQuery}
+                    onChangeText={setClientQuery}
+                    placeholder="Find a client by name or email..."
+                    style={styles.searchInput}
+                    autoFocus
+                    autoCorrect={false}
+                  />
+                  {clientSearching ? <Text style={styles.helperText}>Searching...</Text> : null}
+                  {clientSearchError ? <Text style={styles.error}>{clientSearchError}</Text> : null}
+                  {!clientSearching && clientQuery.trim().length >= 2 && clientResults.length === 0 && !clientSearchError ? (
+                    <Text style={styles.helperText}>No clients found.</Text>
+                  ) : null}
+                  {clientResults.map((client) => (
+                    <Pressable key={client.id} style={styles.card} onPress={() => startConversationWith(client)}>
+                      <Text style={styles.cardTitle}>{client.name}</Text>
+                      <Text style={styles.cardMeta}>{client.email}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              ) : null}
+              <View style={styles.unreadRow}>
+                <Pressable
+                  style={[
+                    styles.unreadChip,
+                    !unreadOnly && [styles.unreadChipActive, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.14) }],
+                  ]}
+                  onPress={() => setUnreadOnly(false)}
+                >
+                  <Text style={[styles.unreadChipText, !unreadOnly && [styles.unreadChipTextActive, { color: primaryColor }]]}>{`All (${conversations.length})`}</Text>
+                </Pressable>
+                <Pressable
+                  style={[
+                    styles.unreadChip,
+                    unreadOnly && [styles.unreadChipActive, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.14) }],
+                  ]}
+                  onPress={() => setUnreadOnly(true)}
+                >
+                  <Text style={[styles.unreadChipText, unreadOnly && [styles.unreadChipTextActive, { color: primaryColor }]]}>{`Unread (${unreadConversationCount})`}</Text>
+                </Pressable>
+              </View>
+              </>
+            )}
+          </View>
+
+          {error ? <Text style={styles.error}>{error}</Text> : null}
+
+          {loading && !hasData ? <Text style={styles.loading}>Loading messages...</Text> : null}
+
+          {!loading && !hasData && !error ? (
+            <Text style={styles.empty}>{searchNormalized ? "Nothing matches these filters." : "No messages yet."}</Text>
+          ) : null}
+    </View>
+  )
+
   return (
     <KeyboardAvoidingView
       style={styles.keyboardRoot}
-      behavior={Platform.OS === "ios" ? "padding" : "height"}
+      behavior="padding"
+        enabled={Platform.OS === "ios"}
       keyboardVerticalOffset={keyboardVerticalOffset}
     >
       <View style={styles.container}>
-        <StudioHero eyebrow="Inbox" title={isClient ? "Your studio, in touch" : "Conversations"} summary={isClient ? "Chat with the studio" : "Client conversations"} />
-        <View style={styles.overviewRow}>
-          {inboxSummary.map((item) => (
-            <View key={item.label} style={styles.overviewPill}>
-              <Text style={styles.overviewLabel}>{item.label}</Text>
-              <Text style={[styles.overviewValue, { color: primaryColor }]}>{item.value}</Text>
-            </View>
-          ))}
-        </View>
-
-        <View style={styles.filtersWrap}>
-          <TextInput
-            value={search}
-            onChangeText={setSearch}
-            placeholder={isClient ? "Search messages..." : "Search clients or messages..."}
-            style={styles.searchInput}
-          />
-          {isClient ? (
-            <View style={styles.filterChannelRow}>
-              <Pressable
-                style={[
-                  styles.channelButton,
-                  clientChannelFilter === "ALL" && [styles.channelButtonActive, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.14) }],
-                ]}
-                onPress={() => setClientChannelFilter("ALL")}
-              >
-                <Text style={[styles.channelButtonText, clientChannelFilter === "ALL" && [styles.channelButtonTextActive, { color: primaryColor }]]}>
-                  {`All ${clientChannelCounts.ALL}`}
-                </Text>
-              </Pressable>
-              <Pressable
-                style={[
-                  styles.channelButton,
-                  clientChannelFilter === "CHAT" && [styles.channelButtonActive, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.14) }],
-                ]}
-                onPress={() => setClientChannelFilter("CHAT")}
-              >
-                <Text
-                  style={[styles.channelButtonText, clientChannelFilter === "CHAT" && [styles.channelButtonTextActive, { color: primaryColor }]]}
-                >
-                  {`Chat ${clientChannelCounts.CHAT}`}
-                </Text>
-              </Pressable>
-              <Pressable
-                style={[
-                  styles.channelButton,
-                  clientChannelFilter === "EMAIL" && [styles.channelButtonActive, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.14) }],
-                ]}
-                onPress={() => setClientChannelFilter("EMAIL")}
-              >
-                <Text
-                  style={[styles.channelButtonText, clientChannelFilter === "EMAIL" && [styles.channelButtonTextActive, { color: primaryColor }]]}
-                >
-                  {`Email ${clientChannelCounts.EMAIL}`}
-                </Text>
-              </Pressable>
-              <Pressable
-                style={[
-                  styles.channelButton,
-                  clientChannelFilter === "SMS" && [styles.channelButtonActive, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.14) }],
-                ]}
-                onPress={() => setClientChannelFilter("SMS")}
-              >
-                <Text
-                  style={[styles.channelButtonText, clientChannelFilter === "SMS" && [styles.channelButtonTextActive, { color: primaryColor }]]}
-                >
-                  {`SMS ${clientChannelCounts.SMS}`}
-                </Text>
-              </Pressable>
-            </View>
-          ) : (
-            <>
-            <Pressable
-              style={[styles.newMessageButton, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.1) }]}
-              onPress={() => setNewMessageOpen((open) => !open)}
-            >
-              <Text style={[styles.newMessageButtonText, { color: primaryColor }]}>{newMessageOpen ? "Close" : "New message"}</Text>
-            </Pressable>
-            {newMessageOpen ? (
-              <View style={styles.newMessagePanel}>
-                <TextInput
-                  value={clientQuery}
-                  onChangeText={setClientQuery}
-                  placeholder="Find a client by name or email..."
-                  style={styles.searchInput}
-                  autoFocus
-                  autoCorrect={false}
-                />
-                {clientSearching ? <Text style={styles.helperText}>Searching...</Text> : null}
-                {clientSearchError ? <Text style={styles.error}>{clientSearchError}</Text> : null}
-                {!clientSearching && clientQuery.trim().length >= 2 && clientResults.length === 0 && !clientSearchError ? (
-                  <Text style={styles.helperText}>No clients found.</Text>
-                ) : null}
-                {clientResults.map((client) => (
-                  <Pressable key={client.id} style={styles.card} onPress={() => startConversationWith(client)}>
-                    <Text style={styles.cardTitle}>{client.name}</Text>
-                    <Text style={styles.cardMeta}>{client.email}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            ) : null}
-            <View style={styles.unreadRow}>
-              <Pressable
-                style={[
-                  styles.unreadChip,
-                  !unreadOnly && [styles.unreadChipActive, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.14) }],
-                ]}
-                onPress={() => setUnreadOnly(false)}
-              >
-                <Text style={[styles.unreadChipText, !unreadOnly && [styles.unreadChipTextActive, { color: primaryColor }]]}>{`All (${conversations.length})`}</Text>
-              </Pressable>
-              <Pressable
-                style={[
-                  styles.unreadChip,
-                  unreadOnly && [styles.unreadChipActive, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.14) }],
-                ]}
-                onPress={() => setUnreadOnly(true)}
-              >
-                <Text style={[styles.unreadChipText, unreadOnly && [styles.unreadChipTextActive, { color: primaryColor }]]}>{`Unread (${unreadConversationCount})`}</Text>
-              </Pressable>
-            </View>
-            </>
-          )}
-        </View>
-
-        {error ? <Text style={styles.error}>{error}</Text> : null}
-
-        {loading && !hasData ? <Text style={styles.loading}>Loading messages...</Text> : null}
-
-        {!loading && !hasData && !error ? (
-          <Text style={styles.empty}>{searchNormalized ? "Nothing matches these filters." : "No messages yet."}</Text>
-        ) : null}
-
         {isClient ? (
           <>
             <FlatList
@@ -650,6 +657,7 @@ export default function InboxScreen() {
               keyExtractor={(item) => item.id}
               renderItem={({ item }) => <MessageCard item={item} primaryColor={primaryColor} isClientView shortLinks={isMemberNewLook(user?.role, bootstrap)} />}
               style={styles.list}
+              ListHeaderComponent={listHeader}
               contentContainerStyle={styles.threadListContent}
               keyboardShouldPersistTaps="handled"
               refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void loadInbox(true)} />}
@@ -679,6 +687,7 @@ export default function InboxScreen() {
             keyExtractor={(item) => item.clientId}
             renderItem={({ item }) => <ConversationCard item={item} onOpen={openConversation} primaryColor={primaryColor} />}
             style={styles.list}
+            ListHeaderComponent={listHeader}
             contentContainerStyle={styles.listContent}
             keyboardShouldPersistTaps="handled"
             refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void loadInbox(true)} />}
@@ -692,6 +701,10 @@ export default function InboxScreen() {
 const styles = StyleSheet.create({
   keyboardRoot: {
     flex: 1,
+  },
+  listHeader: {
+    gap: 12,
+    marginBottom: 12,
   },
   container: {
     flex: 1,

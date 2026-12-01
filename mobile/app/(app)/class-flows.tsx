@@ -268,90 +268,99 @@ export default function ClassFlowsScreen() {
     return "No class flow content available right now."
   }, [categoryFilter, difficultyFilter, featuredOnly, isAllowedRole, trimmedSearch, typeFilter])
 
-  return (
-    <View style={styles.container}>
-      <View style={[styles.headerCard, { borderColor: withOpacity(primaryColor, 0.25), backgroundColor: withOpacity(primaryColor, 0.09) }]}>
-        <Text style={styles.title}>Class Flows</Text>
-        <Text style={styles.subtitle}>Training library, requests, and progress</Text>
-        {data ? (
-          <View style={styles.statsRow}>
-            <Text style={styles.statPill}>Categories {data.stats.categories}</Text>
-            <Text style={styles.statPill}>Items {data.stats.totalContent}</Text>
-            {isTeacher ? <Text style={styles.statPill}>Done {data.stats.completedContent}</Text> : null}
-            <Text style={styles.statPill}>Requests {data.stats.pendingTrainingRequests}</Text>
-          </View>
-        ) : null}
-      </View>
+  // The title, search and filters scroll with the list, so the whole page moves together and nothing is pinned
+  // above a short list (a small phone could only see one card before).
+  const listHeader = (
+    <View style={styles.listHeader}>
+        <View style={[styles.headerCard, { borderColor: withOpacity(primaryColor, 0.25), backgroundColor: withOpacity(primaryColor, 0.09) }]}>
+          <Text style={styles.title}>Class Flows</Text>
+          <Text style={styles.subtitle}>Training library, requests, and progress</Text>
+          {data ? (
+            <View style={styles.statsRow}>
+              <Text style={styles.statPill}>Categories {data.stats.categories}</Text>
+              <Text style={styles.statPill}>Items {data.stats.totalContent}</Text>
+              {isTeacher ? <Text style={styles.statPill}>Done {data.stats.completedContent}</Text> : null}
+              <Text style={styles.statPill}>Requests {data.stats.pendingTrainingRequests}</Text>
+            </View>
+          ) : null}
+        </View>
 
-      <TextInput
-        value={search}
-        onChangeText={setSearch}
-        placeholder="Search training..."
-        style={styles.searchInput}
-      />
+        <TextInput
+          value={search}
+          onChangeText={setSearch}
+          placeholder="Search training..."
+          style={styles.searchInput}
+        />
 
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterScroll}>
-        <Pressable
-          style={[styles.filterButton, featuredOnly && [styles.filterButtonActive, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.14) }]]}
-          onPress={() => setFeaturedOnly((value) => !value)}
-        >
-          <Text style={[styles.filterButtonText, featuredOnly && [styles.filterButtonTextActive, { color: primaryColor }]]}>{`Featured ${featuredCount}`}</Text>
-        </Pressable>
-        {FLOW_TYPE_OPTIONS.map((type) => (
-          <Pressable
-            key={type}
-            style={[styles.filterButton, typeFilter === type && [styles.filterButtonActive, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.14) }]]}
-            onPress={() => setTypeFilter(type)}
-          >
-            <Text style={[styles.filterButtonText, typeFilter === type && [styles.filterButtonTextActive, { color: primaryColor }]]}>
-              {type === "all" ? `All types ${typeCounts.all}` : `${type} ${typeCounts[type]}`}
-            </Text>
-          </Pressable>
-        ))}
-        {FLOW_DIFFICULTY_OPTIONS.map((difficulty) => (
-          <Pressable
-            key={difficulty}
-            style={[styles.filterButton, difficultyFilter === difficulty && [styles.filterButtonActive, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.14) }]]}
-            onPress={() => setDifficultyFilter(difficulty)}
-          >
-            <Text style={[styles.filterButtonText, difficultyFilter === difficulty && [styles.filterButtonTextActive, { color: primaryColor }]]}>
-              {difficulty === "all" ? `All levels ${difficultyCounts.all}` : `${difficulty} ${difficultyCounts[difficulty]}`}
-            </Text>
-          </Pressable>
-        ))}
-      </ScrollView>
-
-      {data?.categories?.length ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterScroll}>
           <Pressable
-            style={[styles.filterButton, categoryFilter === "all" && [styles.filterButtonActive, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.14) }]]}
-            onPress={() => setCategoryFilter("all")}
+            style={[styles.filterButton, featuredOnly && [styles.filterButtonActive, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.14) }]]}
+            onPress={() => setFeaturedOnly((value) => !value)}
           >
-            <Text style={[styles.filterButtonText, categoryFilter === "all" && [styles.filterButtonTextActive, { color: primaryColor }]]}>{`All categories ${searchScopedRows.length}`}</Text>
+            <Text style={[styles.filterButtonText, featuredOnly && [styles.filterButtonTextActive, { color: primaryColor }]]}>{`Featured ${featuredCount}`}</Text>
           </Pressable>
-          {data.categories.map((category) => (
+          {FLOW_TYPE_OPTIONS.map((type) => (
             <Pressable
-              key={category.id}
-              style={[styles.filterButton, categoryFilter === category.id && [styles.filterButtonActive, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.14) }]]}
-              onPress={() => setCategoryFilter(category.id)}
+              key={type}
+              style={[styles.filterButton, typeFilter === type && [styles.filterButtonActive, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.14) }]]}
+              onPress={() => setTypeFilter(type)}
             >
-              <Text style={[styles.filterButtonText, categoryFilter === category.id && [styles.filterButtonTextActive, { color: primaryColor }]]}>
-                {(category.icon ? `${category.icon} ` : "") + `${category.name} ${categoryCounts.get(category.id) || 0}`}
+              <Text style={[styles.filterButtonText, typeFilter === type && [styles.filterButtonTextActive, { color: primaryColor }]]}>
+                {type === "all" ? `All types ${typeCounts.all}` : `${type} ${typeCounts[type]}`}
+              </Text>
+            </Pressable>
+          ))}
+          {FLOW_DIFFICULTY_OPTIONS.map((difficulty) => (
+            <Pressable
+              key={difficulty}
+              style={[styles.filterButton, difficultyFilter === difficulty && [styles.filterButtonActive, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.14) }]]}
+              onPress={() => setDifficultyFilter(difficulty)}
+            >
+              <Text style={[styles.filterButtonText, difficultyFilter === difficulty && [styles.filterButtonTextActive, { color: primaryColor }]]}>
+                {difficulty === "all" ? `All levels ${difficultyCounts.all}` : `${difficulty} ${difficultyCounts[difficulty]}`}
               </Text>
             </Pressable>
           ))}
         </ScrollView>
-      ) : null}
 
-      {error ? <Text style={styles.errorText}>{error}</Text> : null}
+        {data?.categories?.length ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterScroll}>
+            <Pressable
+              style={[styles.filterButton, categoryFilter === "all" && [styles.filterButtonActive, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.14) }]]}
+              onPress={() => setCategoryFilter("all")}
+            >
+              <Text style={[styles.filterButtonText, categoryFilter === "all" && [styles.filterButtonTextActive, { color: primaryColor }]]}>{`All categories ${searchScopedRows.length}`}</Text>
+            </Pressable>
+            {data.categories.map((category) => (
+              <Pressable
+                key={category.id}
+                style={[styles.filterButton, categoryFilter === category.id && [styles.filterButtonActive, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.14) }]]}
+                onPress={() => setCategoryFilter(category.id)}
+              >
+                <Text style={[styles.filterButtonText, categoryFilter === category.id && [styles.filterButtonTextActive, { color: primaryColor }]]}>
+                  {(category.icon ? `${category.icon} ` : "") + `${category.name} ${categoryCounts.get(category.id) || 0}`}
+                </Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        ) : null}
 
+        {error ? <Text style={styles.errorText}>{error}</Text> : null}
+    </View>
+  )
+
+  return (
+    <View style={!isAllowedRole ? styles.container : styles.listScreen}>
       {!isAllowedRole ? (
+        <>
+        {listHeader}
         <View style={styles.emptyWrap}>
           <Text style={styles.emptyText}>{emptyText}</Text>
           <Pressable style={[styles.actionButtonSolid, { backgroundColor: primaryColor }]} onPress={() => router.push("/(app)/workspace")}>
             <Text style={styles.actionButtonSolidText}>Open more tools</Text>
           </Pressable>
         </View>
+        </>
       ) : (
         <FlatList
           data={filteredContentRows}
@@ -369,6 +378,9 @@ export default function ClassFlowsScreen() {
             />
           )}
           contentContainerStyle={styles.listContent}
+          ListHeaderComponent={listHeader}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void loadFlows(true)} />}
           ListEmptyComponent={
             !loading ? (
@@ -464,9 +476,18 @@ const styles = StyleSheet.create({
   filterButtonTextActive: {
     fontWeight: "700",
   },
+  listScreen: {
+    flex: 1,
+    backgroundColor: mobileTheme.colors.canvas,
+  },
+  listHeader: {
+    gap: 10,
+    marginBottom: 2,
+  },
   listContent: {
     gap: 8,
-    paddingBottom: 24,
+    padding: 16,
+    paddingBottom: 40,
   },
   card: {
     borderWidth: 1,

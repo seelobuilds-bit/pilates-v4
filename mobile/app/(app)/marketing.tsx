@@ -4,6 +4,7 @@ import { useRouter } from "expo-router"
 import { useAuth } from "@/src/context/auth-context"
 import { mobileApi } from "@/src/lib/api"
 import { getStudioPrimaryColor, mobileTheme, withOpacity } from "@/src/lib/theme"
+import { useKeyboardScroll } from "@/src/hooks/use-keyboard-scroll"
 import type {
   MobileMarketingAutomationSummary,
   MobileMarketingCampaignSummary,
@@ -139,6 +140,8 @@ function AutomationCard({
 }
 
 export default function MarketingScreen() {
+  // Keeps the box being typed in above the keyboard.
+  const keyboardScroll = useKeyboardScroll()
   const router = useRouter()
   const { token, user } = useAuth()
   const primaryColor = getStudioPrimaryColor()
@@ -424,6 +427,10 @@ export default function MarketingScreen() {
         </View>
       ) : (
         <ScrollView
+      ref={keyboardScroll.ref}
+      onScroll={keyboardScroll.onScroll}
+      scrollEventThrottle={16}
+      keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.scrollContent}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void loadMarketing(true)} />}
         >

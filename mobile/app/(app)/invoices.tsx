@@ -224,41 +224,47 @@ export default function InvoicesScreen() {
     [router]
   )
 
+  // The title, search and filters scroll with the list, so a small phone (or large text) still has room for it.
+  const listHeader = (
+    <View style={{ gap: 10, marginBottom: 2 }}>
+        <View style={[styles.headerCard, { borderColor: withOpacity(primaryColor, 0.25), backgroundColor: withOpacity(primaryColor, 0.09) }]}>
+          <Text style={styles.title}>Invoices</Text>
+          <Text style={styles.subtitle}>Track invoice status, totals, and payouts</Text>
+        </View>
+
+        {isAllowedRole ? <StatsCards stats={stats} currency={currency} isNarrowScreen={isNarrowScreen} /> : null}
+
+        <TextInput
+          value={search}
+          onChangeText={setSearch}
+          placeholder="Search invoices..."
+          style={styles.searchInput}
+        />
+
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
+          {(["all", "PENDING", "SENT", "PAID", "DRAFT", "CANCELLED"] as InvoiceFilter[]).map((filter) => (
+            <Pressable
+              key={filter}
+              style={[
+                styles.filterButton,
+                statusFilter === filter && [styles.filterButtonActive, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.14) }],
+              ]}
+              onPress={() => setStatusFilter(filter)}
+            >
+              <Text style={[styles.filterButtonText, statusFilter === filter && [styles.filterButtonTextActive, { color: primaryColor }]]}>
+                {`${filter === "all" ? "All" : statusLabel(filter)} ${statusCounts[filter]}`}
+              </Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+
+        {error ? <Text style={styles.errorText}>{error}</Text> : null}
+    </View>
+  )
+
   return (
     <View style={styles.container}>
-      <View style={[styles.headerCard, { borderColor: withOpacity(primaryColor, 0.25), backgroundColor: withOpacity(primaryColor, 0.09) }]}>
-        <Text style={styles.title}>Invoices</Text>
-        <Text style={styles.subtitle}>Track invoice status, totals, and payouts</Text>
-      </View>
-
-      {isAllowedRole ? <StatsCards stats={stats} currency={currency} isNarrowScreen={isNarrowScreen} /> : null}
-
-      <TextInput
-        value={search}
-        onChangeText={setSearch}
-        placeholder="Search invoices..."
-        style={styles.searchInput}
-      />
-
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
-        {(["all", "PENDING", "SENT", "PAID", "DRAFT", "CANCELLED"] as InvoiceFilter[]).map((filter) => (
-          <Pressable
-            key={filter}
-            style={[
-              styles.filterButton,
-              statusFilter === filter && [styles.filterButtonActive, { borderColor: primaryColor, backgroundColor: withOpacity(primaryColor, 0.14) }],
-            ]}
-            onPress={() => setStatusFilter(filter)}
-          >
-            <Text style={[styles.filterButtonText, statusFilter === filter && [styles.filterButtonTextActive, { color: primaryColor }]]}>
-              {`${filter === "all" ? "All" : statusLabel(filter)} ${statusCounts[filter]}`}
-            </Text>
-          </Pressable>
-        ))}
-      </ScrollView>
-
-      {error ? <Text style={styles.errorText}>{error}</Text> : null}
-
+      {!isAllowedRole ? listHeader : null}
       {!isAllowedRole ? (
         <View style={styles.emptyWrap}>
           <Text style={styles.emptyText}>{emptyText}</Text>
@@ -268,6 +274,7 @@ export default function InvoicesScreen() {
         </View>
       ) : (
         <FlatList
+          ListHeaderComponent={listHeader}
           data={filteredInvoices}
           keyExtractor={(item) => item.id}
           renderItem={({ item }) => (
