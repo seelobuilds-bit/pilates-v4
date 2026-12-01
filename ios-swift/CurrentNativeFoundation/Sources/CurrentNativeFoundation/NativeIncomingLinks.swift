@@ -20,6 +20,9 @@ import SwiftUI
 /// "Open in the app" banner on an offer page) is shown as a page inside the app, never dropped.
 public enum NativeIncomingLink: Equatable, Hashable, Sendable {
     case qrCode(String)
+    /// A special offer link of this studio (`/{studio}/offer/{token}` or `/{studio}/book?offer={token}`).
+    /// Shown on the app's own offer screen when the studio's new member look is on, else as `page`.
+    case offer(token: String, page: URL)
     case webPage(URL)
 
     public static let liveHost = "www.thecurrent.app"
@@ -55,7 +58,26 @@ public enum NativeIncomingLink: Equatable, Hashable, Sendable {
         page.host = host
         page.percentEncodedPath = components.percentEncodedPath
         page.percentEncodedQuery = components.percentEncodedQuery
-        return page.url.map { .webPage($0) }
+        guard let pageURL = page.url else { return nil }
+        if let token = offerToken(segments: segments, query: components.queryItems) {
+            return .offer(token: token, page: pageURL)
+        }
+        return .webPage(pageURL)
+    }
+
+    /// The offer's link token from `/{studio}/offer/{token}` or `/{studio}/book?offer={token}`.
+    static func offerToken(segments: [String], query: [URLQueryItem]?) -> String? {
+        if segments.count == 3, segments[1] == "offer", isOfferToken(segments[2]) { return segments[2] }
+        if segments.count == 2, segments[1] == "book",
+           let value = query?.first(where: { $0.name == "offer" })?.value, isOfferToken(value) {
+            return value
+        }
+        return nil
+    }
+
+    /// Same rule as the website's link tokens (16 to 64 letters, digits, "-" and "_").
+    static func isOfferToken(_ value: String) -> Bool {
+        (16...64).contains(value.count) && value.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
     }
 
     /// Hosts the app accepts links from: the live site plus the host this build talks to.
@@ -78,6 +100,8 @@ public enum NativeIncomingLink: Equatable, Hashable, Sendable {
         switch self {
         case .qrCode(let code):
             return baseURL.appending(path: "/q/\(code)")
+        case .offer(_, let page):
+            return page
         case .webPage(let url):
             return url
         }
@@ -92,14 +116,20 @@ public struct NativeQrCodeOpenResponse: Decodable, Equatable, Sendable {
     public let locationId: String?
     public let studioSubdomain: String?
     public let webUrl: String?
+    /// With `open == "offer"`: the special offer's link token.
+    public var offerToken: String? = nil
+    /// With `open == "discount"`: the discount code to apply in the Shop.
+    public var promotionCode: String? = nil
 
-    public init(open: String, classSessionId: String? = nil, startsAt: String? = nil, locationId: String? = nil, studioSubdomain: String? = nil, webUrl: String? = nil) {
+    public init(open: String, classSessionId: String? = nil, startsAt: String? = nil, locationId: String? = nil, studioSubdomain: String? = nil, webUrl: String? = nil, offerToken: String? = nil, promotionCode: String? = nil) {
         self.open = open
         self.classSessionId = classSessionId
         self.startsAt = startsAt
         self.locationId = locationId
         self.studioSubdomain = studioSubdomain
         self.webUrl = webUrl
+        self.offerToken = offerToken
+        self.promotionCode = promotionCode
     }
 
     var startsAtDate: Date? {
@@ -141,6 +171,19 @@ public struct NativeQrCodeLinkClient: NativeQrCodeLinkClientProtocol {
     }
 }
 
+/// A special offer to show on the app's offer screen (from a scanned QR code or an offer link).
+/// `webPage` is where it falls back to when it can't be shown natively.
+public struct NativeOfferOpenRequest: Equatable, Identifiable, Sendable, Codable {
+    public var id: String { token }
+    public let token: String
+    public let webPage: URL
+
+    public init(token: String, webPage: URL) {
+        self.token = token
+        self.webPage = webPage
+    }
+}
+
 /// One class to open on the member's Bookings tab, from a scanned QR code.
 public struct NativeClassOpenRequest: Equatable, Identifiable, Sendable {
     public let id = UUID()
@@ -153,8 +196,11 @@ public struct NativeClassOpenRequest: Equatable, Identifiable, Sendable {
 /// class or timetable once the person has signed in.
 @MainActor
 public final class NativeIncomingLinkRouter: ObservableObject {
-    /// Screens the app can show itself (the website decides the rest).
-    public static let appScreens = ["class", "schedule"]
+    /// Screens the app can show itself (the website decides the rest). The website offers "offer"
+    /// and "discount" only while the studio's new member look is on.
+    public static let appScreens = ["class", "schedule", "offer", "discount"]
+    /// Owners and instructors see an offer as members see it (read-only); everything else is the web page.
+    public static let staffScreens = ["offer"]
 
     @Published public private(set) var pendingLink: NativeIncomingLink?
     /// Resolved and waiting for a signed-in member.
@@ -168,11 +214,58 @@ public final class NativeIncomingLinkRouter: ObservableObject {
     @Published public private(set) var bookingsTabPending = false
     /// One class to open on the Bookings tab (consumed by the Bookings screen).
     @Published public var classRequest: NativeClassOpenRequest?
+    /// A special offer to show now, signed in or not (consumed by the host view).
+    @Published public var offerRequest: NativeOfferOpenRequest?
+    /// A discount code for the member's Shop, kept until the Shop takes it (takeDiscountCode).
+    @Published public private(set) var discountCodePending: String?
 
     private let client: NativeQrCodeLinkClientProtocol
+    private let defaults: UserDefaults?
 
-    public init(client: NativeQrCodeLinkClientProtocol = NativeQrCodeLinkClient()) {
+    public init(client: NativeQrCodeLinkClientProtocol = NativeQrCodeLinkClient(), defaults: UserDefaults? = .standard) {
         self.client = client
+        self.defaults = defaults
+    }
+
+    // MARK: An offer kept through sign-in
+
+    static let heldOfferKey = "CurrentNative.incomingLinks.offerAfterSignIn"
+    /// A held offer older than this is dropped (the person moved on).
+    static let heldOfferLifetime: TimeInterval = 2 * 60 * 60
+
+    private struct HeldOffer: Codable {
+        let request: NativeOfferOpenRequest
+        let at: Date
+    }
+
+    /// "Sign in to buy" on the offer screen: the offer comes back once someone is signed in, even
+    /// if the app is closed in between (for example while confirming a new account's email).
+    public func holdOfferForSignIn(_ request: NativeOfferOpenRequest, now: Date = Date()) {
+        guard let data = try? JSONEncoder().encode(HeldOffer(request: request, at: now)) else { return }
+        defaults?.set(data, forKey: Self.heldOfferKey)
+    }
+
+    /// The held offer, once (nil when none, or when it is too old).
+    func takeHeldOffer(now: Date = Date()) -> NativeOfferOpenRequest? {
+        guard let data = defaults?.data(forKey: Self.heldOfferKey) else { return nil }
+        defaults?.removeObject(forKey: Self.heldOfferKey)
+        guard let held = try? JSONDecoder().decode(HeldOffer.self, from: data),
+              now.timeIntervalSince(held.at) < Self.heldOfferLifetime else { return nil }
+        return held.request
+    }
+
+    /// Bumped after an offer is bought on the offer screen, so the member screens refresh their credits.
+    @Published public private(set) var offerPurchases = 0
+
+    public func offerPurchased() {
+        offerPurchases += 1
+    }
+
+    /// Called by the member Shop: the scanned discount code, once.
+    public func takeDiscountCode() -> String? {
+        let code = discountCodePending
+        discountCodePending = nil
+        return code
     }
 
     /// The lookup for the latest scan. The router owns it, so nothing in the view can cancel it.
@@ -205,6 +298,10 @@ public final class NativeIncomingLinkRouter: ObservableObject {
             webPage = url
             return
         }
+        if case .offer(let token, let page) = link {
+            offerRequest = NativeOfferOpenRequest(token: token, webPage: page)
+            return
+        }
         receive(link)
         lookup = Task { [weak self] in
             await self?.resolvePending(baseURL: baseURL, studioSubdomain: studioSubdomain, role: role)
@@ -222,13 +319,17 @@ public final class NativeIncomingLinkRouter: ObservableObject {
         pendingLink = nil
         guard case .qrCode(let code) = link else {
             if case .webPage(let url) = link { webPage = url }
+            if case .offer(let token, let page) = link { offerRequest = NativeOfferOpenRequest(token: token, webPage: page) }
             return
         }
         let fallback = link.webFallbackURL(baseURL: baseURL)
-        let screens = role == nil || role == .client ? Self.appScreens : []
+        let screens = role == nil || role == .client ? Self.appScreens : Self.staffScreens
         do {
             let result = try await client.open(baseURL: baseURL, code: code, studioSubdomain: studioSubdomain, screens: screens)
-            if result.open == "class" || result.open == "schedule" {
+            if result.open == "offer", let token = result.offerToken, NativeIncomingLink.isOfferToken(token) {
+                // Shown straight away, signed in or not: the screen asks for sign-in only to buy.
+                offerRequest = NativeOfferOpenRequest(token: token, webPage: Self.safeWebURL(result.webUrl, baseURL: baseURL) ?? fallback)
+            } else if result.open == "class" || result.open == "schedule" || (result.open == "discount" && result.promotionCode?.isEmpty == false) {
                 waitingToShow = result
             } else {
                 webPage = Self.safeWebURL(result.webUrl, baseURL: baseURL) ?? fallback
@@ -238,12 +339,18 @@ public final class NativeIncomingLinkRouter: ObservableObject {
         }
     }
 
-    /// Called by the signed-in app: members get the class or timetable, staff the web page.
+    /// Called by the signed-in app: members get the class, timetable or Shop, staff the web page.
+    /// An offer held through sign-in comes back here too.
     public func showWaiting(role: AppRole, baseURL: URL) {
+        if let held = takeHeldOffer() { offerRequest = held }
         guard let result = waitingToShow else { return }
         waitingToShow = nil
         guard role == .client else {
             webPage = Self.safeWebURL(result.webUrl, baseURL: baseURL)
+            return
+        }
+        if result.open == "discount", let code = result.promotionCode, !code.isEmpty {
+            discountCodePending = code
             return
         }
         bookingsTabRequest += 1

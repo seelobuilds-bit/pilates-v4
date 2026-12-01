@@ -379,6 +379,8 @@ public struct NativeAppHostView: View {
     @StateObject private var incomingLinks = NativeIncomingLinkRouter()
     /// A scanned code's web page (a special offer, a discount code), opened once the app is in front.
     @State private var incomingWebPage: URL?
+    /// A special offer to show on the app's offer screen once the app is in front and the login is known.
+    @State private var incomingOffer: NativeOfferOpenRequest?
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
     private let authClient: NativeBootstrapClientProtocol
@@ -574,7 +576,18 @@ public struct NativeAppHostView: View {
             incomingWebPage = page
             openIncomingWebPage()
         }
-        .onChange(of: scenePhase) { _, _ in openIncomingWebPage() }
+        .onChange(of: scenePhase) { _, _ in
+            openIncomingWebPage()
+            openIncomingOffer()
+        }
+        .onChange(of: incomingLinks.offerRequest) { _, request in
+            guard let request else { return }
+            incomingLinks.offerRequest = nil
+            incomingOffer = request
+            openIncomingOffer()
+        }
+        .onChange(of: sessionStore.role) { _, _ in openIncomingOffer() }
+        .onChange(of: configStore.lookSettled) { _, _ in openIncomingOffer() }
         .task {
             if let lockedStudioSubdomain {
                 studioSubdomain = lockedStudioSubdomain
@@ -631,6 +644,58 @@ public struct NativeAppHostView: View {
         }
 #else
         openURL(page)
+#endif
+    }
+
+    /// Shows a special offer on the app's own offer screen, over whatever is open. Signed out it shows
+    /// at once (the screen asks for sign-in only to buy); with a saved login it waits until the login
+    /// is confirmed, so a member never sees "Sign in to buy" by mistake.
+    private func openIncomingOffer() {
+        guard scenePhase == .active, let request = incomingOffer else { return }
+        let signedIn = sessionStore.token != nil
+        if signedIn, sessionStore.role == nil || !configStore.lookSettled { return }
+#if canImport(UIKit)
+        incomingOffer = nil
+        let context: NativeAuthenticatedContext? = sessionStore.token.map {
+            NativeAuthenticatedContext(
+                baseURL: configStore.baseURL,
+                token: $0,
+                studioSubdomain: sessionStore.studioSubdomain ?? studioSubdomain,
+                applePayConfiguration: applePayConfiguration
+            )
+        }
+        let subdomain = lockedStudioSubdomain ?? sessionStore.studioSubdomain ?? studioSubdomain
+        let baseURL = configStore.baseURL
+        let theme = configStore.theme
+        let router = incomingLinks
+        Task { @MainActor in
+            for _ in 0..<6 {
+                let shown = NativeOfferPresenter.present { dismiss in
+                    MemberOfferScreen(
+                        request: request,
+                        studioSubdomain: subdomain,
+                        baseURL: baseURL,
+                        context: context,
+                        theme: theme,
+                        onSignIn: {
+                            router.holdOfferForSignIn(request)
+                            dismiss()
+                        },
+                        onOpenWeb: { url in
+                            NativeOfferPresenter.dismissShown { router.webPage = url }
+                        },
+                        onPurchased: { router.offerPurchased() },
+                        onClose: dismiss
+                    )
+                }
+                if shown { return }
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+            router.webPage = request.webPage
+        }
+#else
+        incomingOffer = nil
+        incomingLinks.webPage = request.webPage
 #endif
     }
 

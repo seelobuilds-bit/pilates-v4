@@ -865,7 +865,8 @@ public final class ClientBookingsStore: ObservableObject {
         savePaymentMethod: Bool = false,
         recurringConsentAccepted: Bool = false,
         availableDate: Date = Date(),
-        gift: MobileGiftRecipient? = nil
+        gift: MobileGiftRecipient? = nil,
+        extras: MobileCreditPurchaseExtras = MobileCreditPurchaseExtras()
     ) async -> Bool {
         mutatingCardId = offer.id
         defer { mutatingCardId = nil }
@@ -880,7 +881,10 @@ public final class ClientBookingsStore: ObservableObject {
         do {
             // A gift keeps its own attempt per recipient, so Pay again for the same gift reuses the
             // same checkout, and a different recipient starts a fresh one (as on the booking page).
+            // A discount code gets its own attempt per check, so a payment never switches between
+            // the full and the discounted price.
             let attemptKey = gift.map { MemberGiftLogic.attemptKey(offerID: offer.id, recipient: $0) }
+                ?? extras.promotionAttemptId.map { "credit-purchase:\(offer.id):code:\($0)" }
                 ?? "credit-purchase:\(offer.id)"
             let purchaseAttemptID = attemptStore.attemptID(for: attemptKey)
             let returnURL = Self.nativeStripeReturnURL()
@@ -903,6 +907,8 @@ public final class ClientBookingsStore: ObservableObject {
                 let customerSavedMethodRequested =
                     !recurringPaymentRequested &&
                     (offer.option.customerSavedMethodAvailable == true || savePaymentMethod)
+                // `extras` is empty for every Shop purchase (the same body as always); it carries a
+                // special offer's link token or a checked discount code, as the booking page sends them.
                 response = try await client.purchaseCredits(
                     baseURL: baseURL,
                     bearerToken: token,
@@ -915,7 +921,8 @@ public final class ClientBookingsStore: ObservableObject {
                     savePaymentMethod: customerSavedMethodRequested,
                     recurringConsentAccepted:
                         recurringPaymentRequested || recurringConsentAccepted,
-                    nativeReturnUrl: returnURL
+                    nativeReturnUrl: returnURL,
+                    extras: extras
                 )
             }
 

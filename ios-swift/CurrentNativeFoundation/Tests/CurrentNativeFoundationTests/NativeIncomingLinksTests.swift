@@ -89,8 +89,11 @@ extension NativeIncomingLinksTests {
     // 1 Dec 2026: on a real iPhone a scan of an offer code opened the app and then nothing. Other
     // pages of the studio that reach the app are now shown inside it instead of being dropped.
     @Test func showsTheStudiosOtherPagesInsideTheApp() {
+        // Offer links now open the app's own offer screen (December 2026), keeping the page as the fallback.
         let offer = "https://www.thecurrent.app/reformed/book?offer=hfMePivz7CYTqrWE9zacAUI6&utm_source=qr"
-        #expect(parse(offer) == .webPage(URL(string: offer)!))
+        #expect(parse(offer) == .offer(token: "hfMePivz7CYTqrWE9zacAUI6", page: URL(string: offer)!))
+        let booking = "https://www.thecurrent.app/reformed/book?location=loc_1"
+        #expect(parse(booking) == .webPage(URL(string: booking)!))
         #expect(parse("https://www.thecurrent.app/reformed/q/k7q2mxp0") == .webPage(URL(string: "https://www.thecurrent.app/reformed/q/k7q2mxp0")!))
         // The app's own scheme becomes the same https page.
         #expect(parse("reformedpilates://www.thecurrent.app/reformed/book?offer=x") == .webPage(URL(string: "https://www.thecurrent.app/reformed/book?offer=x")!))

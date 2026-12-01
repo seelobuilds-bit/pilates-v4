@@ -124,7 +124,8 @@ final class MemberCheckoutFlow: ObservableObject {
         autoRenew: Bool,
         savePaymentMethod: Bool,
         recurringConsentAccepted: Bool,
-        gift: MobileGiftRecipient? = nil
+        gift: MobileGiftRecipient? = nil,
+        extras: MobileCreditPurchaseExtras = MobileCreditPurchaseExtras()
     ) async {
         guard !isWorking else { return }
         isWorking = true
@@ -140,7 +141,8 @@ final class MemberCheckoutFlow: ObservableObject {
             savePaymentMethod: savePaymentMethod,
             recurringConsentAccepted: recurringConsentAccepted,
             availableDate: availableDate,
-            gift: gift
+            gift: gift,
+            extras: extras
         )
         if let pendingPaymentSheet = store.pendingPaymentSheet {
             paymentSheetPayload = pendingPaymentSheet

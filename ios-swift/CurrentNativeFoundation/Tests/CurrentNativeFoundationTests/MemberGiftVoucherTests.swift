@@ -150,6 +150,33 @@ final class MemberGiftVoucherTests: XCTestCase {
         )
         XCTAssertEqual(body?["purchaseFor"] as? String, "self")
         XCTAssertNil(body?["giftRecipient"])
+        XCTAssertNil(body?["specialOfferToken"], "a Shop purchase never carries an offer token")
+        XCTAssertNil(body?["promotionCode"])
+    }
+
+    // The native offer screen (Dec 2026): the same route and body, plus the offer's link token.
+    func testOfferPurchaseSendsTheLinkTokenToTheBookingPagesRoute() async throws {
+        var body: [String: Any]?
+        var path: String?
+        GiftStubURLProtocol.requestHandler = { request in
+            path = request.url?.path
+            body = try JSONSerialization.jsonObject(with: Self.bodyData(for: request)) as? [String: Any]
+            return Self.response(for: request, json: #"{ "checkout": \#(Self.checkoutJSON(purpose: "CREDIT_PURCHASE")), "paymentId": "p" }"#)
+        }
+        let pack = offer("special-offer:offer_1", "pack", credits: 3, price: 5)
+        _ = try await makeClient().purchaseCredits(
+            baseURL: URL(string: "https://api.example.test")!, bearerToken: "t", studioSubdomain: "reformed",
+            locationId: pack.locationId, classTypeId: pack.classTypeId, option: pack.option,
+            purchaseAttemptId: "mobile_attempt_1234567890", autoRenew: false, savePaymentMethod: false,
+            recurringConsentAccepted: false, nativeReturnUrl: nil,
+            extras: MobileCreditPurchaseExtras(specialOfferToken: "SP7hjIUKy8uEAq4U3UaqG54o")
+        )
+        XCTAssertEqual(path, "/api/booking/reformed/create-credit-purchase-intent")
+        XCTAssertEqual(body?["specialOfferToken"] as? String, "SP7hjIUKy8uEAq4U3UaqG54o")
+        XCTAssertEqual(body?["purchaseFor"] as? String, "self")
+        XCTAssertEqual(body?["autoRenew"] as? Bool, false)
+        XCTAssertNil(body?["customerSavedMethodConsent"])
+        XCTAssertNil(body?["promotionCode"])
     }
 
     // MARK: Helpers

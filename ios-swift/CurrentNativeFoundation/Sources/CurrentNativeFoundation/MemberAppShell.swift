@@ -36,6 +36,8 @@ struct MemberAppShell: View {
     @State private var showGift = false
     @State private var showInbox = false
     @State private var didPickStartDay = false
+    /// A discount code from a scanned QR code: shown in the Shop and checked on the next purchase.
+    @State private var discountCode: String?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.nativeIncomingLinkRouter) private var incomingLinks
     @Environment(\.nativePushRegistrar) private var pushRegistrar
@@ -103,6 +105,8 @@ struct MemberAppShell: View {
                 store: bookings,
                 context: context,
                 availableDate: selectedDate,
+                discountCode: discountCode,
+                onDiscountUsed: { discountCode = nil },
                 onClose: { sheetOffer = nil }
             )
         }
@@ -152,6 +156,14 @@ struct MemberAppShell: View {
         // A scanned QR code or a tapped notification: the same requests the current screens answer.
         .onReceive(incomingLinks?.$bookingsTabPending.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { pending in
             if pending, incomingLinks?.takeBookingsTab() == true { tab = .book }
+        }
+        .onReceive(incomingLinks?.$discountCodePending.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { pending in
+            guard pending != nil, let code = incomingLinks?.takeDiscountCode() else { return }
+            discountCode = code
+            tab = .shop
+        }
+        .onReceive(incomingLinks?.$offerPurchases.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { count in
+            if count > 0 { Task { await reload(force: true); await plans.load() } }
         }
         .onReceive(incomingLinks?.$classRequest.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { request in
             guard let request else { return }
@@ -222,6 +234,8 @@ struct MemberAppShell: View {
                     sheetOffer = offer
                 },
                 giftVoucherURL: ClientBookingsLiveScreen.giftVoucherPageURL(baseURL: context.baseURL, studioSubdomain: context.studioSubdomain),
+                discountCode: discountCode,
+                onRemoveDiscount: { discountCode = nil },
                 onGift: {
                     MemberHaptics.tap()
                     showGift = true
@@ -1094,6 +1108,38 @@ private struct MemberBookScreen: View {
 
 // MARK: - Shop
 
+extension MemberShopScreen {
+    /// "Code LEAFLET10 is ready": the code from a scanned QR code, used on the next pack or membership.
+    func discountBanner(_ code: String) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            Image(systemName: "tag.fill")
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(palette.onBrand)
+                .frame(width: 38, height: 38)
+                .background(Circle().fill(palette.brand))
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Code \(code) is ready")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(palette.ink)
+                Text("Choose what to buy. We'll take the discount off before you pay.")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            Button(action: onRemoveDiscount) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(palette.muted)
+                    .frame(width: 30, height: 30)
+            }
+            .accessibilityLabel("Remove code")
+        }
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(palette.soft))
+    }
+}
+
 private struct MemberShopScreen: View {
     enum Group: String, CaseIterable, Identifiable {
         case memberships, packs, singles
@@ -1113,6 +1159,9 @@ private struct MemberShopScreen: View {
     let studioKey: String
     let onBuy: (NativeBookingOffer) -> Void
     let giftVoucherURL: URL?
+    /// A scanned discount code waiting for the next purchase (nil when none).
+    var discountCode: String? = nil
+    var onRemoveDiscount: () -> Void = {}
     /// Opens the in-app gift sheet. Used only when the server offers in-app gifts and something is giftable.
     let onGift: () -> Void
     let onRefresh: () async -> Void
@@ -1131,9 +1180,13 @@ private struct MemberShopScreen: View {
         studioKey: String,
         onBuy: @escaping (NativeBookingOffer) -> Void,
         giftVoucherURL: URL?,
+        discountCode: String? = nil,
+        onRemoveDiscount: @escaping () -> Void = {},
         onGift: @escaping () -> Void = {},
         onRefresh: @escaping () async -> Void
     ) {
+        self.discountCode = discountCode
+        self.onRemoveDiscount = onRemoveDiscount
         self.palette = palette
         self.snapshot = snapshot
         self.plans = plans
@@ -1185,6 +1238,10 @@ private struct MemberShopScreen: View {
                     .padding(.horizontal, 24)
 
                 wallet.padding(.horizontal, 24).padding(.top, 16)
+
+                if let discountCode {
+                    discountBanner(discountCode).padding(.horizontal, 16).padding(.top, 14)
+                }
 
                 if let message = plans.errorMessage, plans.snapshot == nil {
                     MemberNotice(message: message, palette: palette).padding(.top, 14)

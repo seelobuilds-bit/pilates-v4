@@ -2266,7 +2266,11 @@ export interface MobileStaffMoveBookingResponse {
 
 // What the website says to show for a scanned QR code (POST /api/mobile/qr/{code}).
 export interface MobileQrCodeOpenResponse {
-  open: "class" | "schedule" | "web"
+  open: "class" | "schedule" | "offer" | "discount" | "web"
+  /** With open "offer": the special offer's link token. */
+  offerToken?: string
+  /** With open "discount": the discount code to apply in the Shop. */
+  promotionCode?: string
   classSessionId?: string
   startsAt?: string | null
   locationId?: string | null

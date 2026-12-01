@@ -40,6 +40,23 @@ public struct MobileInAppGiftVouchers: Decodable, Equatable, Sendable {
     }
 }
 
+/// What a credit purchase carries besides the pack itself, sent exactly as the booking page sends it:
+/// a special offer's link token (the offer screen) or a discount code checked in the Shop.
+/// Empty for every other purchase, which then sends the same body as before.
+public struct MobileCreditPurchaseExtras: Equatable, Sendable {
+    public var specialOfferToken: String?
+    public var promotionCode: String?
+    public var promotionAttemptId: String?
+
+    public init(specialOfferToken: String? = nil, promotionCode: String? = nil, promotionAttemptId: String? = nil) {
+        self.specialOfferToken = specialOfferToken
+        self.promotionCode = promotionCode
+        self.promotionAttemptId = promotionAttemptId
+    }
+
+    public var isEmpty: Bool { specialOfferToken == nil && promotionCode == nil && promotionAttemptId == nil }
+}
+
 /// Who a gift voucher is for, sent exactly as the booking page sends it.
 public struct MobileGiftRecipient: Encodable, Equatable, Sendable {
     public let firstName: String
@@ -2030,6 +2047,21 @@ public protocol NativeFeatureClientProtocol: Sendable {
         paymentIntentId: String?,
         paymentId: String?
     ) async throws -> MobileCreditPurchaseCompletion
+    /// The same purchase as `purchaseCredits`, with a special offer's token or a discount code.
+    func purchaseCredits(
+        baseURL: URL,
+        bearerToken: String,
+        studioSubdomain: String,
+        locationId: String,
+        classTypeId: String,
+        option: MobileBookingOption,
+        purchaseAttemptId: String,
+        autoRenew: Bool,
+        savePaymentMethod: Bool,
+        recurringConsentAccepted: Bool,
+        nativeReturnUrl: String?,
+        extras: MobileCreditPurchaseExtras
+    ) async throws -> MobileCreditPurchaseResponse
     /// A gift voucher: the same purchase route as `purchaseCredits`, with `purchaseFor: "gift"`.
     func purchaseGiftCredits(
         baseURL: URL,
@@ -2075,6 +2107,37 @@ public protocol NativeFeatureClientProtocol: Sendable {
 }
 
 public extension NativeFeatureClientProtocol {
+    /// Clients without offer or discount support make plain purchases only.
+    func purchaseCredits(
+        baseURL: URL,
+        bearerToken: String,
+        studioSubdomain: String,
+        locationId: String,
+        classTypeId: String,
+        option: MobileBookingOption,
+        purchaseAttemptId: String,
+        autoRenew: Bool,
+        savePaymentMethod: Bool,
+        recurringConsentAccepted: Bool,
+        nativeReturnUrl: String?,
+        extras: MobileCreditPurchaseExtras
+    ) async throws -> MobileCreditPurchaseResponse {
+        guard extras.isEmpty else { throw URLError(.unsupportedURL) }
+        return try await purchaseCredits(
+            baseURL: baseURL,
+            bearerToken: bearerToken,
+            studioSubdomain: studioSubdomain,
+            locationId: locationId,
+            classTypeId: classTypeId,
+            option: option,
+            purchaseAttemptId: purchaseAttemptId,
+            autoRenew: autoRenew,
+            savePaymentMethod: savePaymentMethod,
+            recurringConsentAccepted: recurringConsentAccepted,
+            nativeReturnUrl: nativeReturnUrl
+        )
+    }
+
     /// Figures for any pair of days (YYYY-MM-DD, end on or after start), compared with the same number of days before.
     func fetchReports(baseURL: URL, bearerToken: String, startDate: String, endDate: String) async throws -> MobileReportsResponse {
         throw NativeBootstrapClientError.message("Picking your own dates is not available in this client.")
@@ -2376,11 +2439,42 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
         recurringConsentAccepted: Bool,
         nativeReturnUrl: String? = nil
     ) async throws -> MobileCreditPurchaseResponse {
+        try await purchaseCredits(
+            baseURL: baseURL,
+            bearerToken: bearerToken,
+            studioSubdomain: studioSubdomain,
+            locationId: locationId,
+            classTypeId: classTypeId,
+            option: option,
+            purchaseAttemptId: purchaseAttemptId,
+            autoRenew: autoRenew,
+            savePaymentMethod: savePaymentMethod,
+            recurringConsentAccepted: recurringConsentAccepted,
+            nativeReturnUrl: nativeReturnUrl,
+            extras: MobileCreditPurchaseExtras()
+        )
+    }
+
+    /// The booking page's own purchase route. A special offer token sells only that offer, at the
+    /// server's price for it; a discount code needs the attempt id it was checked with.
+    public func purchaseCredits(
+        baseURL: URL,
+        bearerToken: String,
+        studioSubdomain: String,
+        locationId: String,
+        classTypeId: String,
+        option: MobileBookingOption,
+        purchaseAttemptId: String,
+        autoRenew: Bool,
+        savePaymentMethod: Bool,
+        recurringConsentAccepted: Bool,
+        nativeReturnUrl: String?,
+        extras: MobileCreditPurchaseExtras
+    ) async throws -> MobileCreditPurchaseResponse {
         let url = baseURL.appending(
             path: "/api/booking/\(studioSubdomain)/create-credit-purchase-intent"
         )
-        let body = try JSONEncoder().encode(
-            CreditPurchasePayload(
+        var payload = CreditPurchasePayload(
                 locationId: locationId,
                 classTypeId: classTypeId,
                 bookingType: option.bookingType,
@@ -2400,7 +2494,10 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
                     ? .init(accepted: true, version: 1)
                     : nil
             )
-        )
+        payload.specialOfferToken = extras.specialOfferToken
+        payload.promotionCode = extras.promotionCode
+        payload.promotionAttemptId = extras.promotionAttemptId
+        let body = try JSONEncoder().encode(payload)
         return try await send(url: url, method: "POST", bearerToken: bearerToken, body: body)
     }
 
@@ -2841,6 +2938,11 @@ public struct NativeFeatureClient: NativeFeatureClientProtocol, Sendable {
         let recurringConsent: Consent?
         /// Only on a gift; left out of the body otherwise.
         var giftRecipient: MobileGiftRecipient? = nil
+        /// Only on a special offer bought from the offer screen; left out otherwise.
+        var specialOfferToken: String? = nil
+        /// Only with a discount code checked in the Shop; left out otherwise.
+        var promotionCode: String? = nil
+        var promotionAttemptId: String? = nil
     }
 
     private struct CreditPurchaseConfirmationPayload: Encodable {

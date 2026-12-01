@@ -657,10 +657,18 @@ struct MemberPurchaseSheet: View {
     let theme: StudioTheme
     @ObservedObject var store: ClientBookingsStore
     @StateObject private var flow: MemberCheckoutFlow
+    /// A discount code from a scanned QR code; checked against this purchase before paying.
+    let discountCode: String?
+    let onDiscountUsed: () -> Void
     let onClose: () -> Void
+    private let discountClient: NativeSpecialOfferClientProtocol
 
     @State private var autoRenew = false
     @State private var didAct = false
+    @State private var discount: MobilePromotionPreview?
+    @State private var discountAttemptID: String?
+    @State private var discountProblem: String?
+    @State private var checkingDiscount = false
 
     init(
         offer: NativeBookingOffer,
@@ -669,12 +677,18 @@ struct MemberPurchaseSheet: View {
         store: ClientBookingsStore,
         context: NativeAuthenticatedContext,
         availableDate: Date,
+        discountCode: String? = nil,
+        onDiscountUsed: @escaping () -> Void = {},
+        discountClient: NativeSpecialOfferClientProtocol = NativeSpecialOfferClient(),
         onClose: @escaping () -> Void
     ) {
         self.offer = offer
         self.palette = palette
         self.theme = theme
         self.store = store
+        self.discountCode = discountCode
+        self.onDiscountUsed = onDiscountUsed
+        self.discountClient = discountClient
         self.onClose = onClose
         _flow = StateObject(wrappedValue: MemberCheckoutFlow(store: store, context: context, availableDate: availableDate))
     }
@@ -683,8 +697,32 @@ struct MemberPurchaseSheet: View {
         offer.option.recurring || (offer.option.autoRenewAvailable && autoRenew)
     }
 
+    /// The price to pay: the server's discounted price when a scanned code was accepted.
     private var priceText: String {
-        MemberFormat.price(offer.option.price, currency: offer.option.currency)
+        if let discount {
+            return MemberFormat.price(MemberDiscountLogic.amount(discount.finalAmountMinor, currency: offer.option.currency), currency: offer.option.currency)
+        }
+        return MemberFormat.price(offer.option.price, currency: offer.option.currency)
+    }
+
+    /// Checks the scanned code against this purchase (nothing is held or charged).
+    private func checkDiscount() async {
+        guard let discountCode, discount == nil, discountProblem == nil,
+              let body = MemberDiscountLogic.previewBody(code: discountCode, offer: offer) else { return }
+        checkingDiscount = true
+        defer { checkingDiscount = false }
+        do {
+            discount = try await discountClient.previewDiscount(baseURL: flow.context.baseURL, bearerToken: flow.context.token, body: body)
+            discountAttemptID = MemberDiscountLogic.newAttemptID()
+        } catch {
+            let reason = (error as? LocalizedError)?.errorDescription ?? "It couldn't be checked."
+            discountProblem = "Code \(discountCode) can't be used for this. \(reason)"
+        }
+    }
+
+    private var purchaseExtras: MobileCreditPurchaseExtras {
+        guard let discount, let discountAttemptID else { return MobileCreditPurchaseExtras() }
+        return MobileCreditPurchaseExtras(promotionCode: discount.code, promotionAttemptId: discountAttemptID)
     }
 
     var body: some View {
@@ -722,7 +760,19 @@ struct MemberPurchaseSheet: View {
                 }
 
                 VStack(spacing: 0) {
-                    detailRow(MemberFormat.credits(offer.option.credits), value: priceText, strong: true)
+                    if let discount {
+                        detailRow(MemberFormat.credits(offer.option.credits), value: MemberFormat.price(offer.option.price, currency: offer.option.currency), strong: false)
+                        Divider().overlay(palette.line)
+                        detailRow(
+                            "Code \(discount.code)",
+                            value: "−" + MemberFormat.price(MemberDiscountLogic.amount(discount.discountAmountMinor, currency: offer.option.currency), currency: offer.option.currency),
+                            strong: false
+                        )
+                        Divider().overlay(palette.line)
+                        detailRow("Total today", value: priceText, strong: true)
+                    } else {
+                        detailRow(MemberFormat.credits(offer.option.credits), value: priceText, strong: true)
+                    }
                     Divider().overlay(palette.line)
                     detailRow("Use at", value: offer.locationName, strong: false)
                 }
@@ -753,27 +803,43 @@ struct MemberPurchaseSheet: View {
                 )
                 .padding(.top, 12)
 
+                if let discountProblem {
+                    Text(discountProblem + " You can still buy it at the full price.")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(palette.warn)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 4)
+                        .padding(.top, 10)
+                }
+
                 MemberSheetError(message: didAct ? store.errorMessage : nil, palette: palette)
                     .padding(.top, 10)
 
                 MemberPrimaryButton(
                     title: offer.option.recurring ? "Join for \(priceText)" : "Pay \(priceText)",
                     palette: palette,
-                    isWorking: flow.isWorking
+                    isWorking: flow.isWorking || checkingDiscount,
+                    isDisabled: checkingDiscount
                 ) {
                     didAct = true
                     MemberHaptics.tap()
+                    let extras = purchaseExtras
                     Task {
                         await flow.startCreditPurchase(
                             offer: offer,
                             autoRenew: offer.option.autoRenewAvailable && autoRenew,
                             savePaymentMethod: !recurringPaymentRequested && offer.option.customerSavedMethodAvailable == true,
-                            recurringConsentAccepted: recurringPaymentRequested
+                            recurringConsentAccepted: recurringPaymentRequested,
+                            extras: extras
                         )
                     }
                 }
                 .padding(.top, 14)
             }
+        }
+        .task { await checkDiscount() }
+        .onChange(of: flow.outcome) { _, outcome in
+            if outcome != nil, discount != nil { onDiscountUsed() }
         }
         .modifier(MemberSheetChrome(palette: palette))
         .modifier(MemberCheckoutCovers(flow: flow, theme: theme))
