@@ -11,6 +11,7 @@ import { CheckoutProvider } from "@/src/context/checkout-context"
 import { useIncomingLinks } from "@/src/hooks/use-incoming-links"
 import { isAllowedAppRoute, parseRequestedAppRoute, resolveActiveAppRouteRedirect, resolvePostLoginRoute, type AppRoute } from "@/src/lib/auth-routing"
 import { configurePushPresentation, routeFromPushPayload } from "@/src/lib/push"
+import { breezeConversationFromPush, requestBreezeOpen } from "@/src/lib/breeze-launch"
 import { getStudioThemeColors } from "@/src/lib/theme"
 import { isMemberNewLook } from "@/src/components/member/member-theme"
 import { SpecialOfferHost } from "@/src/components/member/special-offer-screen"
@@ -130,10 +131,14 @@ function RootNavigator() {
       const notificationId = response.notification.request.identifier
       if (handledNotificationIdRef.current === notificationId) return
 
-      const route = routeFromPushPayload(response.notification.request.content.data, routeContext)
+      const data = response.notification.request.content.data
+      const route = routeFromPushPayload(data, routeContext)
       if (!route || !isAllowedAppRoute(route)) return
 
       handledNotificationIdRef.current = notificationId
+      // "Breeze has finished": Breeze opens on that chat once the owner's screens are up (it shows nothing if Breeze is off).
+      const breezeChat = breezeConversationFromPush(data)
+      if (breezeChat) requestBreezeOpen(breezeChat)
       setPendingPushRoute(route)
     }
 
