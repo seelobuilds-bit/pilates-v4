@@ -244,8 +244,14 @@ struct BreezeChatScreen: View {
     let palette: MemberPalette
     let firstName: String
     let initialQuestion: String?
+    /// Whose permission to use AI this is (studio and owner), kept on this phone.
+    let studioKey: String
+    let userKey: String
     let onClose: () -> Void
 
+    @State private var consented = false
+    @State private var reportTurn: BreezeTurn?
+    @State private var thanked: String?
     @State private var draft = ""
     @State private var showChats = false
     @State private var report: URL?
@@ -263,6 +269,20 @@ struct BreezeChatScreen: View {
     ]
 
     var body: some View {
+        // Read straight from the phone, so a returning owner never sees this step flash by.
+        if consented || BreezeConsent.isGiven(studio: studioKey, user: userKey) {
+            chat
+        } else {
+            BreezeConsentView(palette: palette, firstName: firstName, onAllow: {
+                BreezeConsent.set(true, studio: studioKey, user: userKey)
+                MemberHaptics.success()
+                withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { consented = true }
+            }, onClose: onClose)
+            .onAppear { consented = BreezeConsent.isGiven(studio: studioKey, user: userKey) }
+        }
+    }
+
+    private var chat: some View {
         ZStack(alignment: .bottom) {
             palette.canvas.ignoresSafeArea()
             LinearGradient(colors: [palette.soft, palette.canvas], startPoint: .top, endPoint: .center)
@@ -279,6 +299,23 @@ struct BreezeChatScreen: View {
             }
         }
         .sheet(isPresented: $showChats) { chatsSheet }
+        .confirmationDialog("What's wrong with this answer?", isPresented: Binding(get: { reportTurn != nil }, set: { if !$0 { reportTurn = nil } }), titleVisibility: .visible) {
+            ForEach([("wrong", "It's wrong"), ("offensive", "It's offensive"), ("unsafe", "It's harmful or unsafe"), ("other", "Something else")], id: \.0) { reason in
+                Button(reason.1) {
+                    guard let turn = reportTurn else { return }
+                    reportTurn = nil
+                    Task {
+                        if await store.report(turn, reason: reason.0, note: nil) {
+                            MemberHaptics.success()
+                            thanked = turn.id
+                        }
+                    }
+                }
+            }
+            Button("Cancel", role: .cancel) { reportTurn = nil }
+        } message: {
+            Text("The CURRENT team will look at it and use it to make Breeze better.")
+        }
 #if canImport(QuickLook)
         .quickLookPreview($report)
 #endif
@@ -415,7 +452,9 @@ struct BreezeChatScreen: View {
                             openingReport: openingReport,
                             deciding: store.deciding,
                             onOpenFile: open,
-                            onDecide: { card, approve, money in Task { await store.decide(card, approve: approve, moneyConfirmed: money) } }
+                            onDecide: { card, approve, money in Task { await store.decide(card, approve: approve, moneyConfirmed: money) } },
+                            reported: store.reported.contains(turn.id) || thanked == turn.id,
+                            onReport: store.runId(for: turn) == nil ? nil : { reportTurn = turn }
                         )
                         .id(turn.id)
                     }
@@ -565,6 +604,19 @@ struct BreezeChatScreen: View {
                     }
                 }
             }
+            .safeAreaInset(edge: .bottom) {
+                Button(role: .destructive) {
+                    BreezeConsent.set(false, studio: studioKey, user: userKey)
+                    showChats = false
+                    onClose()
+                } label: {
+                    Text("Stop Breeze using AI")
+                        .font(.system(size: 14.5, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                }
+                .background(.bar)
+            }
             .navigationTitle("Chats with Breeze")
 #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -632,6 +684,8 @@ struct BreezeAnswerView: View {
     let deciding: Set<String>
     let onOpenFile: (BreezeFile) -> Void
     let onDecide: (BreezeCard, Bool, Bool) -> Void
+    var reported = false
+    var onReport: (() -> Void)?
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -663,6 +717,24 @@ struct BreezeAnswerView: View {
                 }
                 ForEach(turn.actions) { card in
                     BreezeApproveCard(card: card, palette: palette, isWorking: deciding.contains(card.id), onDecide: onDecide)
+                }
+                if !turn.isRunning, !turn.answer.isEmpty {
+                    if reported {
+                        Label("Thanks, the CURRENT team will look at it.", systemImage: "checkmark")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(palette.muted)
+                    } else if let onReport {
+                        Button {
+                            MemberHaptics.select()
+                            onReport()
+                        } label: {
+                            Label("Report", systemImage: "flag")
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundStyle(palette.muted)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Report this answer")
+                    }
                 }
             }
             Spacer(minLength: 12)
@@ -1040,4 +1112,97 @@ struct BreezeSafariView: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
 }
 #endif
+#endif
+
+#if canImport(SwiftUI)
+/// Asked once, before Breeze is first used on this phone: what is sent, and to whom.
+struct BreezeConsentView: View {
+    let palette: MemberPalette
+    let firstName: String
+    let onAllow: () -> Void
+    let onClose: () -> Void
+
+    @State private var showPolicy = false
+
+    var body: some View {
+        ZStack {
+            palette.canvas.ignoresSafeArea()
+            LinearGradient(colors: [palette.soft, palette.canvas], startPoint: .top, endPoint: .center).ignoresSafeArea()
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    Spacer()
+                    Button(action: onClose) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(palette.ink)
+                            .frame(width: 40, height: 40)
+                            .background(Circle().fill(palette.card))
+                    }
+                    .accessibilityLabel("Not now")
+                }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        BreezeOrb(palette: palette, size: 96)
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 8)
+                        Text(firstName.isEmpty ? "Before we start" : "Before we start, \(firstName)")
+                            .font(.system(size: 28, weight: .heavy))
+                            .foregroundStyle(palette.ink)
+                        point("sparkles", "Breeze uses AI from **Anthropic**, an AI company, to answer you.")
+                        point("arrow.up.doc", "When you ask something, your question and the studio information needed to answer it (for example classes, bookings, client names and payments) are sent securely to Anthropic to work out the answer.")
+                        point("hand.raised", "Breeze can only get changes ready. Nothing changes and no money moves until you tap Approve.")
+                        point("flag", "If an answer looks wrong, tap Report under it and the CURRENT team will look.")
+                        Button {
+                            showPolicy = true
+                        } label: {
+                            Label("Read the privacy policy", systemImage: "lock.shield")
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundStyle(palette.deep)
+                        }
+                        .padding(.top, 4)
+                    }
+                    .padding(.bottom, 20)
+                }
+                VStack(spacing: 10) {
+                    Button(action: onAllow) {
+                        Text("Allow and continue")
+                            .font(.system(size: 17, weight: .bold))
+                            .foregroundStyle(palette.onBrand)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 16)
+                            .background(Capsule().fill(palette.brand))
+                    }
+                    Button(action: onClose) {
+                        Text("Not now")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(palette.muted)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                    }
+                }
+            }
+            .padding(.horizontal, 22)
+            .padding(.vertical, 10)
+        }
+#if canImport(SafariServices) && canImport(UIKit)
+        .sheet(isPresented: $showPolicy) {
+            BreezeSafariView(url: BreezeConsent.privacyPolicyURL).ignoresSafeArea()
+        }
+#endif
+    }
+
+    private func point(_ symbol: String, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: symbol)
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(palette.deep)
+                .frame(width: 34, height: 34)
+                .background(Circle().fill(palette.soft))
+            Text(.init(text))
+                .font(.system(size: 16))
+                .foregroundStyle(palette.ink)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
 #endif
