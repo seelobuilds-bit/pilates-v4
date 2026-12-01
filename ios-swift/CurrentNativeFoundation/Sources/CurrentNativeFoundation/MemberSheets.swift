@@ -6,7 +6,7 @@ import SwiftUI
 // and one thing to buy (a pack, a membership, a single class).
 
 /// Sizes a bottom sheet to what is inside it, up to nearly full height.
-private struct MemberSheetChrome: ViewModifier {
+struct MemberSheetChrome: ViewModifier {
     let palette: MemberPalette
     @State private var contentHeight: CGFloat = 420
 
@@ -33,7 +33,7 @@ private struct MemberSheetChrome: ViewModifier {
 }
 
 /// The tick, the headline and the "Done" button after a booking or purchase.
-private struct MemberDoneView: View {
+struct MemberDoneView: View {
     let title: String
     let line1: String
     let line2: String
@@ -139,7 +139,7 @@ private struct MemberConsentBlock: View {
 }
 
 /// One way to pay, with a round tick when it is the chosen one.
-private struct MemberChoiceRow: View {
+struct MemberChoiceRow: View {
     let title: String
     let subtitle: String
     let isSelected: Bool
@@ -194,7 +194,7 @@ private struct MemberChoiceRow: View {
     }
 }
 
-private struct MemberSheetError: View {
+struct MemberSheetError: View {
     let message: String?
     let palette: MemberPalette
 

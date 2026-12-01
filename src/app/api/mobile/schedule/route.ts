@@ -33,6 +33,7 @@ import { loadBookingPageFeatures } from "@/lib/booking-page-features"
 import { isStudioFeatureOn } from "@/lib/studio-features/store"
 import { loadStaffSessionCounts, staffClassPhoto } from "@/lib/staff-app-schedule"
 import { parseGiftCreditConfig } from "@/lib/gift-credit-config"
+import { appGiftVoucherSettings } from "@/lib/gift-voucher-app-settings"
 import { classEventSettingsFromConfig } from "@/lib/class-event-settings"
 import { loadHiddenEventClassTypeIds } from "@/lib/class-event-visibility"
 import { applyEventToMobileBookingAction } from "@/lib/mobile-event-booking-action"
@@ -402,6 +403,9 @@ export async function GET(request: NextRequest) {
       buyCreditsOnlyEnabled: bookingSettings.buyCreditsOnlyEnabled,
       // The apps show "Gift vouchers" (the booking page's ?gift=1) when the studio sells them.
       giftVouchersEnabled: giftSettings.enabled && (giftSettings.allowSingleCredits || giftSettings.allowClassPacks),
+      // Newer apps sell the gift in the app (same purchase route as the booking page) when this is
+      // here; without it they keep opening ?gift=1.
+      inAppGiftVouchers: appGiftVoucherSettings(giftSettings),
       publicAvailabilityDisplay: bookingSettings.publicAvailabilityDisplay,
       lowAvailabilityThreshold: bookingSettings.lowAvailabilityThreshold,
       bookingStartDate: bookingSettings.bookingStartDate,

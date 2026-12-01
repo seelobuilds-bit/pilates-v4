@@ -190,8 +190,9 @@ export default function AppLayout() {
               ? undefined
               : null,
           tabBarIcon: ({ color, size }) => <Ionicons name="chatbubble-ellipses" color={color} size={size} />,
-          // New member look: opened from Home's message button, full screen, with a way back.
+          // New member look: opened from Home's message button, full screen; the screen draws its own top with a way back.
           ...(memberLook ? {
+            headerShown: false,
             headerLeft: () => (
               <Pressable
                 accessibilityRole="button"

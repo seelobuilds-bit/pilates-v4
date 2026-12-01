@@ -15,6 +15,7 @@ import { durationMinutes, greeting, hasStarted, longDay, relativeDay, remainingS
 import { haptic, memberAppSettings, memberShadow, memberTabBarSpace, memberType, classPhoto, rgba, useMemberTheme, type MemberTheme } from "./member-theme"
 import { InlineError, Thumb } from "./member-ui"
 import { useMemberBooking } from "./use-member-booking"
+import { useMemberInboxDot } from "./member-messages"
 
 type LiveReferral = Extract<MobileReferralResponse, { live: true }>
 
@@ -28,6 +29,7 @@ export function MemberHome() {
   const { refresh, loading, upcoming, lookahead, effectiveLocation, error, openClass } = booking
   const photos = memberAppSettings(bootstrap).photos
   const inboxEnabled = bootstrap?.features?.inboxEnabled !== false
+  const inboxDot = useMemberInboxDot(inboxEnabled)
   const logoUrl = bootstrap?.brandingFoundation?.branding?.logoUrl || null
   const studioName = getStudioAppDisplayName(bootstrap?.studio?.name || user?.studio?.name || mobileConfig.studioName)
   const [logoFailed, setLogoFailed] = useState(false)
@@ -69,9 +71,10 @@ export function MemberHome() {
       {logoUrl && !logoFailed
         ? <Image source={{ uri: logoUrl }} contentFit="contain" contentPosition="left" style={{ width: 170, height: 54 }} accessibilityLabel={studioName} onError={() => setLogoFailed(true)} />
         : <Text accessibilityRole="header" numberOfLines={1} style={{ flex: 1, color: theme.text, fontSize: 26, fontWeight: "800", letterSpacing: -1.1 }}>{studioName}</Text>}
-      {inboxEnabled && <Pressable accessibilityRole="button" accessibilityLabel="Messages" onPress={() => { haptic.tap(); router.push("/(app)/inbox" as never) }}
+      {inboxEnabled && <Pressable accessibilityRole="button" accessibilityLabel={inboxDot ? "Messages, new message" : "Messages"} onPress={() => { haptic.tap(); router.push("/(app)/inbox" as never) }}
         style={[styles.roundButton, { backgroundColor: theme.surface }, memberShadow.card]}>
         <Ionicons name="chatbubble-outline" size={22} color={theme.text} />
+        {inboxDot && <View style={[styles.inboxDot, { borderColor: theme.surface }]} />}
       </Pressable>}
     </View>
 
@@ -175,6 +178,7 @@ function PickCard({ item, photo, theme, onPress }: { item: MobileScheduleItem; p
 const styles = StyleSheet.create({
   topRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, paddingHorizontal: 24, minHeight: 46 },
   roundButton: { width: 46, height: 46, borderRadius: 23, alignItems: "center", justifyContent: "center" },
+  inboxDot: { position: "absolute", top: 8, right: 8, width: 11, height: 11, borderRadius: 6, borderWidth: 2, backgroundColor: "#D33D29" },
   hero: { marginTop: 20, marginHorizontal: 24, borderRadius: 30, overflow: "hidden", justifyContent: "flex-end" },
   heroChip: { position: "absolute", top: 16, left: 16, paddingVertical: 8, paddingHorizontal: 13, borderRadius: 16 },
   heroText: { padding: 20, paddingTop: 70, gap: 5 },
