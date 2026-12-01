@@ -9,7 +9,7 @@ import { getClientCreditSummary } from "@/lib/location-scoped-credits"
 import { createClientCreditSnapshot } from "@/lib/client-credit-snapshot"
 import { privateJson } from "@/lib/private-api-response"
 import { getAppBaseUrl } from "@/lib/studio-links"
-import { loadMemberAppSettings } from "@/lib/member-app-settings"
+import { loadMemberAppSettings, loadStaffAppSettings } from "@/lib/member-app-settings"
 
 export async function GET(request: NextRequest) {
   try {
@@ -117,7 +117,7 @@ export async function GET(request: NextRequest) {
     const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59)
 
     if (decoded.role === "OWNER") {
-      const [activeClients, todayBookings, upcomingClasses] = await Promise.all([
+      const [activeClients, todayBookings, upcomingClasses, staffApp] = await Promise.all([
         db.client.count({
           where: {
             studioId: studio.id,
@@ -136,6 +136,7 @@ export async function GET(request: NextRequest) {
             startTime: { gte: now },
           },
         }),
+        loadStaffAppSettings(studio.id),
       ])
 
       return privateJson({
@@ -144,6 +145,7 @@ export async function GET(request: NextRequest) {
         brandingFoundation: sharedBootstrap.brandingFoundation,
         features: sharedBootstrap.features,
         links: sharedBootstrap.links,
+        staffApp,
         metrics: {
           activeClients,
           todayBookings,
@@ -158,7 +160,7 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({ error: "Teacher session invalid" }, { status: 401 })
       }
 
-      const [todayClasses, upcomingClasses, activeStudents] = await Promise.all([
+      const [todayClasses, upcomingClasses, activeStudents, staffApp] = await Promise.all([
         db.classSession.count({
           where: {
             studioId: studio.id,
@@ -180,6 +182,7 @@ export async function GET(request: NextRequest) {
             status: { in: ["CONFIRMED", "COMPLETED"] },
           },
         }),
+        loadStaffAppSettings(studio.id),
       ])
 
       return privateJson({
@@ -188,6 +191,7 @@ export async function GET(request: NextRequest) {
         brandingFoundation: sharedBootstrap.brandingFoundation,
         features: sharedBootstrap.features,
         links: sharedBootstrap.links,
+        staffApp,
         metrics: {
           todayClasses,
           upcomingClasses,
