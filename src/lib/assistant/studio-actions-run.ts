@@ -132,7 +132,10 @@ function maskPrivate(value: unknown, kept: KeptValues, key = ""): unknown {
     for (const [childKey, child] of Object.entries(value as Record<string, unknown>)) out[childKey] = maskPrivate(child, kept, childKey)
     return out
   }
-  if ((PRIVATE_KEY.test(key) && (typeof value === "string" || typeof value === "number")) || (typeof value === "string" && EMAIL_IN_TEXT.test(value))) {
+  // Big blobs (an image stored inline, a long HTML email) are kept the same way: Breeze doesn't
+  // need to read them, and they go back unchanged.
+  const blob = typeof value === "string" && (value.startsWith("data:") || value.length > 1500)
+  if (blob || (PRIVATE_KEY.test(key) && (typeof value === "string" || typeof value === "number")) || (typeof value === "string" && EMAIL_IN_TEXT.test(value))) {
     if (value === "") return value
     const token = `«kept:${kept.size + 1}»`
     kept.set(token, value)
