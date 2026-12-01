@@ -59,7 +59,7 @@ struct StaffFiguresScreen: View {
         .refreshable { await store.load(days: days) }
         .background(palette.canvas.ignoresSafeArea())
         .staffHidesNavigationBar(role == .owner)
-        .navigationTitle(role == .owner ? "" : "Your figures")
+        .navigationTitle("")
 #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
 #endif

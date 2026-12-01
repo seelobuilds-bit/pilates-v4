@@ -39,8 +39,4 @@ export async function loadStaffSessionCounts(studioId: string, sessionIds: strin
   return counts
 }
 
-/** The class's own photo for the team look: https only, otherwise null. */
-export function staffClassPhoto(imageUrl: string | null | undefined): string | null {
-  const value = String(imageUrl || "").trim()
-  return /^https:\/\//i.test(value) ? value : null
-}
+export { staffClassPhoto } from "@/lib/staff-app-photo"
