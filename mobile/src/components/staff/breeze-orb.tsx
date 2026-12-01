@@ -27,6 +27,9 @@ export function BreezeOrb({ size, color, thinking = false, still = false }: { si
   const uri = useMemo(() => orbDataUri(color), [color])
   const shades = useMemo(() => orbShades(color), [color])
   const [drawFailed, setDrawFailed] = useState(false)
+  // The eyes wait for the ball, so they never float on their own while it is drawn.
+  const [drawn, setDrawn] = useState(false)
+  const eyesOn = drawn || drawFailed
   const float = useRef(new Animated.Value(0)).current
   const blink = useRef(new Animated.Value(1)).current
   const glow = useRef(new Animated.Value(0)).current
@@ -80,9 +83,9 @@ export function BreezeOrb({ size, color, thinking = false, still = false }: { si
           <LinearGradient colors={[shades.light, shades.mid, shades.dark]} locations={[0, 0.6, 1]} start={{ x: 0.2, y: 0.1 }} end={{ x: 0.85, y: 0.95 }} style={StyleSheet.absoluteFill} />
           <View style={{ position: "absolute", left: 10 * unit, top: 8 * unit, width: 26 * unit, height: 14 * unit, borderRadius: 13 * unit, backgroundColor: "rgba(255,255,255,0.28)", transform: [{ rotate: "-28deg" }] }} />
         </View>
-        : <Image source={{ uri }} style={{ width: size, height: size }} contentFit="contain" cachePolicy="memory" onError={() => setDrawFailed(true)} />}
-      <Animated.View style={[eye, styles.eye, { left: 35.5 * unit, top: 38 * unit, transform: [{ scaleY: blink }] }]} />
-      <Animated.View style={[eye, styles.eye, { left: 54 * unit, top: 38 * unit, transform: [{ scaleY: blink }] }]} />
+        : <Image source={{ uri }} style={{ width: size, height: size }} contentFit="contain" cachePolicy="memory" onLoad={() => setDrawn(true)} onError={() => setDrawFailed(true)} />}
+      {eyesOn && <Animated.View style={[eye, styles.eye, { left: 35.5 * unit, top: 38 * unit, transform: [{ scaleY: blink }] }]} />}
+      {eyesOn && <Animated.View style={[eye, styles.eye, { left: 54 * unit, top: 38 * unit, transform: [{ scaleY: blink }] }]} />}
     </Animated.View>
   </View>
 }
