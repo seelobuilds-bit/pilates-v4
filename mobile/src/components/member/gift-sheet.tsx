@@ -6,7 +6,7 @@ import type { MobileCreditPurchaseConfirmation, MobileGiftRecipient } from "@/sr
 import { GIFT_MESSAGE_LIMIT, cleanGiftRecipient, giftClaimWindowText, giftRecipientProblem } from "./gift-logic"
 import { creditsText } from "./member-format"
 import { haptic, memberShadow, memberType, rgba, useMemberTheme, type MemberTheme } from "./member-theme"
-import { BigButton, InlineError, MemberSheet, RadioRow, SuccessTick } from "./member-ui"
+import { BigButton, InlineError, MemberSheet, RadioRow, SuccessTick, useMemberSheetReveal } from "./member-ui"
 import { useMemberBooking } from "./use-member-booking"
 
 type Step = "choose" | "details" | "review"
@@ -148,9 +148,10 @@ function Header({ theme, kicker, title, sub }: { theme: MemberTheme; kicker: str
 function Field({ theme, label, value, onChange, hint, multiline, ...input }: {
   theme: MemberTheme; label: string; value: string; onChange: (value: string) => void; hint?: string; multiline?: boolean
 } & Pick<React.ComponentProps<typeof TextInput>, "autoCapitalize" | "keyboardType" | "maxLength" | "autoComplete" | "textContentType">) {
+  const reveal = useMemberSheetReveal()
   return <View style={[styles.field, { backgroundColor: theme.surface }, memberShadow.card]}>
     <Text style={{ color: theme.muted, fontSize: 13, fontWeight: "600" }}>{label}</Text>
-    <TextInput accessibilityLabel={label} value={value} onChangeText={onChange} multiline={multiline} autoCorrect={false}
+    <TextInput accessibilityLabel={label} value={value} onChangeText={onChange} onFocus={reveal} multiline={multiline} autoCorrect={false}
       placeholderTextColor={theme.muted} style={[styles.input, { color: theme.text }, multiline && { minHeight: 72, textAlignVertical: "top" }]} {...input} />
     {!!hint && <Text style={{ color: theme.muted, fontSize: 12, textAlign: "right" }}>{hint}</Text>}
   </View>
