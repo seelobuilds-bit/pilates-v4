@@ -1,8 +1,9 @@
-/// <reference path="../../src/types/next-auth.d.ts" />
 import assert from "node:assert/strict"
 import { readdirSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 import type { Session } from "next-auth"
+// The app's own sign-in fields (a type-only import, so nothing loads at run time).
+import type {} from "../../src/types/next-auth"
 import { mobileOwnerSessionOverride, runAsMobileOwner } from "../../src/lib/mobile-owner-session"
 import { breezeFinishedPush, breezeReportMessage, mobileBreezeFileUrl } from "../../src/lib/mobile-breeze"
 
