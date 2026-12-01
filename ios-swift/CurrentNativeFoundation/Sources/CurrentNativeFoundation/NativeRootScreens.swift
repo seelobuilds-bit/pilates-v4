@@ -29,6 +29,7 @@ struct OwnerScheduleRootScreen: View {
                                 }
                             }
                         }
+                        .contentMargins(.vertical, 0, for: .scrollContent) // side-scrolling rows never take the tab bar's bottom space
                     }
                 }
 
@@ -885,6 +886,7 @@ struct ClassFlowsRootScreen: View {
                             }
                         }
                     }
+                    .contentMargins(.vertical, 0, for: .scrollContent) // side-scrolling rows never take the tab bar's bottom space
                 }
 
                 NativeSection(title: "Flows", theme: theme) {

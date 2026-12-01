@@ -586,6 +586,7 @@ private struct MemberHomeScreen: View {
                         .padding(.horizontal, 24)
                         .padding(.vertical, 6)
                     }
+                    .contentMargins(.vertical, 0, for: .scrollContent) // side-scrolling rows never take the tab bar's bottom space
                 }
 
                 if upcoming.count > 1 {
@@ -1029,6 +1030,7 @@ private struct MemberBookScreen: View {
                 }
                 .padding(.horizontal, 20)
             }
+            .contentMargins(.vertical, 0, for: .scrollContent) // side-scrolling rows never take the tab bar's bottom space
             .onChange(of: selectedDate) { _, date in
                 withAnimation(.easeInOut(duration: 0.25)) {
                     proxy.scrollTo(calendar.startOfDay(for: date), anchor: .center)
