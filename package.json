@@ -432,6 +432,7 @@
     "test:vault-folders": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/vault-folders-logic.ts",
     "test:studio-assistant": "node scripts/gen-breeze-route-loaders.mjs --check && npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/studio-assistant-logic.ts && npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' src/lib/assistant/catalogue/catalogue.test.ts",
     "test:ads-content-library": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/ads-content-library-logic.ts",
+    "test:mobile-breeze": "npx ts-node -r tsconfig-paths/register --compiler-options '{\"module\":\"CommonJS\",\"baseUrl\":\".\"}' scripts/tests/mobile-breeze-logic.ts",
     "test:staff-app-new-look": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/staff-app-new-look-logic.ts",
     "test:vault-video-copies": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/vault-video-copies-logic.ts",
     "test:app-store-readiness": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/app-store-readiness-artifacts-logic.ts",
