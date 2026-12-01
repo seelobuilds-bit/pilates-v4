@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { parseAssistantInline, parseAssistantMarkdown } from "../../src/lib/assistant/markdown"
 import { addAssistantUsage, assistantCostMicroUsd, assistantMonthlyCapMicroUsd, emptyAssistantUsage, isAssistantCapReached, microUsdToUsd } from "../../src/lib/assistant/pricing"
 import { ReportSpecSchema } from "../../src/lib/assistant/report-spec"
-import { assistantModelFor, pickAssistantTier } from "../../src/lib/assistant/routing"
+import { ASSISTANT_TIERS, assistantModelFor, pickAssistantTier } from "../../src/lib/assistant/routing"
 import { headlineFields, isSafeAssistantLink, toAssistantJson, trimForAssistant } from "../../src/lib/assistant/shape"
 import { WORKING_NOTE_MAX_CHARS, createStepTextGate } from "../../src/lib/assistant/working-notes"
 import { STUDIO_ACTIONS } from "../../src/lib/assistant/catalogue/actions"
@@ -132,6 +132,11 @@ for (const act of ["Cancel tomorrow's 7am reformer", "Add 5 credits for Mary Byr
 assert.equal(pickAssistantTier("go ahead", ["Cancel tomorrow's 7am reformer"]), "act")
 assert.equal(assistantModelFor("quick", {}), "claude-sonnet-5-5")
 assert.equal(assistantModelFor("deep", {}), "claude-opus-5-5")
+// Charlie's settings (1 Dec 2026): questions Sonnet high, jobs Opus medium, reports Opus high.
+assert.deepEqual(
+  Object.fromEntries(Object.entries(ASSISTANT_TIERS).map(([tier, spec]) => [tier, `${spec.model} ${spec.effort}`])),
+  { quick: "claude-sonnet-5-5 high", act: "claude-opus-5-5 medium", deep: "claude-opus-5-5 high" }
+)
 assert.equal(assistantModelFor("deep", { ASSISTANT_MODEL: "claude-haiku-5-5" }), "claude-haiku-5-5")
 assert.ok(assistantCostMicroUsd("claude-sonnet-5-5", usage) < assistantCostMicroUsd("claude-opus-5-5", usage))
 
