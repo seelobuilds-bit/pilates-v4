@@ -7,6 +7,8 @@ import { resolveMembershipCreditProjection } from "@/app/api/booking/[subdomain]
 import { getClientCreditSummary } from "@/lib/location-scoped-credits"
 import { createClientCreditSnapshot } from "@/lib/client-credit-snapshot"
 
+const FINISHED_PLAN_STATUSES = ["expired", "cancelled", "canceled"] as const
+
 export async function GET(request: NextRequest) {
   try {
     const auth = await resolveMobileStudioAuthContext(request.headers.get("authorization"))
@@ -23,6 +25,33 @@ export async function GET(request: NextRequest) {
         where: {
           studioId: auth.studio.id,
           clientId,
+          // Only what the member still has. Finished passes and memberships (thousands of old
+          // imported ones) buried the Shop.
+          AND: [
+            // A cancelled plan stays until its last period ends.
+            {
+              OR: [
+                { status: { notIn: [...FINISHED_PLAN_STATUSES] } },
+                { status: { in: ["cancelled", "canceled"] }, currentIntervalEnd: { gt: now } },
+              ],
+            },
+            // A class pass counts only while it has classes left on it: hundreds of imported
+            // passes still say "active" with nothing left. The credit total is unaffected.
+            {
+              OR: [
+                { kind: { not: "PACK" } },
+                {
+                  creditGrants: {
+                    some: {
+                      status: "ACTIVE",
+                      remainingCredits: { gt: 0 },
+                      OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+                    },
+                  },
+                },
+              ],
+            },
+          ],
         },
         orderBy: [{ status: "asc" }, { updatedAt: "desc" }],
         select: {
