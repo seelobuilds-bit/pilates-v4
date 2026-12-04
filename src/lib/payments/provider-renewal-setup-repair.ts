@@ -1,6 +1,8 @@
 import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
+import { lockClientCreditGrantTransition } from "@/lib/location-scoped-credits"
 import { verifyAndPersistRecurringAuthority } from "./provider-booking-finalization"
+import { loadRecurringScope, stopReplacedRecurringPlan } from "./recurring-scope-takeover"
 import { readRenewalSetupStudioDecision } from "./renewal-setup-decision"
 
 export { readRenewalSetupStudioDecision } from "./renewal-setup-decision"
@@ -13,10 +15,26 @@ export { readRenewalSetupStudioDecision } from "./renewal-setup-decision"
 // payment, now that every renewable method is accepted, and switches renewal
 // on exactly as a normal purchase would have. It reads from the payment
 // provider but never charges anyone.
+//
+// Since Dec 2026 it also repairs a purchase whose renewal was switched off at
+// checkout because an older membership of the same kind looked like a
+// duplicate (identity activationState "BLOCKED_DUPLICATE_SCOPE"). Once no
+// older plan is still renewing, the new one takes over, exactly as a purchase
+// does today (see recurring-scope-takeover.ts).
+//
+// Both kinds check the member's other plans first, so switching renewal on
+// can never make two plans renew for the same thing.
 
 export const RENEWAL_SETUP_REPAIR_SOURCE = "provider_initial_recurring_setup_pending"
 export const RENEWAL_SETUP_REPAIR_MAX_ATTEMPTS = 3
+// Raised when a fix lands that could make earlier failed tries succeed, so
+// plans that used up their tries get a fresh set. Round 2 (Dec 2026): a
+// returning member's saved card permission now carries over to a new purchase.
+export const RENEWAL_SETUP_REPAIR_ROUND = 2
 const RETRY_AFTER_MS = 6 * 60 * 60 * 1000
+// How often a plan still waiting for an older one to finish is looked at again.
+const SCOPE_RECHECK_AFTER_MS = 60 * 60 * 1000
+const BLOCKED_DUPLICATE_STATE = "BLOCKED_DUPLICATE_SCOPE"
 
 // A membership whose paid period has already ended can only renew by being
 // charged now. That is a studio decision, so it stays off until it is made,
@@ -34,11 +52,90 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 export function readRenewalSetupRepairState(metadata: Prisma.JsonValue | null): RepairState {
   const state = isRecord(metadata) && isRecord(metadata.renewalSetupRepair) ? metadata.renewalSetupRepair : null
+  // Tries from an earlier round do not count against this one.
+  const round = typeof state?.round === "number" ? state.round : 1
+  const thisRound = round === RENEWAL_SETUP_REPAIR_ROUND
   return {
-    attempts: typeof state?.attempts === "number" ? state.attempts : 0,
-    lastAttemptAt: typeof state?.lastAttemptAt === "string" ? state.lastAttemptAt : null,
+    attempts: thisRound && typeof state?.attempts === "number" ? state.attempts : 0,
+    lastAttemptAt: thisRound && typeof state?.lastAttemptAt === "string" ? state.lastAttemptAt : null,
     lastError: typeof state?.lastError === "string" ? state.lastError : null,
   }
+}
+
+function readLastScopeCheckAt(metadata: Prisma.JsonValue | null) {
+  const state = isRecord(metadata) && isRecord(metadata.renewalSetupRepair) ? metadata.renewalSetupRepair : null
+  const value = typeof state?.lastScopeCheckAt === "string" ? new Date(state.lastScopeCheckAt) : null
+  return value && !Number.isNaN(value.getTime()) ? value : null
+}
+
+function renewalIdentities(metadata: Prisma.JsonValue | null) {
+  if (!isRecord(metadata)) return []
+  const identities: unknown[] = [metadata.providerBookingRenewalIdentity, metadata.providerCreditRenewalIdentity]
+  return identities.filter(isRecord)
+}
+
+export type RenewalSetupRepairRoute = "PLACEHOLDER" | "BLOCKED_DUPLICATE"
+
+/**
+ * Pure: which repair a plan needs, if any. A purchase left with a paused
+ * placeholder needs its card set up; one switched off as a duplicate needs to
+ * take over renewal once nothing else renews.
+ */
+export function renewalSetupRepairRoute(plan: {
+  kind: string
+  status: string
+  source: string | null
+  metadata: Prisma.JsonValue | null
+  agreements: Array<{ status: string; billingMode: string; source: string | null }>
+}): RenewalSetupRepairRoute | null {
+  if (!["MEMBERSHIP", "PACK"].includes(plan.kind)) return null
+  if (!["payment_method_required", "manual_review"].includes(plan.status)) return null
+  if (plan.agreements.some((agreement) => (OPEN_AGREEMENT_STATUSES as readonly string[]).includes(agreement.status))) {
+    return null
+  }
+  const placeholders = plan.agreements.filter(
+    (agreement) =>
+      agreement.status === "PAUSED" &&
+      agreement.billingMode === "CURRENT_SCHEDULED" &&
+      agreement.source === RENEWAL_SETUP_REPAIR_SOURCE
+  )
+  if (placeholders.length === 1) return "PLACEHOLDER"
+  if (
+    plan.status === "manual_review" &&
+    plan.source === "provider_neutral_review" &&
+    !plan.agreements.some((agreement) => agreement.status === "PAUSED") &&
+    renewalIdentities(plan.metadata).some((identity) => identity.activationState === BLOCKED_DUPLICATE_STATE) &&
+    isRecord(plan.metadata) &&
+    typeof plan.metadata.initialPaymentId === "string"
+  ) {
+    return "BLOCKED_DUPLICATE"
+  }
+  return null
+}
+
+function agreementFacts(
+  agreements: Array<{ status: string; billingMode: string; metadata: Prisma.JsonValue | null }>
+) {
+  return agreements.map((agreement) => ({
+    status: agreement.status,
+    billingMode: agreement.billingMode,
+    source: isRecord(agreement.metadata) && typeof agreement.metadata.source === "string" ? agreement.metadata.source : null,
+  }))
+}
+
+// The member's other plans that could renew for the same thing: for a
+// membership, the same membership at the same location (both checkouts use
+// at least this); for a refilling pack, any pack at the studio.
+function recurringScopeWhere(plan: {
+  studioId: string
+  clientId: string
+  kind: string
+  title: string
+  locationId: string | null
+}): Prisma.ClientBookingPlanWhereInput {
+  return plan.kind === "MEMBERSHIP"
+    ? { studioId: plan.studioId, clientId: plan.clientId, kind: "MEMBERSHIP", title: plan.title, locationId: plan.locationId }
+    : { studioId: plan.studioId, clientId: plan.clientId, kind: "PACK" }
 }
 
 export function renewalSetupRepairIsDue(state: RepairState, now: Date) {
@@ -84,6 +181,7 @@ async function recordAttempt(planId: string, now: Date, error: string | null) {
           ...metadata,
           renewalSetupRepair: {
             ...previous,
+            round: RENEWAL_SETUP_REPAIR_ROUND,
             attempts: state.attempts + 1,
             lastAttemptAt: now.toISOString(),
             lastError: error ? error.slice(0, 300) : null,
@@ -94,9 +192,28 @@ async function recordAttempt(planId: string, now: Date, error: string | null) {
   })
 }
 
+async function recordScopeCheck(planId: string, now: Date) {
+  await db.$transaction(async (tx) => {
+    const plan = await tx.clientBookingPlan.findUnique({ where: { id: planId }, select: { metadata: true } })
+    if (!plan) return
+    const metadata = isRecord(plan.metadata) ? { ...plan.metadata } : {}
+    const previous = isRecord(metadata.renewalSetupRepair) ? metadata.renewalSetupRepair : {}
+    await tx.clientBookingPlan.update({
+      where: { id: planId },
+      data: {
+        metadata: {
+          ...metadata,
+          renewalSetupRepair: { ...previous, lastScopeCheckAt: now.toISOString() },
+        } as Prisma.InputJsonObject,
+      },
+    })
+  })
+}
+
 export type RenewalSetupRepairOutcome =
-  | { planId: string; outcome: "activated"; nextChargeAt: string | null }
+  | { planId: string; outcome: "activated"; nextChargeAt: string | null; replacedPlanIds: string[] }
   | { planId: string; outcome: "waiting_for_studio"; reason: "PERIOD_ENDED" | "NO_PERIOD" }
+  | { planId: string; outcome: "waiting_for_other_plan"; blockingPlanIds: string[] }
   | { planId: string; outcome: "not_eligible"; reason: string }
   | { planId: string; outcome: "failed"; error: string }
 
@@ -118,6 +235,9 @@ export async function repairRenewalSetupFromOriginalPurchase(
       clientId: true,
       kind: true,
       status: true,
+      source: true,
+      title: true,
+      locationId: true,
       currentIntervalStart: true,
       currentIntervalEnd: true,
       metadata: true,
@@ -148,20 +268,40 @@ export async function repairRenewalSetupFromOriginalPurchase(
   if (plan.providerBillingAgreements.some((agreement) => (OPEN_AGREEMENT_STATUSES as readonly string[]).includes(agreement.status))) {
     return { planId, outcome: "not_eligible", reason: "BILLING_ALREADY_SET_UP" }
   }
-  const placeholders = plan.providerBillingAgreements.filter(
-    (agreement) =>
-      agreement.status === "PAUSED" &&
-      agreement.billingMode === "CURRENT_SCHEDULED" &&
-      isRecord(agreement.metadata) &&
-      agreement.metadata.source === RENEWAL_SETUP_REPAIR_SOURCE
-  )
-  if (placeholders.length !== 1) return { planId, outcome: "not_eligible", reason: "NO_SINGLE_PLACEHOLDER" }
-  const placeholder = placeholders[0]
-  const initialPaymentId =
-    isRecord(placeholder.metadata) && typeof placeholder.metadata.initialPaymentId === "string"
+  const route = renewalSetupRepairRoute({
+    kind: plan.kind,
+    status: plan.status,
+    source: plan.source,
+    metadata: plan.metadata,
+    agreements: agreementFacts(plan.providerBillingAgreements),
+  })
+  if (!route) return { planId, outcome: "not_eligible", reason: "NO_SINGLE_PLACEHOLDER" }
+  const placeholder =
+    route === "PLACEHOLDER"
+      ? plan.providerBillingAgreements.find(
+          (agreement) =>
+            agreement.status === "PAUSED" &&
+            agreement.billingMode === "CURRENT_SCHEDULED" &&
+            isRecord(agreement.metadata) &&
+            agreement.metadata.source === RENEWAL_SETUP_REPAIR_SOURCE
+        ) || null
+      : null
+  const planMetadata = isRecord(plan.metadata) ? plan.metadata : {}
+  const initialPaymentId = placeholder
+    ? isRecord(placeholder.metadata) && typeof placeholder.metadata.initialPaymentId === "string"
       ? placeholder.metadata.initialPaymentId
       : null
-  if (!initialPaymentId) return { planId, outcome: "not_eligible", reason: "NO_ORIGINAL_PAYMENT" }
+    : typeof planMetadata.initialPaymentId === "string"
+      ? planMetadata.initialPaymentId
+      : null
+  const expectedProviderAccountId = placeholder
+    ? placeholder.providerAccountId
+    : typeof planMetadata.providerAccountId === "string"
+      ? planMetadata.providerAccountId
+      : null
+  if (!initialPaymentId || !expectedProviderAccountId) {
+    return { planId, outcome: "not_eligible", reason: "NO_ORIGINAL_PAYMENT" }
+  }
 
   const timing = renewalSetupRepairNextChargeAt({
     kind: plan.kind,
@@ -170,6 +310,17 @@ export async function repairRenewalSetupFromOriginalPurchase(
     restartLapsedMemberships,
   })
   if (!timing.ok) return { planId, outcome: "waiting_for_studio", reason: timing.reason }
+
+  // Never ask the payment company while another plan still renews for the
+  // same thing; it is checked again under lock before anything is written.
+  const scopeWhere = recurringScopeWhere(plan)
+  const preScope = await db.$transaction((tx) =>
+    loadRecurringScope(tx, { where: scopeWhere, excludePlanId: plan.id, now })
+  )
+  if (preScope.blockers.length) {
+    await recordScopeCheck(plan.id, now)
+    return { planId, outcome: "waiting_for_other_plan", blockingPlanIds: preScope.blockers.map((blocker) => blocker.id) }
+  }
 
   const [payment, operation] = await Promise.all([
     db.payment.findUnique({
@@ -204,7 +355,7 @@ export async function repairRenewalSetupFromOriginalPurchase(
     (payment.refundedAmount || 0) > 0 ||
     payment.studioId !== plan.studioId ||
     payment.clientId !== plan.clientId ||
-    operation.providerAccount.id !== placeholder.providerAccountId
+    operation.providerAccount.id !== expectedProviderAccountId
   ) {
     return { planId, outcome: "not_eligible", reason: "ORIGINAL_PAYMENT_NOT_USABLE" }
   }
@@ -218,11 +369,26 @@ export async function repairRenewalSetupFromOriginalPurchase(
     return { planId, outcome: "failed", error: message }
   }
 
-  const periodStart = plan.kind === "MEMBERSHIP" ? plan.currentIntervalStart : placeholder.currentPeriodStart
-  const periodEnd = plan.kind === "MEMBERSHIP" ? plan.currentIntervalEnd : placeholder.currentPeriodEnd
-  const effectiveFrom = placeholder.effectiveFrom || periodStart || authority.consent.consentedAt
+  const periodStart = plan.kind === "MEMBERSHIP" ? plan.currentIntervalStart : placeholder?.currentPeriodStart || null
+  const periodEnd = plan.kind === "MEMBERSHIP" ? plan.currentIntervalEnd : placeholder?.currentPeriodEnd || null
+  const effectiveFrom = placeholder?.effectiveFrom || periodStart || authority.consent.consentedAt
 
   const activated = await db.$transaction(async (tx) => {
+    // Purchases hold one of these while they decide which plan renews, so a
+    // purchase and a repair for the same member never both win.
+    await lockClientCreditGrantTransition(tx, {
+      studioId: plan.studioId,
+      clientId: plan.clientId,
+      locationScoped: false,
+    })
+    if (plan.locationId) {
+      await lockClientCreditGrantTransition(tx, {
+        studioId: plan.studioId,
+        clientId: plan.clientId,
+        locationId: plan.locationId,
+        locationScoped: true,
+      })
+    }
     // Same lock order as the renewal workers and cancellation.
     await tx.$queryRaw(Prisma.sql`SELECT id FROM "ClientBookingPlan" WHERE id = ${plan.id} FOR UPDATE`)
     await tx.$queryRaw(
@@ -232,27 +398,39 @@ export async function repairRenewalSetupFromOriginalPurchase(
       where: { id: plan.id },
       select: {
         status: true,
+        source: true,
         metadata: true,
-        providerBillingAgreements: { select: { id: true, status: true, version: true } },
+        providerBillingAgreements: { select: { id: true, status: true, version: true, billingMode: true, metadata: true } },
       },
     })
     if (
       !current ||
       current.status !== plan.status ||
-      current.providerBillingAgreements.some((agreement) =>
-        (OPEN_AGREEMENT_STATUSES as readonly string[]).includes(agreement.status)
-      ) ||
-      !current.providerBillingAgreements.some(
-        (agreement) => agreement.id === placeholder.id && agreement.status === "PAUSED"
-      )
+      readRenewalSetupStudioDecision(current.metadata) === "DO_NOT_RESTART" ||
+      renewalSetupRepairRoute({
+        kind: plan.kind,
+        status: current.status,
+        source: current.source,
+        metadata: current.metadata,
+        agreements: agreementFacts(current.providerBillingAgreements),
+      }) !== route ||
+      (placeholder &&
+        !current.providerBillingAgreements.some(
+          (agreement) => agreement.id === placeholder.id && agreement.status === "PAUSED"
+        ))
     ) {
-      return false
+      return { ok: false as const, reason: "CHANGED_DURING_REPAIR" }
     }
+    const scope = await loadRecurringScope(tx, { where: scopeWhere, excludePlanId: plan.id, now })
+    if (scope.blockers.length) return { ok: false as const, reason: "ANOTHER_PLAN_RENEWS" }
+
     const latestVersion = Math.max(0, ...current.providerBillingAgreements.map((agreement) => agreement.version))
-    await tx.providerBillingAgreement.update({
-      where: { id: placeholder.id },
-      data: { status: "SUPERSEDED", effectiveUntil: now },
-    })
+    if (placeholder) {
+      await tx.providerBillingAgreement.update({
+        where: { id: placeholder.id },
+        data: { status: "SUPERSEDED", effectiveUntil: now },
+      })
+    }
     await tx.providerBillingAgreement.create({
       data: {
         studioId: plan.studioId,
@@ -271,17 +449,25 @@ export async function repairRenewalSetupFromOriginalPurchase(
         metadata: {
           version: 1,
           source: "provider_renewal_setup_repair",
+          repairRoute: route,
           initialPaymentId: payment.id,
           checkoutOperationId: operation.id,
-          supersededAgreementId: placeholder.id,
+          supersededAgreementId: placeholder?.id || null,
           planKind: plan.kind,
         },
       },
     })
     const metadata = isRecord(current.metadata) ? { ...current.metadata } : {}
-    const identity = isRecord(metadata.providerBookingRenewalIdentity)
-      ? { ...metadata.providerBookingRenewalIdentity, activationState: "PENDING_AUTHORITY", recurringSetupRequired: false }
-      : metadata.providerBookingRenewalIdentity
+    // This plan now owns renewal for its scope, as a purchase that renews
+    // straight away would.
+    const ownedIdentity = (value: unknown) =>
+      isRecord(value)
+        ? { ...value, intentOwner: true, activationState: "PENDING_AUTHORITY", recurringSetupRequired: false }
+        : value
+    const replacedPlanIds = scope.replaceable
+      // A refilling pack only takes over from one at its own location.
+      .filter((candidate) => plan.kind === "MEMBERSHIP" || !plan.locationId || candidate.locationId === plan.locationId)
+      .map((candidate) => candidate.id)
     await tx.clientBookingPlan.update({
       where: { id: plan.id },
       data: {
@@ -299,48 +485,88 @@ export async function repairRenewalSetupFromOriginalPurchase(
         nextChargeAt: timing.nextChargeAt,
         metadata: {
           ...metadata,
-          ...(identity !== undefined ? { providerBookingRenewalIdentity: identity } : {}),
+          ...(metadata.providerBookingRenewalIdentity !== undefined
+            ? { providerBookingRenewalIdentity: ownedIdentity(metadata.providerBookingRenewalIdentity) }
+            : {}),
+          ...(metadata.providerCreditRenewalIdentity !== undefined
+            ? { providerCreditRenewalIdentity: ownedIdentity(metadata.providerCreditRenewalIdentity) }
+            : {}),
           renewalSetupRepair: {
             ...(isRecord(metadata.renewalSetupRepair) ? metadata.renewalSetupRepair : {}),
             ...readRenewalSetupRepairState(current.metadata),
+            round: RENEWAL_SETUP_REPAIR_ROUND,
+            route,
             repairedAt: now.toISOString(),
-            supersededAgreementId: placeholder.id,
+            supersededAgreementId: placeholder?.id || null,
+            replacedPlanIds,
             nextChargeAt: timing.nextChargeAt?.toISOString() || null,
           },
         } as Prisma.InputJsonObject,
       },
     })
-    return true
+    for (const replacedPlanId of replacedPlanIds) {
+      await stopReplacedRecurringPlan(tx, { planId: replacedPlanId, replacedByPlanId: plan.id, now })
+    }
+    return { ok: true as const, replacedPlanIds }
   })
-  if (!activated) return { planId, outcome: "not_eligible", reason: "CHANGED_DURING_REPAIR" }
-  return { planId, outcome: "activated", nextChargeAt: timing.nextChargeAt?.toISOString() || null }
+  if (!activated.ok) {
+    if (activated.reason === "ANOTHER_PLAN_RENEWS") await recordScopeCheck(plan.id, now)
+    return { planId, outcome: "not_eligible", reason: activated.reason }
+  }
+  return {
+    planId,
+    outcome: "activated",
+    nextChargeAt: timing.nextChargeAt?.toISOString() || null,
+    replacedPlanIds: activated.replacedPlanIds,
+  }
 }
 
-/** Retries renewal set-up for purchases left with a paused placeholder. */
+/**
+ * Retries renewal set-up for purchases left with a paused placeholder, and
+ * switches renewal on for purchases switched off as duplicates once nothing
+ * else renews.
+ */
 export async function processPendingRenewalSetupRepairs(limit = 5, options: { now?: Date } = {}) {
   const now = options.now ?? new Date()
   const candidates = await db.clientBookingPlan.findMany({
     where: {
       kind: { in: ["MEMBERSHIP", "PACK"] },
       status: { in: ["payment_method_required", "manual_review"] },
-      providerBillingAgreements: {
-        some: {
-          status: "PAUSED",
-          billingMode: "CURRENT_SCHEDULED",
-          metadata: { path: ["source"], equals: RENEWAL_SETUP_REPAIR_SOURCE },
+      providerBillingAgreements: { none: { status: { in: [...OPEN_AGREEMENT_STATUSES] } } },
+      OR: [
+        {
+          providerBillingAgreements: {
+            some: {
+              status: "PAUSED",
+              billingMode: "CURRENT_SCHEDULED",
+              metadata: { path: ["source"], equals: RENEWAL_SETUP_REPAIR_SOURCE },
+            },
+          },
         },
-        none: { status: { in: [...OPEN_AGREEMENT_STATUSES] } },
-      },
+        {
+          status: "manual_review",
+          source: "provider_neutral_review",
+          OR: [
+            { metadata: { path: ["providerBookingRenewalIdentity", "activationState"], equals: BLOCKED_DUPLICATE_STATE } },
+            { metadata: { path: ["providerCreditRenewalIdentity", "activationState"], equals: BLOCKED_DUPLICATE_STATE } },
+          ],
+        },
+      ],
     },
     orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
     take: 200,
     select: { id: true, kind: true, currentIntervalEnd: true, metadata: true },
   })
   // Plans waiting for the studio's decision never reach the provider, so they
-  // are left out here and cannot crowd out plans that can be repaired.
+  // are left out here and cannot crowd out plans that can be repaired. So are
+  // plans recently found still waiting for an older plan to finish.
   const due = candidates
     .filter((candidate) => renewalSetupRepairIsDue(readRenewalSetupRepairState(candidate.metadata), now))
     .filter((candidate) => readRenewalSetupStudioDecision(candidate.metadata) !== "DO_NOT_RESTART")
+    .filter((candidate) => {
+      const lastScopeCheckAt = readLastScopeCheckAt(candidate.metadata)
+      return !lastScopeCheckAt || now.getTime() - lastScopeCheckAt.getTime() >= SCOPE_RECHECK_AFTER_MS
+    })
     .filter(
       (candidate) =>
         renewalSetupRepairNextChargeAt({
@@ -366,6 +592,7 @@ export async function processPendingRenewalSetupRepairs(limit = 5, options: { no
     checked: due.length,
     activated: results.filter((result) => result.outcome === "activated").length,
     waitingForStudio: candidates.length - due.length,
+    waitingForOtherPlan: results.filter((result) => result.outcome === "waiting_for_other_plan").length,
     failed: results.filter((result) => result.outcome === "failed").length,
     results,
   }

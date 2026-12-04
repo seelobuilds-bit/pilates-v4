@@ -307,6 +307,9 @@ jobs:
       - name: Renewal set-up repair regression
         run: pnpm test:payments:renewal-setup-repair
 
+      - name: Recurring scope takeover logic
+        run: pnpm test:payments:recurring-scope-takeover
+
       - name: Credit purchase cutover regression
         run: pnpm test:payments:credit-checkout
 

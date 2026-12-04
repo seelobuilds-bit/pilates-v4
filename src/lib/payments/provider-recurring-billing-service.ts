@@ -557,6 +557,38 @@ export async function recordVerifiedStoredPaymentAuthority(
         },
       },
     })
+    // The same card already holds a standing permission from an earlier
+    // purchase (a returning member buying again). One permission per card is
+    // all the payment company keeps, so the new purchase reuses it as long as
+    // it is still live and on the same terms. Until Dec 2026 this was refused,
+    // which silently left re-bought memberships unable to renew. A replay of
+    // the same purchase must still match exactly, and a withdrawn, replaced or
+    // expired permission is never brought back.
+    const existingMandateFromOtherOrigin =
+      existingMandate &&
+      (usesSetupProof
+        ? existingMandate.setupPaymentOperationId !== setupPaymentOperationId
+        : existingMandate.initialPaymentId !== (payment?.id || null))
+    if (
+      existingMandate &&
+      existingMandateFromOtherOrigin &&
+      storedPaymentMandateIsReusableStandingAuthority(existingMandate, {
+        studioId: input.studioId,
+        clientId: input.clientId,
+        providerCustomerId: customer.id,
+        termsTextHash: consent.termsTextHash,
+        externalMandateId,
+        now,
+      })
+    ) {
+      await pinInitialPaymentToVerifiedMethod(tx, {
+        payment,
+        providerAccountId: input.providerAccountId,
+        customerId: customer.id,
+        methodId: method.id,
+      })
+      return existingMandate
+    }
     if (
       existingMandate &&
       (existingMandate.studioId !== input.studioId ||
@@ -603,43 +635,102 @@ export async function recordVerifiedStoredPaymentAuthority(
           evidence: input.evidence,
         },
       }))
-    if (payment) {
-      if (
-        (payment.providerCustomerRefId &&
-          payment.providerCustomerRefId !== customer.id) ||
-        (payment.providerPaymentMethodRefId &&
-          payment.providerPaymentMethodRefId !== method.id)
-      ) {
-        throw new Error("Initial payment provider customer or method identity changed")
-      }
-      const pinnedPayment = await tx.payment.updateMany({
-        where: {
-          id: payment.id,
-          providerAccountId: input.providerAccountId,
-          OR: [
-            { providerCustomerRefId: null },
-            { providerCustomerRefId: customer.id },
-          ],
-          AND: [
-            {
-              OR: [
-                { providerPaymentMethodRefId: null },
-                { providerPaymentMethodRefId: method.id },
-              ],
-            },
-          ],
-        },
-        data: {
-          providerCustomerRefId: customer.id,
-          providerPaymentMethodRefId: method.id,
-        },
-      })
-      if (pinnedPayment.count !== 1) {
-        throw new Error("Initial payment could not be pinned to the verified provider method")
-      }
-    }
+    await pinInitialPaymentToVerifiedMethod(tx, {
+      payment,
+      providerAccountId: input.providerAccountId,
+      customerId: customer.id,
+      methodId: method.id,
+    })
     return mandate
   })
+}
+
+/**
+ * Pure: whether a card's existing permission can stand behind a new purchase
+ * made with the same card. Only a live permission on the same terms counts.
+ */
+export function storedPaymentMandateIsReusableStandingAuthority(
+  mandate: {
+    studioId: string
+    clientId: string
+    providerCustomerId: string
+    termsTextHash: string
+    status: string
+    revokedAt: Date | null
+    supersededById: string | null
+    expiresAt: Date | null
+    externalMandateId: string | null
+  },
+  expected: {
+    studioId: string
+    clientId: string
+    providerCustomerId: string
+    termsTextHash: string
+    externalMandateId: string | null
+    now: Date
+  }
+) {
+  return (
+    mandate.studioId === expected.studioId &&
+    mandate.clientId === expected.clientId &&
+    mandate.providerCustomerId === expected.providerCustomerId &&
+    mandate.termsTextHash === expected.termsTextHash &&
+    mandate.status === "ACTIVE" &&
+    mandate.revokedAt === null &&
+    mandate.supersededById === null &&
+    !(mandate.expiresAt && mandate.expiresAt <= expected.now) &&
+    (mandate.externalMandateId || null) === (expected.externalMandateId || null)
+  )
+}
+
+async function pinInitialPaymentToVerifiedMethod(
+  tx: Prisma.TransactionClient,
+  input: {
+    payment: {
+      id: string
+      providerCustomerRefId: string | null
+      providerPaymentMethodRefId: string | null
+    } | null
+    providerAccountId: string
+    customerId: string
+    methodId: string
+  }
+) {
+  const { payment } = input
+  if (!payment) return
+  if (
+    (payment.providerCustomerRefId &&
+      payment.providerCustomerRefId !== input.customerId) ||
+    (payment.providerPaymentMethodRefId &&
+      payment.providerPaymentMethodRefId !== input.methodId)
+  ) {
+    throw new Error("Initial payment provider customer or method identity changed")
+  }
+  const pinnedPayment = await tx.payment.updateMany({
+    where: {
+      id: payment.id,
+      providerAccountId: input.providerAccountId,
+      OR: [
+        { providerCustomerRefId: null },
+        { providerCustomerRefId: input.customerId },
+      ],
+      AND: [
+        {
+          OR: [
+            { providerPaymentMethodRefId: null },
+            { providerPaymentMethodRefId: input.methodId },
+          ],
+        },
+      ],
+    },
+    data: {
+      providerCustomerRefId: input.customerId,
+      providerPaymentMethodRefId: input.methodId,
+    },
+  })
+  if (pinnedPayment.count !== 1) {
+    throw new Error("Initial payment could not be pinned to the verified provider method")
+  }
 }
 
 type VerifiedProviderBillingAgreementParent =

@@ -2061,7 +2061,11 @@ export default function ClientDetailPage({
                                   {plan.kind === "MEMBERSHIP" ? "Next rebill" : "Next charge"}
                                 </p>
                                 <p className="font-medium text-gray-900">
-                                  {plan.nextChargeAt ? formatFriendlyDateTime(plan.nextChargeAt, undefined, { withYear: true }) : "Not scheduled"}
+                                  {!plan.autoRenew
+                                    ? "Not renewing"
+                                    : plan.nextChargeAt
+                                      ? formatFriendlyDateTime(plan.nextChargeAt, undefined, { withYear: true })
+                                      : "Not scheduled"}
                                 </p>
                               </div>
                             )}

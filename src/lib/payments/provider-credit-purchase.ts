@@ -28,6 +28,7 @@ import {
   markProviderRecurringPurchaseOnePaidPeriod,
 } from "./provider-initial-recurring-setup"
 import { createVerifiedProviderBillingAgreement } from "./provider-recurring-billing-service"
+import { loadRecurringScope, stopReplacedRecurringPlan } from "./recurring-scope-takeover"
 import { normalizePaymentCurrency, type PaymentProviderName } from "./provider-types"
 
 const PROVIDER_CREDIT_PLAN_VERSION = 1 as const
@@ -698,6 +699,17 @@ function assertOperationPaymentIdentity(input: {
   }
 }
 
+async function stopReplacedPlans(
+  tx: Prisma.TransactionClient,
+  planIds: string[],
+  replacedByPlanId: string
+) {
+  const now = new Date()
+  for (const planId of planIds) {
+    await stopReplacedRecurringPlan(tx, { planId, replacedByPlanId, now })
+  }
+}
+
 async function linkProviderNeutralPackPlan(input: {
   tx: Prisma.TransactionClient
   plan: ProviderCreditPurchasePlan
@@ -769,47 +781,21 @@ async function linkProviderNeutralPackPlan(input: {
   }
 
   let ownsScope = identity?.intentOwner === true
+  // Older refilling packs this purchase takes over from (their refills have
+  // stopped): see recurring-scope-takeover.ts.
+  let replacedPlanIds: string[] = []
   if (!existing) {
-    const scopeOwners = await tx.clientBookingPlan.findMany({
+    const scope = await loadRecurringScope(tx, {
       where: {
         studioId: plan.studioId,
         clientId: plan.clientId,
         kind: "PACK",
         ...(input.locationScoped ? { locationId: plan.locationId } : {}),
-        status: {
-          in: [
-            "active",
-            "pending_payment",
-            "billing",
-            "payment_method_required",
-            "authentication_required",
-            "manual_review",
-            "paused",
-          ],
-        },
-        OR: [
-          { autoRenew: true },
-          { source: "provider_neutral_setup" },
-          {
-            providerBillingAgreements: {
-              some: {
-                status: { in: ["PENDING", "ACTIVE", "PAUSED", "BROKEN"] },
-              },
-            },
-          },
-          {
-            metadata: {
-              path: ["providerCreditRenewalIdentity", "intentOwner"],
-              equals: true,
-            },
-          },
-        ],
       },
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      take: 2,
-      select: { id: true },
+      now: new Date(),
     })
-    ownsScope = scopeOwners.length === 0
+    ownsScope = scope.blockers.length === 0
+    replacedPlanIds = ownsScope ? scope.replaceable.map((candidate) => candidate.id) : []
   }
 
   const bookingPlan =
@@ -869,6 +855,9 @@ async function linkProviderNeutralPackPlan(input: {
         },
       },
     }))
+  if (!existing) {
+    await stopReplacedPlans(tx, replacedPlanIds, bookingPlan.id)
+  }
   const linkedGrant = await tx.clientCreditGrant.updateMany({
     where: {
       id: input.grantId,
@@ -995,32 +984,22 @@ async function linkProviderNeutralMembershipPlan(input: {
   }
 
   let ownsScope = identity?.intentOwner === true
+  // Older memberships this purchase takes over from (their renewal has
+  // stopped): see recurring-scope-takeover.ts.
+  let replacedPlanIds: string[] = []
   if (!existing) {
-    const scopeOwners = await tx.clientBookingPlan.findMany({
+    const scope = await loadRecurringScope(tx, {
       where: {
         studioId: plan.studioId,
         clientId: plan.clientId,
         kind: "MEMBERSHIP",
         title: plan.offerLabel,
         locationId: plan.locationId,
-        status: {
-          in: [
-            "active",
-            "pending_payment",
-            "billing",
-            "payment_method_required",
-            "authentication_required",
-            "manual_review",
-            "paused",
-            "ending",
-          ],
-        },
       },
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      take: 2,
-      select: { id: true },
+      now: new Date(),
     })
-    ownsScope = scopeOwners.length === 0
+    ownsScope = scope.blockers.length === 0
+    replacedPlanIds = ownsScope ? scope.replaceable.map((candidate) => candidate.id) : []
   }
 
   const bookingPlan =
@@ -1086,6 +1065,9 @@ async function linkProviderNeutralMembershipPlan(input: {
         },
       },
     }))
+  if (!existing) {
+    await stopReplacedPlans(tx, replacedPlanIds, bookingPlan.id)
+  }
 
   const linkedGrant = await tx.clientCreditGrant.updateMany({
     where: {
