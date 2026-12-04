@@ -1247,18 +1247,7 @@ private struct MemberShopScreen: View {
                     MemberNotice(message: message, palette: palette).padding(.top, 14)
                 }
 
-                let myPlans = plans.snapshot?.plans ?? []
-                if !myPlans.isEmpty {
-                    sectionTitle("Yours")
-                    VStack(spacing: 10) {
-                        ForEach(myPlans) { plan in
-                            planCard(plan)
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 12)
-                }
-
+                // Buying comes first; what the member already has sits underneath.
                 if !groups.isEmpty {
                     sectionTitle("Get more classes")
                     if locations.count > 1 {
@@ -1308,6 +1297,18 @@ private struct MemberShopScreen: View {
                     .buttonStyle(MemberPressStyle())
                     .padding(.horizontal, 16)
                     .padding(.top, 22)
+                }
+
+                let myPlans = plans.snapshot?.plans ?? []
+                if !myPlans.isEmpty {
+                    sectionTitle("Yours")
+                    VStack(spacing: 10) {
+                        ForEach(myPlans) { plan in
+                            planCard(plan)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 12)
                 }
             }
             .padding(.top, 12)

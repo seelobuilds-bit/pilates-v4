@@ -166,14 +166,7 @@ export function MemberShop() {
         <InlineNotice message={notice} theme={theme} />
       </View>
 
-      {plans.length > 0 && <>
-        <Text accessibilityRole="header" style={[memberType.title, styles.sectionTitle, { color: theme.text }]}>Your memberships and packs</Text>
-        <View style={{ gap: 10, paddingHorizontal: 16 }}>
-          {plans.map((plan) => <PlanCard key={plan.id} plan={plan} theme={theme} price={formatPlanPrice(plan.pricePerCycle, plan.currency || studioCurrency)}
-            cancelling={cancellingPlanId === plan.id} onCancel={() => cancelPlan(plan)} />)}
-        </View>
-      </>}
-
+      {/* Buying comes first; what the member already has sits underneath. */}
       {groups.length > 0 && <>
         <View style={[styles.catalogHeader]}>
           <Text accessibilityRole="header" style={[memberType.title, { color: theme.text, flex: 1 }]}>Get more classes</Text>
@@ -211,6 +204,14 @@ export function MemberShop() {
         </View>
         <Ionicons name="chevron-forward" size={18} color={theme.muted} />
       </Pressable>}
+
+      {plans.length > 0 && <>
+        <Text accessibilityRole="header" style={[memberType.title, styles.sectionTitle, { color: theme.text }]}>Your memberships and packs</Text>
+        <View style={{ gap: 10, paddingHorizontal: 16 }}>
+          {plans.map((plan) => <PlanCard key={plan.id} plan={plan} theme={theme} price={formatPlanPrice(plan.pricePerCycle, plan.currency || studioCurrency)}
+            cancelling={cancellingPlanId === plan.id} onCancel={() => cancelPlan(plan)} />)}
+        </View>
+      </>}
     </ScrollView>
 
     <MemberSheet visible={pickingLocation} onClose={() => setPickingLocation(false)} theme={theme} label="Choose a location">
