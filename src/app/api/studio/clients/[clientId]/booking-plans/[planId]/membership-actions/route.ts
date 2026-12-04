@@ -13,10 +13,13 @@ import {
 } from "@/lib/membership-pause-actions"
 import { resolveMembershipPauseStatus, resolveRestartPeriodEnd } from "@/lib/membership-pause-state"
 import { loadMembershipRenewalRetryState, retryMembershipRenewalNow } from "@/lib/membership-renewal-retry"
+import { loadRenewalRestartState, setRenewalRestartDecision } from "@/lib/membership-renewal-restart"
 
-// Pause, cancel a planned pause, end a pause today, and retry a declined
-// renewal, for the membership cards on the studio's client page. Owners only:
-// ending a pause and retrying both take a payment from the member's saved card.
+// Pause, cancel a planned pause, end a pause today, retry a declined renewal,
+// and restart (or let end) a membership whose renewal never switched on after
+// purchase, for the membership cards on the studio's client page. Owners only:
+// ending a pause, retrying and restarting all take a payment from the member's
+// saved card.
 
 async function requireOwner(clientId: string) {
   const session = await getSession()
@@ -100,6 +103,7 @@ export async function GET(
     ? await countBookingsBeyondRestartPeriod({ studioId, clientId, planId, restartPeriodEnd: restartEnd })
     : 0
   const retry = await loadMembershipRenewalRetryState({ studioId, clientId, planId, now })
+  const renewalSetup = await loadRenewalRestartState({ studioId, clientId, planId, now })
 
   return NextResponse.json(
     {
@@ -123,6 +127,7 @@ export async function GET(
             }
           : null,
       retry,
+      renewalSetup,
     },
     { headers: { "Cache-Control": "no-store" } }
   )
@@ -159,6 +164,16 @@ export async function POST(
     }
     if (action === "retry_payment_now") {
       const result = await retryMembershipRenewalNow({ studioId, clientId, planId, actor })
+      return NextResponse.json(result, { status: result.ok ? 200 : result.code === "not_found" ? 404 : 409 })
+    }
+    if (action === "restart_renewal_now" || action === "let_membership_end") {
+      const result = await setRenewalRestartDecision({
+        studioId,
+        clientId,
+        planId,
+        decision: action === "restart_renewal_now" ? "RESTART_NOW" : "DO_NOT_RESTART",
+        actor,
+      })
       return NextResponse.json(result, { status: result.ok ? 200 : result.code === "not_found" ? 404 : 409 })
     }
     return NextResponse.json({ error: "Choose a membership action." }, { status: 400 })

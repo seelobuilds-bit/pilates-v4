@@ -13,8 +13,8 @@ import {
 } from "@/components/ui/dialog"
 import { formatCurrency } from "@/lib/utils"
 
-// Pause, planned-pause, restart-today and retry-now controls for one
-// membership card on the studio's client page (Bookings & Commerce).
+// Pause, planned-pause, restart-today, retry-now and renewal-restart controls
+// for one membership card on the studio's client page (Bookings & Commerce).
 
 type PauseStatus =
   | { state: "none" }
@@ -36,6 +36,24 @@ type RetryState = {
   blockedReason: string | null
 }
 
+type RenewalSetupState =
+  | { kind: "none" }
+  | { kind: "switching_on"; renewsAt: string }
+  | {
+      kind: "needs_decision"
+      ranOutAt: string | null
+      amount: number | null
+      currency: string
+      credits: number | null
+      periodStart: string
+      periodEnd: string | null
+      canRestart: boolean
+      unavailableReason: string | null
+    }
+  | { kind: "restart_requested"; requestedAt: string | null }
+  | { kind: "restart_failed"; reason: string | null }
+  | { kind: "letting_end"; decidedAt: string | null }
+
 type MembershipActionsPayload = {
   pause: PauseStatus
   pauseOptions: Array<{ periodOffset: number; intervalStart: string; intervalEnd: string }>
@@ -50,9 +68,17 @@ type MembershipActionsPayload = {
     laterBookings: number
   }
   retry: RetryState | null
+  renewalSetup?: RenewalSetupState
 }
 
-type DialogKind = "pause" | "cancel_pause" | "end_pause_now" | "retry_payment_now" | null
+type DialogKind =
+  | "pause"
+  | "cancel_pause"
+  | "end_pause_now"
+  | "retry_payment_now"
+  | "restart_renewal_now"
+  | "let_membership_end"
+  | null
 
 function shortDate(value: string | null | undefined) {
   if (!value) return "—"
@@ -115,9 +141,12 @@ export function ClientMembershipActions({
 
   if (!data) return null
   const { pause, pauseOptions, restart, retry } = data
+  const renewalSetup: RenewalSetupState = data.renewalSetup || { kind: "none" }
   const selectedPause = pauseOptions.find((option) => option.periodOffset === periodOffset) || pauseOptions[0]
   const retryAmount = retry ? money(retry.amount, retry.currency) : ""
-  const showRetry = retry && retry.kind !== "none"
+  // A membership whose renewal never switched on has its own message below.
+  const showRetry = retry && retry.kind !== "none" && renewalSetup.kind === "none"
+  const restartAmount = renewalSetup.kind === "needs_decision" ? money(renewalSetup.amount, renewalSetup.currency) : ""
 
   return (
     <div className="mt-3 space-y-3">
@@ -174,6 +203,38 @@ export function ClientMembershipActions({
         </div>
       ) : null}
 
+      {renewalSetup.kind !== "none" ? (
+        <div
+          className={`rounded-lg border px-3 py-2 text-sm ${
+            renewalSetup.kind === "needs_decision" || renewalSetup.kind === "restart_failed"
+              ? "border-amber-200 bg-amber-50 text-amber-900"
+              : "border-teal-200 bg-teal-50 text-teal-900"
+          }`}
+        >
+          <p className="flex items-start gap-2">
+            {renewalSetup.kind === "needs_decision" || renewalSetup.kind === "restart_failed" ? (
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+            ) : (
+              <RefreshCw className="mt-0.5 h-4 w-4 shrink-0" />
+            )}
+            <span>
+              {renewalSetup.kind === "switching_on"
+                ? `Renewal didn't switch on when this was bought. That was our fault, not the member's. It switches on by itself and renews on ${shortDate(renewalSetup.renewsAt)}.`
+                : renewalSetup.kind === "needs_decision"
+                  ? `This membership ran out on ${shortDate(renewalSetup.ranOutAt)} without renewing, because its renewal never switched on after purchase. That was our fault, not the member's. You can restart it today or let it end.`
+                  : renewalSetup.kind === "restart_requested"
+                    ? "Restarting. The payment is taken from their saved card within about 10 minutes and shows here."
+                    : renewalSetup.kind === "restart_failed"
+                      ? "Renewal couldn't be switched on with their saved card. Send them a payment link instead."
+                      : "You chose to let this membership end. Nothing more is charged."}
+            </span>
+          </p>
+          {renewalSetup.kind === "needs_decision" && !renewalSetup.canRestart && renewalSetup.unavailableReason ? (
+            <p className="mt-1 text-xs">{renewalSetup.unavailableReason}</p>
+          ) : null}
+        </div>
+      ) : null}
+
       {feedback ? (
         <div
           className={`rounded-lg px-3 py-2 text-sm ${
@@ -211,7 +272,17 @@ export function ClientMembershipActions({
             <PauseCircle className="mr-2 h-4 w-4" /> Pause membership
           </Button>
         ) : null}
-        {retry?.canRetryNow ? (
+        {renewalSetup.kind === "needs_decision" && renewalSetup.canRestart ? (
+          <Button type="button" size="sm" onClick={() => setDialog("restart_renewal_now")}>
+            <PlayCircle className="mr-2 h-4 w-4" /> Restart membership
+          </Button>
+        ) : null}
+        {renewalSetup.kind === "needs_decision" || renewalSetup.kind === "restart_failed" ? (
+          <Button type="button" size="sm" variant="outline" onClick={() => setDialog("let_membership_end")}>
+            Let it end
+          </Button>
+        ) : null}
+        {retry?.canRetryNow && renewalSetup.kind === "none" ? (
           <Button type="button" size="sm" onClick={() => setDialog("retry_payment_now")}>
             <RefreshCw className="mr-2 h-4 w-4" /> Retry payment now
           </Button>
@@ -333,6 +404,53 @@ export function ClientMembershipActions({
                 <Button type="button" disabled={working} onClick={() => void run("retry_payment_now")}>
                   {working ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
                   Retry {retryAmount} now
+                </Button>
+              </DialogFooter>
+            </>
+          ) : null}
+          {dialog === "restart_renewal_now" && renewalSetup.kind === "needs_decision" ? (
+            <>
+              <DialogHeader>
+                <DialogTitle>Restart this membership today?</DialogTitle>
+                <DialogDescription>Renewal switches on and a fresh period starts today.</DialogDescription>
+              </DialogHeader>
+              <ul className="list-disc space-y-1 pl-5 text-sm text-gray-700">
+                <li>{restartAmount} is taken from the member&apos;s saved card within about 10 minutes.</li>
+                <li>
+                  {renewalSetup.credits ?? "The usual"} class{renewalSetup.credits === 1 ? "" : "es"},{" "}
+                  {shortDate(renewalSetup.periodStart)} to {shortDate(renewalSetup.periodEnd)}.
+                </li>
+                <li>After that it renews as normal. Next payment: {shortDate(renewalSetup.periodEnd)}.</li>
+              </ul>
+              <p className="text-xs text-gray-500">
+                Nothing is charged for the time since it ran out. If the card is declined, it is handled like any declined renewal.
+              </p>
+              <DialogFooter>
+                <Button type="button" variant="outline" disabled={working} onClick={() => setDialog(null)}>
+                  Not now
+                </Button>
+                <Button type="button" disabled={working} onClick={() => void run("restart_renewal_now")}>
+                  {working ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                  Restart and take {restartAmount}
+                </Button>
+              </DialogFooter>
+            </>
+          ) : null}
+          {dialog === "let_membership_end" ? (
+            <>
+              <DialogHeader>
+                <DialogTitle>Let this membership end?</DialogTitle>
+                <DialogDescription>
+                  Nothing more is charged and it closes by itself. The member can buy a membership again whenever they like.
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter>
+                <Button type="button" variant="outline" disabled={working} onClick={() => setDialog(null)}>
+                  Not now
+                </Button>
+                <Button type="button" disabled={working} onClick={() => void run("let_membership_end")}>
+                  {working ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                  Let it end
                 </Button>
               </DialogFooter>
             </>

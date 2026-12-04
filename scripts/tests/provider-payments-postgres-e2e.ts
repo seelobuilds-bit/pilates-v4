@@ -1539,6 +1539,83 @@ async function main() {
       }),
     /stored payment consent is not exact active authority/
   )
+  // A returning member buys again with the same card. Until Dec 2026 the
+  // card's permission from the first purchase made the new purchase fail, so
+  // re-bought memberships never renewed. It is now reused for the new
+  // purchase, while different terms are still refused.
+  {
+    const firstOperation = await db.paymentOperation.findFirstOrThrow({
+      where: { paymentId: membershipSetup.paymentId, type: "CREATE_PAYMENT", status: "SUCCEEDED" },
+      select: { credentialVersionId: true },
+    })
+    const rebuyTransactionId = `pi_rebuy_${runId}`
+    const rebuyPayment = await db.payment.create({
+      data: {
+        studioId: studio.id,
+        clientId: client.id,
+        amount: 30,
+        amountMinor: 3_000,
+        currency: "eur",
+        status: "SUCCEEDED",
+        providerAccountId: stripeAccount.id,
+        providerTransactionId: rebuyTransactionId,
+      } as never,
+    })
+    await db.paymentOperation.create({
+      data: {
+        studioId: studio.id,
+        providerAccountId: stripeAccount.id,
+        paymentId: rebuyPayment.id,
+        operationKey: `e2e-rebuy:${runId}`,
+        type: "CREATE_PAYMENT",
+        status: "SUCCEEDED",
+        requestFingerprint: "rebuy",
+        requestMetadata: {},
+        responseMetadata: {},
+        providerResourceId: rebuyTransactionId,
+        credentialVersionId: firstOperation.credentialVersionId,
+      } as never,
+    })
+    const rebuyInput = {
+      ...authorityInput,
+      initialPaymentId: rebuyPayment.id,
+      initialProviderTransactionId: rebuyTransactionId,
+      consent: { ...authorityInput.consent, source: "mobile_booking" },
+    }
+    await assert.rejects(
+      () =>
+        recordVerifiedStoredPaymentAuthority({
+          ...rebuyInput,
+          consent: { ...rebuyInput.consent, termsTextHash: "0".repeat(64) },
+        }),
+      /not exact active authority/,
+      "different terms are never covered by an earlier permission"
+    )
+    const reused = await recordVerifiedStoredPaymentAuthority(rebuyInput)
+    assert.equal(reused.id, mandate.id, "a new purchase with the same card reuses its standing permission")
+    assert.equal(reused.initialPaymentId, membershipSetup.paymentId, "the permission keeps its original proof")
+    const pinnedRebuy = await db.payment.findUniqueOrThrow({
+      where: { id: rebuyPayment.id },
+      select: { providerPaymentMethodRefId: true, providerCustomerRefId: true },
+    })
+    assert.equal(pinnedRebuy.providerPaymentMethodRefId, mandate.providerPaymentMethodId)
+    assert.equal(pinnedRebuy.providerCustomerRefId, mandate.providerCustomerId)
+    assert.equal(
+      await db.storedPaymentMandate.count({
+        where: {
+          providerAccountId: stripeAccount.id,
+          providerPaymentMethodId: mandate.providerPaymentMethodId,
+          usage: "RECURRING",
+          consentVersion: consent.version,
+        },
+      }),
+      authorityCounts[2],
+      "reusing a permission creates no new one"
+    )
+    // Keep the later report totals exactly as they were.
+    await db.paymentOperation.deleteMany({ where: { paymentId: rebuyPayment.id } })
+    await db.payment.delete({ where: { id: rebuyPayment.id } })
+  }
   // Keep the simulated billing boundary at or after the recorded consent, but
   // never in the future: the final locked pre-write check uses the real clock
   // and must continue rejecting future billing periods.

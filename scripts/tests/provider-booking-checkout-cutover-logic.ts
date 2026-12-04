@@ -169,8 +169,13 @@ assert.match(
 )
 assert.match(
   settlement,
-  /renewal\.kind === "PACK"[\s\S]*scopeCandidates[\s\S]*candidateIdentity\.renewalFingerprint/,
+  /loadRecurringScope\(tx,[\s\S]*renewal\.kind === "PACK"[\s\S]*candidateIdentity\.renewalFingerprint/,
   "only packs use one owner per credit scope; memberships compare exact renewal fingerprints"
+)
+assert.match(
+  settlement,
+  /ownsScope = scope\.blockers\.length === 0[\s\S]*stopReplacedRecurringPlan\(tx,/,
+  "a new purchase renews unless an older plan still renews, and switches off the stopped ones it replaces"
 )
 assert.match(
   settlement,
