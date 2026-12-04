@@ -167,7 +167,7 @@ export const STUDIO_GLOSSARY: Array<{ term: string; also: string[]; means: strin
   {
     term: "membership",
     also: ["plan", "subscription", "monthly", "unlimited", "recurring payment"],
-    means: "A repeating plan that charges the client's card each week or month and gives credits each period. The studio sets them up on Products; a client's membership is a booking plan.",
+    means: "A repeating plan that charges the client's card each week or month and gives credits each period. The studio sets them up on Products; a client's membership is a booking plan. Each member keeps the price they joined at: changing the price on Products only affects new buyers. After lowering a price, the owner can move current members down to it on Products (open the membership, 'Members already on this membership'); a price rise never changes current members.",
     data: "For sale: bookingFlowConfig.normal.subscriptionOffers. Client's: ClientBookingPlan kind MEMBERSHIP (status, pricePerCycle in euros, billingInterval, creditsPerInterval, nextChargeAt); MembershipBillingAttempt for renewals",
   },
   {

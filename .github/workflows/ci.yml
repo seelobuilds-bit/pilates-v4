@@ -310,6 +310,9 @@ jobs:
       - name: Recurring scope takeover logic
         run: pnpm test:payments:recurring-scope-takeover
 
+      - name: Membership price move rules
+        run: pnpm test:membership-price-moves
+
       - name: Credit purchase cutover regression
         run: pnpm test:payments:credit-checkout
 

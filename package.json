@@ -192,6 +192,7 @@
     "test:mobile:add-receipt": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/mobile-add-receipt-logic.ts",
     "test:schedule:timezone": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/schedule-timezone-logic.ts",
     "test:payments:renewal-setup-repair": "npx ts-node -r tsconfig-paths/register --compiler-options '{\"module\":\"CommonJS\",\"baseUrl\":\".\"}' scripts/tests/provider-renewal-setup-repair-logic.ts",
+    "test:membership-price-moves": "npx ts-node -r tsconfig-paths/register --compiler-options '{\"module\":\"CommonJS\",\"baseUrl\":\".\"}' scripts/tests/membership-price-move-logic.ts",
     "test:payments:recurring-scope-takeover": "npx ts-node -r tsconfig-paths/register --compiler-options '{\"module\":\"CommonJS\",\"baseUrl\":\".\"}' scripts/tests/recurring-scope-takeover-logic.ts",
     "test:payments:renewal-setup-repair:postgres": "npx ts-node -r tsconfig-paths/register --compiler-options '{\"module\":\"CommonJS\",\"baseUrl\":\".\"}' scripts/tests/provider-renewal-setup-repair-postgres-e2e.ts",
     "test:membership:lapse-closure:postgres": "npx ts-node -r tsconfig-paths/register --compiler-options '{\"module\":\"CommonJS\",\"baseUrl\":\".\"}' scripts/tests/membership-lapse-closure-postgres-e2e.ts",
