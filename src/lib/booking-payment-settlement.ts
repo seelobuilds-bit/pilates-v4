@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto"
+import { loadRecurringScope, stopReplacedRecurringPlan } from "./payments/recurring-scope-takeover"
 import { isClientIntroEligible, loadIntroOfferEligibility } from "./intro-offer-eligibility"
 import { ClientCreditGrantKind, Prisma, type PaymentProvider } from "@prisma/client"
 import { db } from "./db"
@@ -806,8 +807,12 @@ async function syncSettlementRenewalPlan(input: {
         }
 
         let ownsScope = identity.intentOwner === true
+        // Older plans of the same kind this purchase takes over from: their
+        // renewal has stopped, so this one renews instead (see
+        // recurring-scope-takeover.ts).
+        let replacedPlanIds: string[] = []
         if (!existing) {
-          const scopeCandidates = await tx.clientBookingPlan.findMany({
+          const scope = await loadRecurringScope(tx, {
             where: {
               studioId: input.plan.studioId,
               clientId: input.plan.clientId,
@@ -815,99 +820,58 @@ async function syncSettlementRenewalPlan(input: {
               ...(locationScoped
                 ? { locationId: input.plan.locationId }
                 : {}),
-              status: {
-                in: [
-                  "active",
-                  "pending_payment",
-                  "billing",
-                  "payment_method_required",
-                  "authentication_required",
-                  "paused",
-                  "manual_review",
-                  "ending",
-                ],
-              },
-              OR: [
-                { autoRenew: true },
-                { source: "provider_neutral_setup" },
-                {
-                  providerBillingAgreements: {
-                    some: {
-                      status: {
-                        in: ["PENDING", "ACTIVE", "PAUSED", "BROKEN"],
-                      },
-                    },
-                  },
-                },
-                {
-                  metadata: {
-                    path: ["providerBookingRenewalIdentity", "intentOwner"],
-                    equals: true,
-                  },
-                },
-              ],
             },
-            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-            select: {
-              id: true,
-              title: true,
-              description: true,
-              pricePerCycle: true,
-              currency: true,
-              billingInterval: true,
-              billingIntervalCount: true,
-              creditsPerInterval: true,
-              metadata: true,
+            now: new Date(),
+            matches: (candidate) => {
+              if (renewal.kind === "PACK") return true
+              const candidateMetadata =
+                candidate.metadata &&
+                typeof candidate.metadata === "object" &&
+                !Array.isArray(candidate.metadata)
+                  ? (candidate.metadata as Record<string, unknown>)
+                  : {}
+              const candidateIdentityValue =
+                candidateMetadata.providerBookingRenewalIdentity
+              const candidateIdentity =
+                candidateIdentityValue &&
+                typeof candidateIdentityValue === "object" &&
+                !Array.isArray(candidateIdentityValue)
+                  ? (candidateIdentityValue as Record<string, unknown>)
+                  : {}
+              if (
+                candidateIdentity.renewalFingerprint ===
+                renewalFingerprint
+              ) {
+                return true
+              }
+              if (
+                !candidate.description ||
+                candidate.pricePerCycle === null ||
+                !candidate.currency ||
+                (candidate.billingInterval !== "week" &&
+                  candidate.billingInterval !== "month") ||
+                !candidate.billingIntervalCount ||
+                !candidate.creditsPerInterval
+              ) {
+                return false
+              }
+              return (
+                hashProviderBookingMembershipRenewalTerms({
+                  title: candidate.title,
+                  description: candidate.description,
+                  pricePerCycleMajor: candidate.pricePerCycle,
+                  currency: candidate.currency,
+                  billingInterval: candidate.billingInterval,
+                  billingIntervalCount: candidate.billingIntervalCount,
+                  creditsPerInterval: candidate.creditsPerInterval,
+                }) === renewalFingerprint
+              )
             },
           })
-          const scopeOwners =
-            renewal.kind === "PACK"
-              ? scopeCandidates
-              : scopeCandidates.filter((candidate) => {
-                  const candidateMetadata =
-                    candidate.metadata &&
-                    typeof candidate.metadata === "object" &&
-                    !Array.isArray(candidate.metadata)
-                      ? (candidate.metadata as Record<string, unknown>)
-                      : {}
-                  const candidateIdentityValue =
-                    candidateMetadata.providerBookingRenewalIdentity
-                  const candidateIdentity =
-                    candidateIdentityValue &&
-                    typeof candidateIdentityValue === "object" &&
-                    !Array.isArray(candidateIdentityValue)
-                      ? (candidateIdentityValue as Record<string, unknown>)
-                      : {}
-                  if (
-                    candidateIdentity.renewalFingerprint ===
-                    renewalFingerprint
-                  ) {
-                    return true
-                  }
-                  if (
-                    !candidate.description ||
-                    candidate.pricePerCycle === null ||
-                    !candidate.currency ||
-                    (candidate.billingInterval !== "week" &&
-                      candidate.billingInterval !== "month") ||
-                    !candidate.billingIntervalCount ||
-                    !candidate.creditsPerInterval
-                  ) {
-                    return false
-                  }
-                  return (
-                    hashProviderBookingMembershipRenewalTerms({
-                      title: candidate.title,
-                      description: candidate.description,
-                      pricePerCycleMajor: candidate.pricePerCycle,
-                      currency: candidate.currency,
-                      billingInterval: candidate.billingInterval,
-                      billingIntervalCount: candidate.billingIntervalCount,
-                      creditsPerInterval: candidate.creditsPerInterval,
-                    }) === renewalFingerprint
-                  )
-                })
-          ownsScope = scopeOwners.length === 0
+          ownsScope = scope.blockers.length === 0
+          replacedPlanIds = ownsScope
+            ? scope.replaceable.map((candidate) => candidate.id)
+            : []
         }
         const common = {
           studioId: input.plan.studioId,
@@ -959,7 +923,7 @@ async function syncSettlementRenewalPlan(input: {
           } satisfies Prisma.InputJsonObject,
         }
         if (existing) return existing
-        return renewal.kind === "MEMBERSHIP"
+        const created = await (renewal.kind === "MEMBERSHIP"
           ? tx.clientBookingPlan.create({
               data: {
                 ...common,
@@ -986,7 +950,16 @@ async function syncSettlementRenewalPlan(input: {
                 creditsUsedInInterval: 0,
                 nextChargeAt: null,
               },
-            })
+            }))
+        const takeoverAt = new Date()
+        for (const replacedPlanId of replacedPlanIds) {
+          await stopReplacedRecurringPlan(tx, {
+            planId: replacedPlanId,
+            replacedByPlanId: created.id,
+            now: takeoverAt,
+          })
+        }
+        return created
       },
     })
     return

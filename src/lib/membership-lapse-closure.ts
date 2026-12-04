@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client"
 import { db } from "@/lib/db"
 import { membershipRenewalFailureIsMemberSide } from "@/lib/membership-dunning"
+import { loadRecurringScope } from "@/lib/payments/recurring-scope-takeover"
 import { readRenewalSetupStudioDecision } from "@/lib/payments/renewal-setup-decision"
 
 // A membership that has run out stays in its last status unless something
@@ -112,6 +113,10 @@ export function membershipLapseBlockers(input: {
   planStatus: string
   // The studio decided not to restart a membership whose renewal set-up failed.
   studioDeclinedRenewalRestart?: boolean
+  // A purchase whose renewal was switched off at checkout as a duplicate of an
+  // older plan that has since stopped: nothing else renews for the member, so
+  // it waits for the studio to restart it or let it end.
+  renewalTakeoverAwaitingDecision?: boolean
   openPaymentLinks: number
   agreements: MembershipLapseAgreement[]
   latestBillingAttempt: {
@@ -162,7 +167,10 @@ export function membershipLapseBlockers(input: {
         agreement.status === "PAUSED" &&
         agreement.source === PURCHASE_RENEWAL_SETUP_SOURCE
     )
-  if (input.rule === "RENEWAL_LAPSED" && renewalNeverSetUp) {
+  if (
+    input.rule === "RENEWAL_LAPSED" &&
+    (renewalNeverSetUp || (input.renewalTakeoverAwaitingDecision === true && input.studioDeclinedRenewalRestart !== true))
+  ) {
     blockers.push("RENEWAL_SETUP_UNFINISHED")
   } else if (input.rule === "RENEWAL_LAPSED" && onCurrentBilling) {
     const memberSide =
@@ -186,6 +194,23 @@ export function membershipLapseBlockers(input: {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value))
+}
+
+// Renewal was switched off at checkout because an older plan looked like a
+// duplicate, and nothing has switched it on since.
+function planWasBlockedAsDuplicate(plan: {
+  status: string
+  source: string | null
+  metadata: Prisma.JsonValue | null
+  providerBillingAgreements: Array<{ status: string }>
+}) {
+  if (plan.status !== "manual_review" || plan.source !== "provider_neutral_review") return false
+  if (plan.providerBillingAgreements.some((agreement) => ["PENDING", "ACTIVE", "PAUSED", "BROKEN"].includes(agreement.status))) {
+    return false
+  }
+  if (!isRecord(plan.metadata)) return false
+  const identities: unknown[] = [plan.metadata.providerBookingRenewalIdentity, plan.metadata.providerCreditRenewalIdentity]
+  return identities.some((identity) => isRecord(identity) && identity.activationState === "BLOCKED_DUPLICATE_SCOPE")
 }
 
 function readPauseEndsAt(metadata: Prisma.JsonValue | null) {
@@ -269,8 +294,13 @@ async function closeOneLapsedMembershipPlan(planId: string, now: Date, dryRun: b
       where: { id: planId },
       select: {
         id: true,
+        studioId: true,
+        clientId: true,
         kind: true,
         status: true,
+        source: true,
+        title: true,
+        locationId: true,
         autoRenew: true,
         nextChargeAt: true,
         currentIntervalEnd: true,
@@ -282,6 +312,24 @@ async function closeOneLapsedMembershipPlan(planId: string, now: Date, dryRun: b
     if (!plan || plan.kind !== "MEMBERSHIP") return { planId, outcome: "not_lapsed" }
     const rule = membershipLapseRule(plan, now)
     if (!rule) return { planId, outcome: "not_lapsed" }
+    // A true duplicate (another plan still renews for the member) can close;
+    // one left without any renewing plan waits for the studio.
+    const renewalTakeoverAwaitingDecision =
+      rule === "RENEWAL_LAPSED" &&
+      planWasBlockedAsDuplicate(plan) &&
+      (
+        await loadRecurringScope(tx, {
+          where: {
+            studioId: plan.studioId,
+            clientId: plan.clientId,
+            kind: "MEMBERSHIP",
+            title: plan.title,
+            locationId: plan.locationId,
+          },
+          excludePlanId: plan.id,
+          now,
+        })
+      ).blockers.length === 0
 
     const agreementIds = plan.providerBillingAgreements.map((agreement) => agreement.id)
     const [openPaymentLinks, openBillingAttempts, unsettledPaymentOperations, heldFutureBookings, latestBillingAttempt] = await Promise.all([
@@ -319,6 +367,7 @@ async function closeOneLapsedMembershipPlan(planId: string, now: Date, dryRun: b
       rule,
       planStatus: plan.status,
       studioDeclinedRenewalRestart: readRenewalSetupStudioDecision(plan.metadata) === "DO_NOT_RESTART",
+      renewalTakeoverAwaitingDecision,
       openPaymentLinks,
       agreements: plan.providerBillingAgreements.map((agreement) => ({
         status: agreement.status,

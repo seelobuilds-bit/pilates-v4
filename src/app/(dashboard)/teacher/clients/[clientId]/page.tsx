@@ -1047,7 +1047,11 @@ export default function TeacherClientDetailPage({ params }: { params: Promise<{ 
                         <div className="flex justify-between gap-2">
                           <span>{plan.kind === "MEMBERSHIP" ? "Next rebill" : "Next charge"}</span>
                           <span className="font-medium text-gray-900">
-                            {plan.nextChargeAt ? formatLocalDate(new Date(plan.nextChargeAt)) : "Not scheduled"}
+                            {!plan.autoRenew
+                              ? "Not renewing"
+                              : plan.nextChargeAt
+                                ? formatLocalDate(new Date(plan.nextChargeAt))
+                                : "Not scheduled"}
                           </span>
                         </div>
                       </div>

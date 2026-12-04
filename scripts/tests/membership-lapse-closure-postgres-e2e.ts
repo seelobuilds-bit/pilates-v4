@@ -61,6 +61,21 @@ async function main() {
   // Paid at checkout, renewal set-up failed there (our side): held open.
   await mk(id("p_setup_pending"), { status: "payment_method_required", autoRenew: false, currentIntervalEnd: ago(20), stripeProcessor: "PROVIDER_NEUTRAL" })
   await db.providerBillingAgreement.create({ data: { studioId: studio.id, clientBookingPlanId: id("p_setup_pending"), providerAccountId: account.id, providerCustomerId: customer.id, version: 1, billingMode: "CURRENT_SCHEDULED", status: "PAUSED", metadata: { source: "provider_initial_recurring_setup_pending" } } as never })
+  // Re-bought, renewal switched off at checkout as a duplicate (our side). On
+  // clients of their own, as the rule looks at the member's other plans.
+  const blockedMeta = { initialPaymentId: "pay_x", providerBookingRenewalIdentity: { version: 1, intentOwner: false, activationState: "BLOCKED_DUPLICATE_SCOPE" } }
+  const blockedPlan = async (planId: string, email: string, metadata: Record<string, unknown> = blockedMeta) => {
+    const member = await db.client.create({ data: { studioId: studio.id, email, firstName: "Dup", lastName: "Test" } })
+    await db.clientBookingPlan.create({ data: { id: planId, ...base, clientId: member.id, status: "manual_review", source: "provider_neutral_review", autoRenew: false, currentIntervalEnd: ago(20), nextChargeAt: ago(20), metadata } as never })
+    return member
+  }
+  // Nothing else renews for her: held open for the studio to restart or end.
+  await blockedPlan(id("p_blocked_alone"), "b1@x.test")
+  // A true duplicate: her other copy still renews, so this one can close.
+  const dupMember = await blockedPlan(id("p_blocked_true_dup"), "b2@x.test")
+  await db.clientBookingPlan.create({ data: { id: id("p_dup_renewing"), ...base, clientId: dupMember.id, status: "active", autoRenew: true, currentIntervalEnd: ahead(10), nextChargeAt: ahead(10) } as never })
+  // The studio chose "Let it end".
+  await blockedPlan(id("p_blocked_declined"), "b3@x.test", { ...blockedMeta, renewalSetupRepair: { studioDecision: "DO_NOT_RESTART" } })
   await mk(id("p_ending_live_agr"), { status: "ending", autoRenew: false, currentIntervalEnd: ago(3), nextChargeAt: ago(3) })
   await agreement(id("p_ending_live_agr"), "ACTIVE")
 
@@ -124,13 +139,13 @@ async function main() {
   console.log("run 1", JSON.stringify(run1))
   const after = await snapshot()
 
-  const closed = ["p_ending_over", "p_review_old_a", "p_review_old_b", "p_active_zombie", "p_card_paused_agr", "p_review_link_expired", "p_failed_card"].map(id)
+  const closed = ["p_ending_over", "p_review_old_a", "p_review_old_b", "p_active_zombie", "p_card_paused_agr", "p_review_link_expired", "p_failed_card", "p_blocked_true_dup", "p_blocked_declined"].map(id)
   for (const id of closed) {
     assert.equal(after[id].status, "expired", id)
     assert.equal(after[id].autoRenew, false, id)
     assert.equal(after[id].nextChargeAt, null, id)
   }
-  const untouched = ["p_ending_current", "p_review_recent", "p_card_attempt", "p_active_stripe", "p_active_ok", "p_billing", "p_paused_holiday", "p_no_dates", "p_pack_review", "p_ending_live_agr", "p_review_link_ready", "p_review_link_processing", "p_failed_recent", "p_failed_studio", "p_renewing", "p_provider_managed", "p_setup_pending"].map(id)
+  const untouched = ["p_ending_current", "p_review_recent", "p_card_attempt", "p_active_stripe", "p_active_ok", "p_billing", "p_paused_holiday", "p_no_dates", "p_pack_review", "p_ending_live_agr", "p_review_link_ready", "p_review_link_processing", "p_failed_recent", "p_failed_studio", "p_renewing", "p_provider_managed", "p_setup_pending", "p_blocked_alone", "p_dup_renewing"].map(id)
   for (const id of untouched) assert.deepEqual(after[id], before[id], id)
   // Counts cover the whole database; only this run's rows are asserted on.
   assert.ok(run1.closed >= closed.length)
@@ -140,7 +155,12 @@ async function main() {
   // own holiday pause is picked up but left alone.
   assert.deepEqual(
     run1.blocked.map((b) => b.planId).filter((planId) => planId.endsWith(runTag)).sort(),
-    [id("p_failed_studio"), id("p_paused_holiday"), id("p_setup_pending")].sort()
+    [id("p_failed_studio"), id("p_paused_holiday"), id("p_setup_pending"), id("p_blocked_alone")].sort()
+  )
+  assert.deepEqual(
+    run1.blocked.find((b) => b.planId === id("p_blocked_alone"))?.blockers,
+    ["RENEWAL_SETUP_UNFINISHED"],
+    "a re-bought membership left without renewal waits for the studio"
   )
   assert.deepEqual(
     run1.blocked.find((b) => b.planId === id("p_failed_studio"))?.blockers,
