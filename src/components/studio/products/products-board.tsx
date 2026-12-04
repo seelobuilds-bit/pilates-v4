@@ -103,6 +103,7 @@ export function ProductsBoard() {
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState<Message | null>(null)
   const [origin, setOrigin] = useState("")
+  const [savedCount, setSavedCount] = useState(0)
 
   useEffect(() => {
     setOrigin(window.location.origin)
@@ -206,6 +207,7 @@ export function ProductsBoard() {
       setVersion(typeof data?.bookingFlowConfigVersion === "string" ? data.bookingFlowConfigVersion : version)
       setDirty(false)
       setNewKeys([])
+      setSavedCount((count) => count + 1)
       setMessage({ type: "success", text: "Products saved." })
     } catch {
       setMessage({ type: "error", text: "Your products could not be saved. Please try again." })
@@ -364,6 +366,8 @@ export function ProductsBoard() {
                           disabled={disabled}
                           unsaved={unsaved}
                           canRemove={kindRows.filter((entry) => !entry.onlyAtLocations).length > 1}
+                          dirty={dirty}
+                          savedCount={savedCount}
                           change={change}
                           onRemoved={() => setOpenKey(null)}
                         />
@@ -429,6 +433,8 @@ function ProductEditor({
   disabled,
   unsaved,
   canRemove,
+  dirty,
+  savedCount,
   change,
   onRemoved,
 }: {
@@ -441,6 +447,8 @@ function ProductEditor({
   disabled: boolean
   unsaved: boolean
   canRemove: boolean
+  dirty: boolean
+  savedCount: number
   change: (updater: (normal: StudioNormalBookingFlow) => StudioNormalBookingFlow) => void
   onRemoved: () => void
 }) {
@@ -597,6 +605,8 @@ function ProductEditor({
         </div>
       ) : null}
 
+      {plan && !unsaved ? <MembersAlreadyOn offerId={id} dirty={dirty} savedCount={savedCount} disabled={disabled} /> : null}
+
       <MoreOptions
         hint="Description, a % off instead of a fixed price, picked first at checkout, links for each location, remove"
         startOpen={Boolean(discountInUse && !single)}
@@ -672,6 +682,154 @@ function ProductEditor({
           &quot;Picked first&quot; is the option already selected when a customer reaches checkout. Removing a product stops new sales{plan ? "; if members are on this membership, ask us before removing it" : " and people who already bought it keep their classes"}.
         </p>
       </MoreOptions>
+    </div>
+  )
+}
+
+type MembershipPriceLocation = {
+  locationId: string
+  locationName: string
+  currency: string
+  price: number | null
+  paysMore: Array<{ name: string; price: number }>
+  renewingNow: number
+  paysLess: number
+  samePrice: number
+}
+
+function plural(count: number, one: string, many: string) {
+  return `${count} ${count === 1 ? one : many}`
+}
+
+// Members already on a membership keep the price they joined at. When the owner lowers the
+// price, this lists who still pays more and moves them down on purpose (from their next
+// renewal). Raising a price never touches them, so they stay on their old price.
+function MembersAlreadyOn({ offerId, dirty, savedCount, disabled }: { offerId: string; dirty: boolean; savedCount: number; disabled: boolean }) {
+  const [locations, setLocations] = useState<MembershipPriceLocation[] | null>(null)
+  const [loadError, setLoadError] = useState(false)
+  const [confirming, setConfirming] = useState<string | null>(null)
+  const [moving, setMoving] = useState<string | null>(null)
+  const [notes, setNotes] = useState<Record<string, Message>>({})
+  const [reloadCount, setReloadCount] = useState(0)
+
+  useEffect(() => {
+    let active = true
+    setLoadError(false)
+    fetch(`/api/studio/products/membership-prices?offerId=${encodeURIComponent(offerId)}`, { cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error()
+        const data = await response.json()
+        if (active) setLocations(Array.isArray(data?.locations) ? data.locations : [])
+      })
+      .catch(() => {
+        if (active) setLoadError(true)
+      })
+    return () => {
+      active = false
+    }
+  }, [offerId, savedCount, reloadCount])
+
+  async function move(location: MembershipPriceLocation) {
+    if (location.price === null) return
+    setMoving(location.locationId)
+    try {
+      const response = await fetch("/api/studio/products/membership-prices", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ offerId, locationId: location.locationId, expectedPrice: location.price }),
+      })
+      const data = await response.json().catch(() => null)
+      if (!response.ok) {
+        setNotes((current) => ({ ...current, [location.locationId]: { type: "error", text: data?.error || "Members could not be moved. Please try again." } }))
+        return
+      }
+      const price = formatCurrency(location.price, location.currency, "en-IE")
+      const moved = Number(data?.moved || 0)
+      const later = Number(data?.skippedRenewingNow || 0)
+      setNotes((current) => ({
+        ...current,
+        [location.locationId]: {
+          type: "success",
+          text:
+            `Done. ${plural(moved, "member now pays", "members now pay")} ${price} from their next renewal.` +
+            (later > 0 ? ` ${plural(later, "member was", "members were")} renewing at that moment; try again in an hour for them.` : ""),
+        },
+      }))
+      setConfirming(null)
+      setReloadCount((count) => count + 1)
+    } catch {
+      setNotes((current) => ({ ...current, [location.locationId]: { type: "error", text: "Members could not be moved. Please try again." } }))
+    } finally {
+      setMoving(null)
+    }
+  }
+
+  const shown = (locations || []).filter((location) => location.price !== null)
+  const anyone = shown.some((location) => location.paysMore.length + location.renewingNow + location.paysLess + location.samePrice > 0)
+
+  return (
+    <div className="space-y-3 rounded-xl border border-gray-200 bg-white p-4" data-testid={`membership-members-${offerId}`}>
+      <div>
+        <p className="text-sm font-medium text-gray-900">Members already on this membership</p>
+        <p className="text-xs text-gray-500">
+          They keep the price they joined at. Raise the price and they stay on their old one. Lower it and you can move them down here.
+        </p>
+      </div>
+      {dirty ? (
+        <p className="text-sm text-amber-700">Save your changes first, then you&apos;ll see who is on the new price.</p>
+      ) : loadError ? (
+        <p className="text-sm text-red-600">Members could not be loaded. Refresh the page to try again.</p>
+      ) : locations === null ? (
+        <p className="text-sm text-gray-500">Loading members...</p>
+      ) : !anyone ? (
+        <p className="text-sm text-gray-500">No one is on this membership yet.</p>
+      ) : (
+        shown.map((location) => {
+          const price = formatCurrency(location.price as number, location.currency, "en-IE")
+          const count = location.paysMore.length
+          const note = notes[location.locationId]
+          const total = count + location.renewingNow + location.paysLess + location.samePrice
+          if (total === 0 && !note) return null
+          return (
+            <div key={location.locationId} className="space-y-2 border-t border-gray-100 pt-3 first:border-t-0 first:pt-0" data-testid={`membership-members-${offerId}-${location.locationId}`}>
+              <p className="text-sm font-medium text-gray-900">{location.locationName}: today&apos;s price {price}</p>
+              {count > 0 ? (
+                <p className="text-sm text-gray-700">
+                  {plural(count, "member pays", "members pay")} more:{" "}
+                  {location.paysMore.map((member) => `${member.name} (${formatCurrency(member.price, location.currency, "en-IE")})`).join(", ")}.
+                </p>
+              ) : null}
+              {location.samePrice > 0 ? <p className="text-sm text-gray-500">{plural(location.samePrice, "member pays", "members pay")} {price}.</p> : null}
+              {location.paysLess > 0 ? <p className="text-sm text-gray-500">{plural(location.paysLess, "member pays", "members pay")} less and keeps their price.</p> : null}
+              {location.renewingNow > 0 ? (
+                <p className="text-sm text-gray-500">{plural(location.renewingNow, "member is", "members are")} renewing right now; check back in an hour.</p>
+              ) : null}
+              {count > 0 && confirming !== location.locationId ? (
+                <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={() => setConfirming(location.locationId)} data-testid={`membership-move-${offerId}-${location.locationId}`}>
+                  Move {count === 1 ? "them" : `all ${count}`} to {price}
+                </Button>
+              ) : null}
+              {count > 0 && confirming === location.locationId ? (
+                <div className="space-y-2 rounded-lg bg-gray-50 p-3">
+                  <p className="text-sm text-gray-900">
+                    Move {plural(count, "member", "members")} to {price}? It starts at their next renewal. Nothing is charged or refunded now, and a note goes on each member&apos;s profile.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="button" size="sm" disabled={disabled || moving !== null} onClick={() => void move(location)} data-testid={`membership-move-confirm-${offerId}-${location.locationId}`}>
+                      {moving === location.locationId ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                      Yes, move them
+                    </Button>
+                    <Button type="button" size="sm" variant="ghost" disabled={moving !== null} onClick={() => setConfirming(null)}>
+                      Cancel
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+              {note ? <p className={`text-sm ${note.type === "success" ? "text-emerald-600" : "text-red-600"}`}>{note.text}</p> : null}
+            </div>
+          )
+        })
+      )}
     </div>
   )
 }
