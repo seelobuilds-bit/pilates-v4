@@ -7,6 +7,8 @@ import { normalizeCurrencyCode } from "@/lib/currency-minor-units"
 import { resolveStripeCurrencyFromStudio } from "@/lib/studio-stripe-accounts"
 import { teacherVisibleClientPhone } from "@/lib/teacher-client-contact"
 import { instructorBookingChangesAllowed } from "@/lib/staff-booking-move"
+import { INSTRUCTORS_SEE_WHOLE_SCHEDULE_FEATURE } from "@/lib/studio-features/areas/timetable"
+import { isStudioFeatureOn } from "@/lib/studio-features/store"
 
 export const dynamic = "force-dynamic"
 
@@ -31,11 +33,14 @@ export async function GET(
       return NextResponse.json({ error: "Teacher not found" }, { status: 404 })
     }
 
-    // Teachers can inspect every class in their studio; write endpoints still enforce ownership.
+    // Teachers can inspect every class in their studio unless the studio turned off
+    // "Instructors can see the whole studio's schedule"; write endpoints always enforce ownership.
+    const canSeeWholeStudio = await isStudioFeatureOn(currentTeacher.studioId, INSTRUCTORS_SEE_WHOLE_SCHEDULE_FEATURE)
     const classSession = await db.classSession.findFirst({
       where: {
         id: classId,
         studioId: currentTeacher.studioId,
+        ...(canSeeWholeStudio ? {} : { teacherId }),
       },
       include: {
         classType: {

@@ -201,6 +201,7 @@ type StudioSettings = {
   eventCancellationHours: number
   waitlistAppNotifications: boolean
   showBookedNamesOnSchedule: boolean
+  instructorsSeeWholeSchedule: boolean
   country: CountryCode
   timezone: string
   typography: {
@@ -421,6 +422,7 @@ export default function SettingsPage() {
           eventCancellationHours: Number(data.eventCancellationHours ?? 0),
           waitlistAppNotifications: data.waitlistAppNotifications !== false,
           showBookedNamesOnSchedule: data.showBookedNamesOnSchedule !== false,
+          instructorsSeeWholeSchedule: data.instructorsSeeWholeSchedule !== false,
           country: COUNTRY_OPTIONS.includes(data.country) ? data.country : "IE",
           timezone: String(data.timezone || "Europe/Dublin"),
           typography: {
@@ -607,6 +609,7 @@ export default function SettingsPage() {
           eventCancellationHours: targetStudio.eventCancellationHours,
           waitlistAppNotifications: targetStudio.waitlistAppNotifications,
           showBookedNamesOnSchedule: targetStudio.showBookedNamesOnSchedule,
+          instructorsSeeWholeSchedule: targetStudio.instructorsSeeWholeSchedule,
           country: targetStudio.country,
           timezone: targetStudio.timezone,
           typography: targetStudio.typography,
@@ -651,6 +654,8 @@ export default function SettingsPage() {
           typeof data.waitlistAppNotifications === "boolean" ? data.waitlistAppNotifications : prev.waitlistAppNotifications,
         showBookedNamesOnSchedule:
           typeof data.showBookedNamesOnSchedule === "boolean" ? data.showBookedNamesOnSchedule : prev.showBookedNamesOnSchedule,
+        instructorsSeeWholeSchedule:
+          typeof data.instructorsSeeWholeSchedule === "boolean" ? data.instructorsSeeWholeSchedule : prev.instructorsSeeWholeSchedule,
         country: COUNTRY_OPTIONS.includes(data.country) ? data.country : "IE",
         timezone: String(data.timezone || prev.timezone || "Europe/Dublin"),
         typography: {
@@ -1347,6 +1352,28 @@ export default function SettingsPage() {
                   onCheckedChange={(checked) =>
                     updateStudioAndSave(
                       (current) => ({ ...current, showBookedNamesOnSchedule: checked }),
+                      "Schedule settings saved"
+                    )
+                  }
+                />
+              </div>
+            </div>
+            <div className="mt-3 rounded-lg border border-gray-200 bg-white p-3">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <Label htmlFor="instructors-see-whole-schedule">Instructors can see the whole studio&apos;s schedule</Label>
+                  <p className="mt-1 text-xs text-gray-500">
+                    On: instructors can look at every instructor&apos;s classes and who is booked into them. They can only manage their own.
+                    Off: each instructor sees only their own classes. In the apps instructors always see only their own.
+                  </p>
+                </div>
+                <Switch
+                  id="instructors-see-whole-schedule"
+                  checked={studio?.instructorsSeeWholeSchedule ?? true}
+                  disabled={isDemoSession}
+                  onCheckedChange={(checked) =>
+                    updateStudioAndSave(
+                      (current) => ({ ...current, instructorsSeeWholeSchedule: checked }),
                       "Schedule settings saved"
                     )
                   }

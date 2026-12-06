@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { buildScheduleClientAlertCounts } from "@/lib/schedule-alerts"
 import { getSession } from "@/lib/session"
+import { INSTRUCTORS_SEE_WHOLE_SCHEDULE_FEATURE } from "@/lib/studio-features/areas/timetable"
+import { isStudioFeatureOn } from "@/lib/studio-features/store"
 import { getDatePartsInTimeZone, getZonedWeekRangeUtc, isDateOnly, resolveStudioTimeZone } from "@/lib/timezone"
 import type { BookingStatus } from "@prisma/client"
 
@@ -60,9 +62,13 @@ export async function GET(request: NextRequest) {
       weekStartsOn: 1,
     })
 
+    // Settings: "Instructors can see the whole studio's schedule". Off = their own classes only.
+    const canSeeWholeStudio = await isStudioFeatureOn(teacher.studioId, INSTRUCTORS_SEE_WHOLE_SCHEDULE_FEATURE)
+
     const classes = await db.classSession.findMany({
       where: {
         studioId: teacher.studioId,
+        ...(canSeeWholeStudio ? {} : { teacherId }),
         startTime: {
           gte: weekRange.start,
           lte: weekRange.end
