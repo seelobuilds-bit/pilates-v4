@@ -173,13 +173,19 @@ export default function TeacherSchedulePage() {
   const [deletingId, setDeletingId] = useState<string | null>(null)
   // Settings: "Show who's booked on the schedule" (on unless the studio turned it off).
   const [showBookedNames, setShowBookedNames] = useState(true)
+  // Settings: "Instructors can see the whole studio's schedule". Off: only their own classes arrive.
+  const [ownClassesOnly, setOwnClassesOnly] = useState(false)
 
   useEffect(() => {
     let cancelled = false
     fetch("/api/teacher/schedule/view-settings", { cache: "no-store" })
       .then((response) => (response.ok ? response.json() : null))
-      .then((settings: { ownClassesFirst?: boolean; teacherId?: string; showBookedNames?: boolean } | null) => {
+      .then((settings: { ownClassesFirst?: boolean; teacherId?: string; showBookedNames?: boolean; canSeeWholeStudio?: boolean } | null) => {
         if (!cancelled && settings?.showBookedNames === false) setShowBookedNames(false)
+        if (!cancelled && settings?.canSeeWholeStudio === false) {
+          setOwnClassesOnly(true)
+          return
+        }
         if (cancelled || !settings?.ownClassesFirst || !settings.teacherId) return
         const storageKey = `current.teacherSchedule.view.${settings.teacherId}`
         let remembered: string | null = null
@@ -292,7 +298,8 @@ export default function TeacherSchedulePage() {
     })
   }, [weekDates])
 
-  const showingOwnClasses = ownClassesFirst && classView === "mine"
+  const canSwitchToAllClasses = ownClassesFirst && !ownClassesOnly
+  const showingOwnClasses = ownClassesOnly || (ownClassesFirst && classView === "mine")
   const scopedClasses = useMemo(
     () => (showingOwnClasses ? classes.filter((cls) => cls.canManageClass) : classes),
     [classes, showingOwnClasses]
@@ -514,14 +521,16 @@ export default function TeacherSchedulePage() {
       <div className="mb-4 flex flex-col gap-3 sm:mb-6 sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-2">
           <div>
-            <h1 className="text-2xl font-bold text-gray-900">Studio Schedule</h1>
+            <h1 className="text-2xl font-bold text-gray-900">{ownClassesOnly ? "My Schedule" : "Studio Schedule"}</h1>
             <p className="mt-1 hidden text-gray-500 sm:block">
-              {showingOwnClasses
-                ? "Your classes. Switch to All classes to see the whole studio."
-                : "View every instructor's classes; manage your own"}
+              {ownClassesOnly
+                ? "Your classes."
+                : showingOwnClasses
+                  ? "Your classes. Switch to All classes to see the whole studio."
+                  : "View every instructor's classes; manage your own"}
             </p>
           </div>
-          {ownClassesFirst && (
+          {canSwitchToAllClasses && (
             <div className="inline-flex rounded-lg border bg-white p-1" role="group" aria-label="Which classes to show">
               <Button
                 type="button"
@@ -778,7 +787,7 @@ export default function TeacherSchedulePage() {
           ) : (
             <div className="rounded-xl border border-dashed border-gray-200 bg-gray-50 p-5 text-center text-sm text-gray-500">
               {showingOwnClasses ? "You have no classes on this day." : "No classes scheduled for this day."}
-              {showingOwnClasses && (
+              {showingOwnClasses && canSwitchToAllClasses && (
                 <button type="button" className="mt-2 block w-full font-medium text-violet-700" onClick={() => chooseClassView("all")}>
                   Show all classes
                 </button>
@@ -804,7 +813,7 @@ export default function TeacherSchedulePage() {
                       {showingOwnClasses && !searchQuery.trim()
                         ? "You have no classes this week."
                         : "No classes match your filters this week."}
-                      {showingOwnClasses && (
+                      {showingOwnClasses && canSwitchToAllClasses && (
                         <button type="button" className="ml-2 font-medium text-violet-700" onClick={() => chooseClassView("all")}>
                           Show all classes
                         </button>
