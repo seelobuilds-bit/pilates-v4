@@ -24,7 +24,7 @@ import { sanitizeGiftCreditConfig } from "@/lib/gift-credit-config"
 import { MAX_EVENT_CANCELLATION_HOURS } from "@/lib/cancellation-policy"
 import { getStudioFeatureValue, saveStudioFeatureSettings } from "@/lib/studio-features/store"
 import { WAITLIST_PLACE_PUSH_FEATURE } from "@/lib/waitlist-place-push-logic"
-import { SCHEDULE_BOOKED_NAMES_FEATURE } from "@/lib/studio-features/areas/timetable"
+import { INSTRUCTORS_SEE_WHOLE_SCHEDULE_FEATURE, SCHEDULE_BOOKED_NAMES_FEATURE } from "@/lib/studio-features/areas/timetable"
 
 const ALLOWED_CURRENCIES = ["usd", "eur", "gbp", "cad", "aud", "nzd"]
 const ALLOWED_COUNTRIES = Object.values(StudioCountry)
@@ -155,11 +155,12 @@ export async function GET() {
       return NextResponse.json({ error: "Studio not found" }, { status: 404 })
     }
 
-    const [policy, eventCancellationHours, waitlistAppNotifications, showBookedNamesOnSchedule] = await Promise.all([
+    const [policy, eventCancellationHours, waitlistAppNotifications, showBookedNamesOnSchedule, instructorsSeeWholeSchedule] = await Promise.all([
       getEffectiveTimeOffPolicy(auth.studioId),
       getStudioFeatureValue(auth.studioId, "booking.eventCancellationHours"),
       getStudioFeatureValue(auth.studioId, WAITLIST_PLACE_PUSH_FEATURE),
       getStudioFeatureValue(auth.studioId, SCHEDULE_BOOKED_NAMES_FEATURE),
+      getStudioFeatureValue(auth.studioId, INSTRUCTORS_SEE_WHOLE_SCHEDULE_FEATURE),
     ])
     const foundation = buildStudioBrandingFoundation({
       id: studio.id,
@@ -179,6 +180,7 @@ export async function GET() {
       eventCancellationHours,
       waitlistAppNotifications,
       showBookedNamesOnSchedule,
+      instructorsSeeWholeSchedule,
       employeesEnabled: isDemoStudio ? false : studio.employeesEnabled,
       brandingFoundation: foundation,
       bookingFlowConfigVersion: bookingFlowConfigVersion(studio.appConfig?.bookingFlowConfig),
@@ -231,6 +233,7 @@ export async function PATCH(request: NextRequest) {
       eventCancellationHours,
       waitlistAppNotifications,
       showBookedNamesOnSchedule,
+      instructorsSeeWholeSchedule,
       country,
       timezone,
       timeOffPolicy,
@@ -691,6 +694,21 @@ export async function PATCH(request: NextRequest) {
       )
     }
 
+    // Whether instructors can look at the whole studio's schedule: also kept with Features & rules, saved only when it changes.
+    const nextInstructorsSeeWholeSchedule =
+      typeof instructorsSeeWholeSchedule === "boolean" ? instructorsSeeWholeSchedule : undefined
+    const currentInstructorsSeeWholeSchedule = await getStudioFeatureValue(auth.studioId, INSTRUCTORS_SEE_WHOLE_SCHEDULE_FEATURE)
+    if (
+      nextInstructorsSeeWholeSchedule !== undefined &&
+      nextInstructorsSeeWholeSchedule !== currentInstructorsSeeWholeSchedule
+    ) {
+      await saveStudioFeatureSettings(
+        auth.studioId,
+        [{ key: INSTRUCTORS_SEE_WHOLE_SCHEDULE_FEATURE, value: nextInstructorsSeeWholeSchedule }],
+        auth.userId
+      )
+    }
+
     const effectivePolicy = await getEffectiveTimeOffPolicy(auth.studioId)
     const mergedTypographyConfig = {
       displayFontKey: nextDisplayFontKey ?? studio.typographyConfig?.displayFontKey ?? null,
@@ -755,6 +773,7 @@ export async function PATCH(request: NextRequest) {
       eventCancellationHours: normalizedEventCancellationHours ?? currentEventCancellationHours,
       waitlistAppNotifications: nextWaitlistAppNotifications ?? currentWaitlistAppNotifications,
       showBookedNamesOnSchedule: nextShowBookedNamesOnSchedule ?? currentShowBookedNamesOnSchedule,
+      instructorsSeeWholeSchedule: nextInstructorsSeeWholeSchedule ?? currentInstructorsSeeWholeSchedule,
       appConfig: mergedAppConfig,
       employeesEnabled: isDemoStudio ? false : studio.employeesEnabled,
       brandingFoundation: foundation,

@@ -3,6 +3,9 @@ import type { StudioFeatureDefinition } from "../types"
 /** On by default for every studio (what the schedule did before the switch existed). */
 export const SCHEDULE_BOOKED_NAMES_FEATURE = "timetable.showBookedNames" as const
 
+/** On by default for every studio (instructors could always look at the whole studio on the website). */
+export const INSTRUCTORS_SEE_WHOLE_SCHEDULE_FEATURE = "timetable.instructorsSeeWholeSchedule" as const
+
 export const timetableFeatures = [
   {
     key: "timetable.instructorOwnClassesFirst",
@@ -12,6 +15,16 @@ export const timetableFeatures = [
     label: "Instructors see their own classes first",
     description: "Instructors open the timetable on their own classes and can switch to the whole studio. Their choice is remembered.",
     refs: ["RRF-021"],
+    planned: false,
+  },
+  {
+    key: INSTRUCTORS_SEE_WHOLE_SCHEDULE_FEATURE,
+    area: "timetable",
+    type: "boolean",
+    default: true,
+    label: "Instructors can see the whole studio's schedule",
+    description:
+      "On the website, instructors can look at every instructor's classes and who is booked into them (they can only manage their own). Off: instructors see only their own classes, and another instructor's class page will not open for them. In the apps instructors always see only their own classes. The studio can also change this on its Settings page.",
     planned: false,
   },
   {

@@ -386,7 +386,17 @@ function run() {
   assert.doesNotMatch(seriesServer, /booking\.(update|updateMany|create|delete)/, "extending never touches bookings")
   const teacherSettings = read("src/app/api/teacher/schedule/view-settings/route.ts")
   assert.match(teacherSettings, /isStudioFeatureOn\(teacher\.studioId, "timetable\.instructorOwnClassesFirst"\)/)
+  // "Instructors can see the whole studio's schedule": on by default; off limits the list and the class page on the server.
+  const wholeSchedule = timetableFeatures.find((feature) => feature.key === "timetable.instructorsSeeWholeSchedule")
+  assert.ok(wholeSchedule && wholeSchedule.default === true && !("planned" in wholeSchedule && wholeSchedule.planned))
+  assert.match(teacherSettings, /canSeeWholeStudio: await isStudioFeatureOn\(teacher\.studioId, INSTRUCTORS_SEE_WHOLE_SCHEDULE_FEATURE\)/)
+  for (const path of ["src/app/api/teacher/schedule/route.ts", "src/app/api/teacher/schedule/[classId]/route.ts"]) {
+    assert.match(read(path), /\.\.\.\(canSeeWholeStudio \? \{\} : \{ teacherId \}\)/, `${path} hides other instructors' classes when the switch is off`)
+  }
+  const ownerSettings = read("src/app/api/studio/settings/route.ts")
+  assert.match(ownerSettings, /\[\{ key: INSTRUCTORS_SEE_WHOLE_SCHEDULE_FEATURE, value: nextInstructorsSeeWholeSchedule \}\]/, "the owner changes it on Settings")
   const teacherPage = read("src/app/(dashboard)/teacher/schedule/page.tsx")
+  assert.match(teacherPage, /const canSwitchToAllClasses = ownClassesFirst && !ownClassesOnly/, "no All classes button when the studio limits instructors to their own")
   assert.match(teacherPage, /classes\.filter\(\(cls\) => cls\.canManageClass\)/)
   assert.match(teacherPage, /current\.teacherSchedule\.view\.\$\{settings\.teacherId\}/, "the choice is remembered per instructor on the device")
   // The class page is mirrored into the demo: every studio API path it uses needs a demo twin.
