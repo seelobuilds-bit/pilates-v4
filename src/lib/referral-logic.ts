@@ -90,6 +90,27 @@ export function normalizeReferralLinkCode(value: unknown) {
   return code.length >= 4 && LINK_CODE_PATTERN.test(code) ? code : null
 }
 
+/**
+ * The code at the end of a shared link as it arrives, forgiving what sharing adds: a full stop,
+ * bracket or other punctuation pasted at the end of a sentence ("…/r/EMMA7K2Q.").
+ */
+export function referralLinkCodeFromPath(value: unknown) {
+  if (typeof value !== "string") return null
+  return normalizeReferralLinkCode(value.trim().replace(/[^A-Za-z0-9]+$/, ""))
+}
+
+/**
+ * A share link typed with its slash missing ("thecurrent.app/rEMMA7K2Q" instead of "/r/EMMA7K2Q",
+ * seen live 6 Dec 2026) lands on the studio-address page. This is the code it would be, or null.
+ * The caller must still check the code exists: studio addresses can look like codes too.
+ */
+export function referralCodeFromMissingSlash(value: unknown) {
+  if (typeof value !== "string") return null
+  const trimmed = value.trim()
+  if (trimmed.length < 5 || !/^r/i.test(trimmed)) return null
+  return referralLinkCodeFromPath(trimmed.slice(1))
+}
+
 /** The member's reward code: THANKS- and six random characters (a valid discount code). */
 export function createReferralRewardCode(bytes?: (size: number) => Buffer) {
   return `THANKS-${randomCode(6, bytes)}`
