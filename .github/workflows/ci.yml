@@ -488,6 +488,9 @@ jobs:
       - name: Email link click tracking regression
         run: pnpm test:marketing:email-link-clicks
 
+      - name: Email click-tracking tail regression
+        run: pnpm test:marketing:email-click-tracking-tail
+
       - name: Automation test send regression
         run: pnpm test:marketing:automation-test-send
 
