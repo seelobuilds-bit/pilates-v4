@@ -41,6 +41,30 @@ assert.equal(referral.normalizeReferralLinkCode("MARYELIZABETHA7K2Q"), null, "to
 assert.equal(referral.normalizeReferralLinkCode("MARY7K20"), null, "0 is not in the alphabet")
 assert.equal(referral.normalizeReferralLinkCode("../x"), null)
 assert.match(referral.createReferralRewardCode(), /^THANKS-[2-9A-HJKMNP-Z]{6}$/)
+// Shared links as they really arrive (6 Dec 2026: a friend typed "/rEMMACAY2" and got a 404).
+assert.equal(referral.referralLinkCodeFromPath("EMMACAY2"), "EMMACAY2")
+assert.equal(referral.referralLinkCodeFromPath("emmacay2."), "EMMACAY2", "full stop from the end of a sentence")
+assert.equal(referral.referralLinkCodeFromPath("EMMACAY2)!"), "EMMACAY2")
+assert.equal(referral.referralLinkCodeFromPath("EMMA-CAY2"), null, "punctuation inside the code is not forgiven")
+assert.equal(referral.referralCodeFromMissingSlash("rEMMACAY2"), "EMMACAY2")
+assert.equal(referral.referralCodeFromMissingSlash("REMMACAY2"), "EMMACAY2")
+assert.equal(referral.referralCodeFromMissingSlash("rEMMACAY2."), "EMMACAY2")
+assert.equal(referral.referralCodeFromMissingSlash("r"), null)
+assert.equal(referral.referralCodeFromMissingSlash("rK7Q"), null, "too short")
+assert.equal(referral.referralCodeFromMissingSlash("EMMACAY2"), null, "must start with r")
+// A studio address can look like a code ("reformed" -> "EFORMED"): the page only redirects when that
+// code is a real member's link, and a studio that exists is always found first.
+assert.equal(referral.referralCodeFromMissingSlash("reformed"), "EFORMED")
+const studioPage = read("src/app/(booking)/[subdomain]/page.tsx")
+assert.ok(
+  studioPage.indexOf("referralCodeFromMissingSlash(subdomain)") > studioPage.indexOf("if (!studio) {"),
+  "the missing-slash check only runs when no studio has that address"
+)
+assert.match(studioPage, /clientReferralLink\.findUnique\(\{ where: \{ code: referralCode \}/, "and only redirects to a link that exists")
+const inviteRoute = read("src/app/r/[code]/route.ts")
+assert.match(inviteRoute, /referralLinkCodeFromPath\(rawCode\)/)
+assert.match(inviteRoute, /if \(!link\) return invalidReferralInvitePage\(\)/, "a bad code gets the plain explanation page")
+assert.match(read("src/app/r/route.ts"), /invalidReferralInvitePage\(\)/, "/r on its own gets it too")
 // A reward code is a valid discount code.
 assert.equal(promotions.validatePromotionCode(referral.createReferralRewardCode()).startsWith("THANKS-"), true)
 

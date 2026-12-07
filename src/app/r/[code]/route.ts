@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server"
 import { verifyClientTokenValue } from "@/lib/client-auth"
 import { db } from "@/lib/db"
-import { normalizeReferralLinkCode, referralCookieName, referralCookieValue, REFERRAL_ATTRIBUTION_DAYS } from "@/lib/referral-logic"
+import { referralCookieName, referralLinkCodeFromPath, referralCookieValue, REFERRAL_ATTRIBUTION_DAYS } from "@/lib/referral-logic"
+import { invalidReferralInvitePage } from "@/lib/referral-invite-page"
 import { isMissingReferralTable, loadLiveReferralProgram, resolveReferralTarget } from "@/lib/referrals"
 import { recordReferralVersionUse } from "@/lib/referral-split-test"
 import { getAppBaseUrl } from "@/lib/studio-links"
@@ -19,7 +20,7 @@ const LINK_PREVIEW_AGENTS = /facebookexternalhit|facebot|instagram.*bot|whatsapp
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ code: string }> }) {
   const { code: rawCode } = await params
-  const code = normalizeReferralLinkCode(rawCode)
+  const code = referralLinkCodeFromPath(rawCode)
   const link = code
     ? await db.clientReferralLink
         .findUnique({ where: { code }, select: { id: true, code: true, studioId: true, clientId: true, client: { select: { isActive: true, studio: { select: { id: true, subdomain: true } } } } } })
@@ -28,9 +29,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
           return null
         })
     : null
-  if (!link) {
-    return new NextResponse("This invite link is not valid.", { status: 404, headers: { ...HEADERS, "content-type": "text/plain; charset=utf-8" } })
-  }
+  if (!link) return invalidReferralInvitePage()
 
   const studio = link.client.studio
   const program = link.client.isActive ? await loadLiveReferralProgram(studio.id).catch(() => null) : null

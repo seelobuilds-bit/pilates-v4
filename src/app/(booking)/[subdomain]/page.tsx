@@ -1,6 +1,7 @@
-import { notFound } from "next/navigation"
+import { notFound, redirect } from "next/navigation"
 import Link from "next/link"
 import { db } from "@/lib/db"
+import { referralCodeFromMissingSlash } from "@/lib/referral-logic"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { ShoppingBag } from "lucide-react"
@@ -31,6 +32,12 @@ export default async function StudioLandingPage({
   })
 
   if (!studio) {
+    // A member's share link typed with the slash missing ("thecurrent.app/rEMMA7K2Q"): open it.
+    const referralCode = referralCodeFromMissingSlash(subdomain)
+    if (referralCode) {
+      const link = await db.clientReferralLink.findUnique({ where: { code: referralCode }, select: { code: true } }).catch(() => null)
+      if (link) redirect(`/r/${link.code}`)
+    }
     notFound()
   }
 
