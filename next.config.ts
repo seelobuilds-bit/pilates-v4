@@ -3,6 +3,7 @@ import {
   sumupApplePayFileRewrites,
   sumupPaymentHostRedirects,
 } from "./src/lib/payments/sumup-payment-host";
+import { emailClickTrackingTailRedirects } from "./src/lib/email-click-tracking-tail";
 
 const nextConfig: NextConfig = {
   /* config options here */
@@ -25,6 +26,8 @@ const nextConfig: NextConfig = {
   async redirects() {
     return [
       ...sumupPaymentHostRedirects(),
+      // An email link whose click-tracking tail stuck to our address: send it on to the real page.
+      ...emailClickTrackingTailRedirects(),
       // Accounting moved from Reports to the Commerce menu (12 Nov 2026). A real redirect keeps
       // the "#receipts" part of links in accountant emails sent before the move.
       { source: "/studio/reports/accountancy", destination: "/studio/accounting", permanent: false },
