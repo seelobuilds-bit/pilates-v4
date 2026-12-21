@@ -5,6 +5,7 @@ import {
 } from "@prisma/client"
 import { db } from "@/lib/db"
 import { recordEmailLinkClick, type EmailLinkClickTarget } from "@/lib/marketing/email-link-clicks"
+import { repairEmailComplaintBlock } from "@/lib/email-complaint-repair"
 
 const RESEND_OUTBOUND_EMAIL_EVENTS = new Set([
   "email.scheduled",
@@ -763,5 +764,13 @@ export async function handleResendOutboundEmailEvent(
       target: clicked.target,
     })
   }
+  // A junk click must never cut someone off from password resets and booking emails: offers go
+  // off, the provider's block comes off, and a dropped account email is sent again once.
+  await repairEmailComplaintBlock({
+    type: event.type,
+    emailId: event.emailId,
+    recipients: event.recipients,
+    tags: event.tags,
+  })
   return result
 }

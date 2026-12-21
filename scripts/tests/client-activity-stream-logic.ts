@@ -407,6 +407,19 @@ function run() {
     ]
   )
 
+  // --- An expiry written days after the pass ended says when it really ended (Niamh, Dec 2026) ---
+  const late = buildClientActivityStream(
+    input({
+      ledger: [
+        ledgerRow({ id: "led_7", delta: -4, reason: "credit_expiry", source: "system", bookingId: null, grant: { title: "Refer a friend", kind: "PACK", expiresAt: new Date("2026-12-02T20:16:27.000Z") }, createdAt: new Date("2026-12-09T00:20:17.000Z") }),
+        ledgerRow({ id: "led_8", delta: -2, reason: "credit_expiry", source: "system", bookingId: null, metadata: { rule: "unlimited_pass_days_over", lastDay: "2026-12-08" }, grant: { title: "Refer a friend", kind: "PACK", expiresAt: null }, createdAt: new Date("2026-12-09T00:20:17.000Z") }),
+      ],
+    })
+  )
+  const lateDetails = new Map(late.map((event) => [event.id, event.details]))
+  assert.ok(lateDetails.get("ledger:led_7")?.some((line) => line.startsWith("Pass ended") && line.includes("2")), String(lateDetails.get("ledger:led_7")))
+  assert.ok(lateDetails.get("ledger:led_8")?.some((line) => line.startsWith("Last day to use it was")), String(lateDetails.get("ledger:led_8")))
+
   // --- Bookings made in LegitFit keep the pass they were booked with --------------------
   const imported = buildClientActivityStream(
     input({ bookings: [booking({ status: "COMPLETED", cashPaidAmountMinor: null, paidAmount: 15, notes: "LegitFit service used: Reformed 5 Class Pass" })] })

@@ -392,6 +392,7 @@
     "test:marketing:segment-class-type": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/segment-class-type-logic.ts",
     "test:marketing:automation-variables": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/automation-variables-logic.ts",
     "test:marketing:signup-optin": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/signup-marketing-optin-logic.ts",
+    "test:email:complaint-repair": "npx ts-node -r tsconfig-paths/register --transpile-only --compiler-options '{\"module\":\"CommonJS\",\"moduleResolution\":\"node\",\"baseUrl\":\".\"}' scripts/tests/email-complaint-repair-logic.ts",
     "test:email:branded-layout": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/email-branded-layout-logic.ts",
     "test:marketing:email-click-tracking-tail": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/email-click-tracking-tail-logic.ts",
     "test:marketing:email-link-clicks": "npx ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/tests/email-link-clicks-logic.ts",
