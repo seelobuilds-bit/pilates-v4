@@ -581,6 +581,13 @@ export function buildClientActivityStream(input: BuildClientActivityStreamInput)
     }
 
     const expiresAt = row.delta > 0 ? row.grant?.expiresAt : null
+    // An expiry row is written when the clean-up runs, which can be after the pass really ended.
+    // Say when it ended, so nobody reads the clean-up's date as the last day it could be used.
+    const endedAt =
+      row.delta < 0 && (reason === "credit_expiry" || reason.includes("expiry")) && row.grant?.expiresAt && row.grant.expiresAt <= row.createdAt
+        ? row.grant.expiresAt
+        : null
+    const lastDay = row.delta < 0 && !endedAt ? readMetadataString(row.metadata, "lastDay") : null
     push({
       id: `ledger:${row.id}`,
       at: row.createdAt,
@@ -588,7 +595,11 @@ export function buildClientActivityStream(input: BuildClientActivityStreamInput)
       tone,
       title,
       headline,
-      details: [expiresAt ? `Expire ${formatIrishDate(expiresAt, timeZone)}` : null],
+      details: [
+        expiresAt ? `Expire ${formatIrishDate(expiresAt, timeZone)}` : null,
+        endedAt ? `Pass ended ${formatIrishDate(endedAt, timeZone)}` : null,
+        lastDay ? `Last day to use it was ${formatIrishDate(new Date(`${lastDay}T12:00:00Z`), timeZone)}` : null,
+      ],
       creditDelta: row.delta,
       amountLabel: null,
       classSessionId: null,
