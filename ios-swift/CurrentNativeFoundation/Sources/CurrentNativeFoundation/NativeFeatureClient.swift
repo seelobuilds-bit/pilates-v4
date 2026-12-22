@@ -1983,6 +1983,9 @@ public protocol NativeFeatureClientProtocol: Sendable {
     func fetchStaffMoveTargets(baseURL: URL, bearerToken: String, sessionId: String, bookingId: String) async throws -> MobileStaffMoveTargetsResponse
     func staffMoveBooking(baseURL: URL, bearerToken: String, sessionId: String, bookingId: String, toClassSessionId: String) async throws -> MobileStaffMoveBookingResponse
     func fetchReports(baseURL: URL, bearerToken: String, days: Int) async throws -> MobileReportsResponse
+    /// Figures for the owner's own dates (both included). A requirement, not only a default, so the
+    /// real client's version is the one called through this protocol.
+    func fetchReports(baseURL: URL, bearerToken: String, startDate: String, endDate: String) async throws -> MobileReportsResponse
     func fetchInbox(baseURL: URL, bearerToken: String) async throws -> MobileInboxResponse
     func fetchInboxThread(baseURL: URL, bearerToken: String, clientId: String?) async throws -> MobileInboxThreadResponse
     func sendInboxMessage(baseURL: URL, bearerToken: String, clientId: String?, channel: String, message: String, subject: String?) async throws -> MobileInboxSendResponse
